@@ -103,7 +103,7 @@ dd { margin: 2px 0 0; color: var(--muted); max-width: 68ch; }
 
 <script>
 // Status: "done", "doing", "todo". Edit these arrays to update the page.
-const NOW = "Phase 0 and Phase 1 are built and every speed target is met. Next up is the emoji picker (Phase 1b), then the build loop with Claude (Phase 2).";
+const NOW = "The emoji picker (Phase 1b) is built. Two of its checks need your hands: pressing Control-Command-Space in a few apps, and allowing Accessibility so picks paste straight in. Next is the build loop with Claude (Phase 2).";
 const UPDATED = "Dec 19, 2026";
 
 const PHASES = [
@@ -124,14 +124,16 @@ const PHASES = [
     ["done", "Timing overlay for development builds", "The small numbers at the bottom right of the panel"],
   ]},
   { id: "Phase 1b", name: "Emoji picker", tasks: [
-    ["todo", "Control-Command-Space picker with keyword search"],
-    ["todo", "Recents, skin tones, and :name search in the launcher"],
-    ["todo", "Paste into the app in front and restore the clipboard"],
+    ["done", "Control-Command-Space picker with keyword search", "1,914 emoji with Unicode's names and keywords. party finds 🎉 first, then 🥳. us finds the flag"],
+    ["done", "Most used first, skin tones, and :name search in the launcher", "Option-Return picks a tone for one emoji and remembers it. Settings has the default tone"],
+    ["done", "Paste into the app in front and restore the clipboard", "Without Accessibility permission the emoji is copied and a toast says so. The clipboard half is tested; the key press is not (next line)"],
+    ["todo", "Needs you: allow Quickly under Accessibility, then pick an emoji", "I can't grant that permission or press keys from here, so the Command-V into the app in front has never run"],
+    ["todo", "Needs you: press Control-Command-Space in Safari, Messages, Slack and a text editor", "The shortcut registered with macOS. Whether it beats the system's emoji viewer everywhere needs real key presses"],
   ]},
   { id: "Phase 2", name: "The build loop and the shutdown demo", tasks: [
     ["todo", "Ask Claude row and the router call"],
     ["todo", "Background build jobs with a locked-down Claude Code session"],
-    ["todo", "Toasts at the top of the screen"],
+    ["doing", "Toasts at the top of the screen", "The toast itself is built (the emoji picker uses it). The action shortcut and the Waiting for you list come with the build loop"],
     ["todo", "Review sheet, executor, and skill saving"],
     ["todo", "Menu bar countdown with Cancel"],
   ]},
@@ -159,24 +161,32 @@ const PHASES = [
 
 // [file, title, caption]. Files sit in shots/ beside this page.
 const SHOTS = [
+  ["emoji.png", "Emoji picker.", "Control-Command-Space. Twelve to a row, arrow keys or the mouse to move, and the line underneath names the selected one."],
+  ["emoji-search.png", "Emoji search.", "party finds the popper first. Results change on every keystroke, in about a millisecond."],
+  ["emoji-tone.png", "Skin tones.", "Option-Return on any emoji that has them. Typing : in the launcher gets the same grid, as here with :waving."],
+  ["toast.png", "Toast.", "Slides down from under the menu bar without taking focus. This one shows when Quickly isn't allowed to paste yet."],
   ["calc.png", "Calculator.", "Percent math works the way people write it: (1200/12)+15% is 115. Return copies the answer."],
   ["convert.png", "Unit conversion.", "72 f in c. Lengths, weights, temperatures, volumes, speeds, areas, time, data sizes and a few more."],
   ["settings.png", "System Settings panes.", "Typing dark finds Appearance through its keywords. Each pane shows its real icon."],
-  ["settings-window.png", "Settings.", "Change the shortcut, open at login, and check that Claude Code is installed and signed in."],
+  ["settings-window.png", "Settings.", "Both shortcuts, open at login, the default skin tone, and a check that Claude Code is installed and signed in."],
   ["apps.png", "App search.", "Typing saf. Matched letters are bold, the dot marks running apps, and the keys on the right pick a row. The timing line at the bottom only shows in development builds."],
 ];
 
 // [measure, target, measured or null]
 const SPEED = [
-  ["Hotkey to field visible and taking keystrokes", "50 ms or less", "16 ms median, 24 ms p95"],
-  ["Keystroke to updated app results", "16 ms or less", "1.5 ms median, 3.4 ms p95"],
+  ["Hotkey to field visible and taking keystrokes", "50 ms or less", "21 ms median, 24 ms p95"],
+  ["Keystroke to updated app results", "16 ms or less", "1.9 ms median, 6.5 ms p95, 11 ms worst"],
+  ["Keystroke to updated emoji grid", "16 ms or less", "1.1 ms median, 2.5 ms p95, 11 ms worst"],
   ["Return to target app in front (already running)", "100 ms or less", "11 ms"],
   ["Idle CPU", "Near 0%", "0.0%"],
-  ["Idle memory", "Under 100 MB", "42 MB"],
-  ["Cold start to ready", "Under 1 second", "0.19 seconds"],
+  ["Idle memory", "Under 100 MB", "71 MB"],
+  ["Cold start to ready", "Under 1 second", "0.21 seconds"],
 ];
 
 const DECISIONS = [
+  ["The keystroke numbers went up because the measurement got stricter", "Earlier figures stopped when the rows were drawn. AppKit only records drawing at that point and does the real work when the frame is sent to the window server, so the benchmark now waits for that too. App results went from 1.5 to 1.9 ms median on paper. Nothing got slower."],
+  ["Emoji are layers pointing into one shared picture sheet", "Drawing 72 emoji as text cost about 25 ms a keystroke, because the emoji font decodes a compressed picture for every glyph every time. Now every emoji is drawn once at launch, in the background, onto one sheet the window server holds, and each cell is a layer showing one square of it. A keystroke costs about 1 ms. The price is 25 MB of memory, which is where idle went from 42 to 71 MB."],
+  ["A hand-kept list of common emoji breaks ties", "Unicode's keywords alone put heart with arrow ahead of the red heart for heart. About 160 commonly used emoji get a small head start, so the usual one comes first. Your own picks outweigh it after one use."],
   ["Unit conversion doesn't use Foundation's Measurement", "The spec called for it, but Foundation rounds several factors (a pound is 0.453592 kg there, not 0.45359237). The exact definitions are in the app instead."],
   ["No Ask Claude row yet", "It arrives with Phase 2, when there is something behind it. Until then anything that isn't an app, a setting or math falls through to Search with Spotlight."],
   ["Opening is about as fast as the display allows", "Of the 16 ms from key press to the panel being on screen, about 4 ms is Quickly's own work. The rest is waiting for the next refresh of a 120 Hz display and the frame it takes to get there."],
