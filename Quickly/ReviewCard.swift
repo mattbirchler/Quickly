@@ -141,6 +141,8 @@ final class ReviewWindowController: NSObject, NSWindowDelegate {
 
     private func close() {
         window?.close()
+        // With the card gone, give the keyboard back to the app that had it, unless another Quickly window is up.
+        if !NSApp.windows.contains(where: { $0.isVisible && $0.canBecomeMain }) { NSApp.deactivate() }
     }
 
     /// Shows a shared skill in full before anything is added.
@@ -235,8 +237,10 @@ private struct ReviewView: View {
                 header
                 if !manifest.parameters.isEmpty { arguments }
                 facts
+                preview
                 if !model.changes.isEmpty { diff }
                 script
+                otherFiles
                 if model.isDraft { changes }
             }
             .padding(.horizontal, 24)
@@ -372,6 +376,67 @@ private struct ReviewView: View {
         .font(.system(size: 12))
     }
 
+    /// The real page, with the card's arguments, and quickly.run switched off.
+    @ViewBuilder
+    private var preview: some View {
+        if manifest.isPanel, case .success(let checked) = model.checked {
+            let size = PanelSession.size(for: manifest)
+            let scale = min(1, 500 / size.width, 220 / size.height)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Preview")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                ZStack {
+                    // A transparent panel floats over whatever is behind it, so show it over something.
+                    LinearGradient(colors: [Color(red: 0.25, green: 0.3, blue: 0.5), Color(red: 0.6, green: 0.45, blue: 0.55)],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing)
+                    PanelPreview(skill: model.skill, arguments: checked)
+                        .frame(width: size.width, height: size.height)
+                        .clipShape(RoundedRectangle(cornerRadius: manifest.panel?.transparent == true ? 0 : 14))
+                        .scaleEffect(scale)
+                        .frame(width: size.width * scale, height: size.height * scale)
+                }
+                .frame(maxWidth: .infinity)
+                .frame(height: size.height * scale + 28)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+                Text(manifest.network?.isEmpty == false
+                     ? "This page can reach: " + manifest.network!.joined(separator: ", ")
+                     : "This page can’t reach the network or your files.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    /// A panel's other text files: scripts, styles, and run.zsh.
+    @ViewBuilder
+    private var otherFiles: some View {
+        if showsScript {
+            ForEach(model.skill.extras.keys.sorted(), id: \.self) { name in
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(name)
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(.tertiary)
+                    if let text = String(data: model.skill.extras[name] ?? Data(), encoding: .utf8), !["png", "jpg", "jpeg", "gif", "webp", "woff2", "mp3", "wav", "m4a"].contains((name as NSString).pathExtension.lowercased()) {
+                        ScrollView {
+                            Text(text.trimmingCharacters(in: .newlines))
+                                .font(.system(size: 11.5, design: .monospaced))
+                                .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(10)
+                        }
+                        .frame(maxHeight: 160)
+                        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
+                    } else {
+                        Text("Not text (\((model.skill.extras[name] ?? Data()).count.formatted(.byteCount(style: .file))))")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+    }
+
     private var script: some View {
         VStack(alignment: .leading, spacing: 6) {
             Button {
@@ -381,7 +446,7 @@ private struct ReviewView: View {
                     Image(systemName: "chevron.right")
                         .font(.system(size: 9, weight: .bold))
                         .rotationEffect(.degrees(showsScript ? 90 : 0))
-                    Text("Script")
+                    Text(manifest.isPanel ? "Source" : "Script")
                         .font(.system(size: 12, weight: .semibold))
                     Text(manifest.entry)
                         .font(.system(size: 11, design: .monospaced))
@@ -400,7 +465,7 @@ private struct ReviewView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(10)
                 }
-                .frame(maxHeight: 230)
+                .frame(maxHeight: manifest.isPanel ? 150 : 230)
                 .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
             }
         }

@@ -39,6 +39,15 @@ public enum SkillValidator {
     /// opinion beside the skill's own risk, not a guarantee: a script can
     /// hide what it does, which is why the review always shows the source.
     public static func scan(_ skill: Skill) -> RiskReport {
+        if skill.manifest.isPanel {
+            // A page can only touch the Mac through its own script, so that is what gets scanned.
+            var report = skill.panelScript.map(scan) ?? RiskReport(level: skill.manifest.risk, reasons: [])
+            if let domains = skill.manifest.network, !domains.isEmpty {
+                report.level = max(report.level, .medium)
+                report.reasons.append("Reaches " + domains.joined(separator: ", "))
+            }
+            return report
+        }
         var level = skill.manifest.risk
         var reasons: [String] = []
         // Comments don't run, so they don't count.
@@ -62,6 +71,10 @@ public enum SkillValidator {
     /// Checks the script parses, without running it: `zsh -n`, or compiling
     /// the AppleScript into a scratch file. Nil when it's fine.
     public static func syntaxProblem(of skill: Skill) -> String? {
+        if skill.manifest.isPanel {
+            // The page itself is checked by loading it, in the app. Here: its script, if it has one.
+            return skill.panelScript.flatMap(syntaxProblem)
+        }
         let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("quickly-check-" + UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: scratch) }
         let source = scratch.appendingPathComponent(skill.manifest.entry)
@@ -79,6 +92,8 @@ public enum SkillValidator {
         case .applescript:
             process.executableURL = URL(fileURLWithPath: "/usr/bin/osacompile")
             process.arguments = ["-o", scratch.appendingPathComponent("check.scpt").path, source.path]
+        case .panel:
+            return nil
         }
         let errors = Pipe()
         process.standardError = errors

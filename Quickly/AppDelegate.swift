@@ -35,6 +35,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let url = urls.first { ReviewWindowController.shared.show(importing: url) }
     }
 
+    @objc private func closePanel(_ sender: NSMenuItem) {
+        if let id = sender.representedObject as? String { PanelHost.shared.close(id) }
+    }
+
     @objc private func openSkills() {
         SkillsBrowserController.shared.show()
     }
@@ -188,6 +192,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             for run in center.running {
                 line(run.summary + (run.countdown.map { "  (\($0) left)" } ?? ""))
                 action("Cancel", #selector(cancelRun(_:)), id: run.id, indent: 1)
+            }
+        }
+        if !PanelHost.shared.open.isEmpty {
+            header("Open Panels")
+            for panel in PanelHost.shared.open {
+                line(panel.summary)
+                action("Close", #selector(closePanel(_:)), id: panel.id, indent: 1)
             }
         }
         if !center.building.isEmpty {

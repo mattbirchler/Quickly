@@ -144,6 +144,7 @@ public final class SkillRun: @unchecked Sendable {
     /// `SkillManifest.validate`; they reach the script only as environment
     /// variables (zsh) or argv (AppleScript), never as script text.
     public init(id: String = UUID().uuidString.lowercased(), skill: Skill, arguments: [String: SkillValue], helpers: URL, scratch: URL,
+                extraEnvironment: [String: String] = [:],
                 onEvent: @escaping @Sendable (SkillEvent) -> Void,
                 completion: @escaping @Sendable (SkillOutcome) -> Void) {
         self.id = id
@@ -164,6 +165,8 @@ public final class SkillRun: @unchecked Sendable {
             "LANG": "en_US.UTF-8", "TMPDIR": NSTemporaryDirectory(),
         ]
         environment.merge(manifest.environment(for: arguments)) { _, new in new }
+        // A panel's page passes these to its own script. Only QUICKLY_ names are let through.
+        for (name, value) in extraEnvironment where name.hasPrefix("QUICKLY_") { environment[name] = value }
         environment["QUICKLY_RESULT"] = resultFile.path
         environment["QUICKLY_RUN_ID"] = id
         environment["QUICKLY_SKILL_DIR"] = skill.folder.path
@@ -176,6 +179,9 @@ public final class SkillRun: @unchecked Sendable {
         case .applescript:
             process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
             process.arguments = [skill.entryURL.path] + manifest.argumentList(for: arguments)
+        case .panel:
+            // A page isn't a process. The app opens it. Asked to run one, this fails at once.
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/false")
         }
         process.standardInput = FileHandle.nullDevice
 

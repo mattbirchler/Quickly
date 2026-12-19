@@ -6,12 +6,35 @@ public struct Skill: Equatable, Sendable {
     public var script: String
     public var readme: String?
     public var folder: URL
+    /// A panel skill's other files, by name: styles, scripts, images, and
+    /// an optional run.zsh. Empty for a script skill.
+    public var extras: [String: Data]
 
-    public init(manifest: SkillManifest, script: String, readme: String? = nil, folder: URL) {
+    public init(manifest: SkillManifest, script: String, readme: String? = nil, folder: URL, extras: [String: Data] = [:]) {
         self.manifest = manifest
         self.script = script
         self.readme = readme
         self.folder = folder
+        self.extras = extras
+    }
+
+    /// The name of the script a panel's page may run through quickly.run.
+    public static let panelScriptName = "run.zsh"
+
+    /// A panel skill's own script, as a skill the runner can run.
+    public var panelScript: Skill? {
+        guard manifest.isPanel, let data = extras[Self.panelScriptName] else { return nil }
+        var manifest = manifest
+        manifest.runner = .zsh
+        manifest.entry = Self.panelScriptName
+        return Skill(manifest: manifest, script: String(decoding: data, as: UTF8.self), folder: folder)
+    }
+
+    /// Every file that makes up the skill, apart from the manifest and README.
+    public var files: [String: Data] {
+        var all = extras
+        all[manifest.entry] = Data(script.utf8)
+        return all
     }
 
     public var id: String { manifest.id }
@@ -37,6 +60,33 @@ public struct SkillStore: Sendable {
     public static let manifestName = "skill.json"
     /// Scripts are a page or two. Anything far bigger isn't one.
     static let maxScriptBytes = 256 * 1024
+    static let maxExtraBytes = 2 * 1024 * 1024
+    static let maxExtrasTotal = 6 * 1024 * 1024
+    /// What a panel skill's folder may hold besides its page.
+    static let extraTypes: Set<String> = ["html", "css", "js", "mjs", "json", "svg", "png", "jpg", "jpeg", "gif", "webp", "woff2", "txt", "zsh", "mp3", "wav", "m4a"]
+
+    /// A panel skill's other files: plain files at the top of its folder,
+    /// of a known kind. Links, folders and hidden files are left out.
+    static func extras(in folder: URL, for manifest: SkillManifest) -> Result<[String: Data], SkillLoadError> {
+        guard manifest.isPanel else { return .success([:]) }
+        var found: [String: Data] = [:]
+        var total = 0
+        let keys: [URLResourceKey] = [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]
+        let contents = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles])) ?? []
+        for file in contents.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
+            let name = file.lastPathComponent
+            // A build job keeps its own notes beside the draft. They aren't part of the skill.
+            guard name != manifestName, name != manifest.entry, name != "README.md", name != "job.json", !name.hasPrefix("previous-"), extraTypes.contains(file.pathExtension.lowercased()),
+                  let values = try? file.resourceValues(forKeys: Set(keys)), values.isRegularFile == true, values.isSymbolicLink != true else { continue }
+            let size = values.fileSize ?? 0
+            total += size
+            guard size <= maxExtraBytes, total <= maxExtrasTotal else {
+                return .failure(SkillLoadError(folder: folder, message: "The panel's files are too big to be a skill."))
+            }
+            if let data = try? Data(contentsOf: file) { found[name] = data }
+        }
+        return .success(found)
+    }
 
     public let root: URL
 
@@ -94,7 +144,10 @@ public struct SkillStore: Sendable {
         guard (values.fileSize ?? 0) <= maxScriptBytes else { return fail("The script is too big to be a skill.") }
         guard let script = try? String(contentsOf: entry, encoding: .utf8) else { return fail("The script isn't text.") }
         let readme = try? String(contentsOf: folder.appendingPathComponent("README.md"), encoding: .utf8)
-        return .success(Skill(manifest: manifest, script: script, readme: readme, folder: folder))
+        switch extras(in: folder, for: manifest) {
+        case .success(let extras): return .success(Skill(manifest: manifest, script: script, readme: readme, folder: folder, extras: extras))
+        case .failure(let error): return .failure(error)
+        }
     }
 
     private static func describe(_ error: Error) -> String {
@@ -122,7 +175,7 @@ public struct SkillStore: Sendable {
             let archive = destination.appendingPathComponent("versions/\(existing.manifest.version)", isDirectory: true)
             try? files.removeItem(at: archive)
             try files.createDirectory(at: archive, withIntermediateDirectories: true)
-            for name in [Self.manifestName, existing.manifest.entry, "README.md"] {
+            for name in [Self.manifestName, existing.manifest.entry, "README.md"] + existing.extras.keys {
                 let file = destination.appendingPathComponent(name)
                 if files.fileExists(atPath: file.path) { try files.moveItem(at: file, to: archive.appendingPathComponent(name)) }
             }
@@ -136,11 +189,14 @@ public struct SkillStore: Sendable {
         try encoder.encode(manifest).write(to: destination.appendingPathComponent(Self.manifestName), options: .atomic)
         let entry = destination.appendingPathComponent(manifest.entry)
         try Data(draft.script.utf8).write(to: entry, options: .atomic)
-        try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: entry.path)
+        try files.setAttributes([.posixPermissions: manifest.isPanel ? 0o644 : 0o755], ofItemAtPath: entry.path)
+        for (name, data) in draft.extras where !name.contains("/") && !name.hasPrefix(".") {
+            try data.write(to: destination.appendingPathComponent(name), options: .atomic)
+        }
         if let readme = draft.readme {
             try Data(readme.utf8).write(to: destination.appendingPathComponent("README.md"), options: .atomic)
         }
-        return Skill(manifest: manifest, script: draft.script, readme: draft.readme, folder: destination)
+        return Skill(manifest: manifest, script: draft.script, readme: draft.readme, folder: destination, extras: draft.extras)
     }
 
     /// An id nothing in the library uses yet: "timer", then "timer-2", "timer-3".
@@ -174,7 +230,7 @@ public struct SkillStore: Sendable {
         defer { try? files.removeItem(at: staging) }
         let folder = staging.appendingPathComponent(id + "." + Self.folderExtension, isDirectory: true)
         try files.createDirectory(at: folder, withIntermediateDirectories: true)
-        for name in [Self.manifestName, skill.manifest.entry, "README.md"] {
+        for name in [Self.manifestName, skill.manifest.entry, "README.md"] + skill.extras.keys {
             let source = skill.folder.appendingPathComponent(name)
             if files.fileExists(atPath: source.path) { try files.copyItem(at: source, to: folder.appendingPathComponent(name)) }
         }
@@ -205,7 +261,7 @@ public struct SkillStore: Sendable {
         let clean = scratch.appendingPathComponent("skill", isDirectory: true)
         try files.createDirectory(at: clean, withIntermediateDirectories: true)
         let skill = try read(folder).get()
-        for name in [manifestName, skill.manifest.entry, "README.md"] {
+        for name in [manifestName, skill.manifest.entry, "README.md"] + skill.extras.keys {
             let source = folder.appendingPathComponent(name)
             let values = try? source.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
             if values?.isRegularFile == true, values?.isSymbolicLink != true { try files.copyItem(at: source, to: clean.appendingPathComponent(name)) }

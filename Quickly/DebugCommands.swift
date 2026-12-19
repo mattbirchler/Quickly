@@ -75,6 +75,30 @@ enum DebugCommands {
                 log(String(format: "route: “%@” -> %@ in %.2f s", text, String(describing: routed), Date().timeIntervalSince(started)))
             }
         }
+        // Opens the skill folder named in type.txt as a panel, without saving it. For test pages only.
+        listen("panelopen") {
+            let path = ((try? String(contentsOf: folder.appendingPathComponent("type.txt"), encoding: .utf8)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard case .success(let skill) = SkillStore.read(URL(fileURLWithPath: path)), skill.id.hasPrefix("test-"),
+                  case .success(let arguments) = skill.manifest.validate([:]) else { return log("panelopen: not a test panel skill") }
+            let session = PanelHost.shared.open(skill, arguments: arguments)
+            try? String(session.window?.windowNumber ?? 0).write(to: folder.appendingPathComponent("window.txt"), atomically: true, encoding: .utf8)
+        }
+        // Loads it out of sight and logs script errors and blocked loads.
+        listen("panelcheck") {
+            let path = ((try? String(contentsOf: folder.appendingPathComponent("type.txt"), encoding: .utf8)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard case .success(let skill) = SkillStore.read(URL(fileURLWithPath: path)),
+                  case .success(let arguments) = skill.manifest.validate([:]) else { return log("panelcheck: can't read it") }
+            Task {
+                let found = await PanelHost.check(skill, arguments: arguments, seconds: 3)
+                log("panelcheck errors=\(found.errors) blocked=\(found.blocked)")
+            }
+        }
+        listen("panelstate") {
+            try? String(PanelHost.shared.open.last?.window?.windowNumber ?? 0).write(to: folder.appendingPathComponent("window.txt"), atomically: true, encoding: .utf8)
+            let panels = PanelHost.shared.open.map { "\($0.skill.id) key=\($0.window?.isKeyWindow ?? false) frame=\($0.window?.frame ?? .zero) errors=\($0.errors) blocked=\($0.blocked)" }
+            log("panels: \(panels) frontmost=\(NSWorkspace.shared.frontmostApplication?.localizedName ?? "")")
+        }
+        listen("panelclose") { PanelHost.shared.closeAll() }
         listen("browser") {
             SkillsBrowserController.shared.show()
             try? String(SkillsBrowserController.shared.windowNumber).write(to: folder.appendingPathComponent("window.txt"), atomically: true, encoding: .utf8)

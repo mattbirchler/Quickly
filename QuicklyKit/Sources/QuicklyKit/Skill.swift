@@ -199,6 +199,29 @@ public struct ArgumentProblem: Error, Equatable, Sendable {
 public struct SkillManifest: Codable, Equatable, Sendable {
     public enum Runner: String, Codable, Sendable {
         case zsh, applescript
+        /// A small floating panel drawn with HTML. The entry is its page.
+        case panel
+    }
+
+    /// How a panel skill's window starts out.
+    public struct Panel: Codable, Equatable, Sendable {
+        public enum Position: String, Codable, Sendable {
+            case topLeft = "top-left", topRight = "top-right", bottomLeft = "bottom-left", bottomRight = "bottom-right"
+            case center, nearCursor = "near-cursor"
+        }
+
+        public var width: Double?
+        public var height: Double?
+        public var position: Position?
+        /// True when the page draws on a clear background.
+        public var transparent: Bool?
+
+        public init(width: Double? = nil, height: Double? = nil, position: Position? = nil, transparent: Bool? = nil) {
+            self.width = width
+            self.height = height
+            self.position = position
+            self.transparent = transparent
+        }
     }
 
     public struct LongRunning: Codable, Equatable, Sendable {
@@ -247,6 +270,12 @@ public struct SkillManifest: Codable, Equatable, Sendable {
     public var permissions: [String]
     public var needsAdmin: Bool
     public var origin: Origin?
+    /// Only for a panel skill.
+    public var panel: Panel?
+    /// Domains a panel's page may reach. Empty or missing means no network.
+    public var network: [String]?
+
+    public var isPanel: Bool { runner == .panel }
 
     public init(id: String, version: Int = 1, title: String, description: String, runner: Runner = .zsh, entry: String = "run.zsh",
                 parameters: [SkillParameter] = [], summaryTemplate: String, examples: [String] = [], longRunning: LongRunning? = nil,
@@ -298,6 +327,14 @@ public struct SkillManifest: Codable, Equatable, Sendable {
         if title.trimmingCharacters(in: .whitespaces).isEmpty { found.append("The title is empty.") }
         if entry.isEmpty || entry.contains("/") || entry.hasPrefix(".") || entry == "skill.json" {
             found.append("The entry must be the name of a file in the skill's folder.")
+        }
+        if runner == .panel {
+            if !entry.hasSuffix(".html") { found.append("A panel skill's entry must be an HTML file.") }
+            if let width = panel?.width, !(80...1200).contains(width) { found.append("The panel's width must be between 80 and 1200.") }
+            if let height = panel?.height, !(40...900).contains(height) { found.append("The panel's height must be between 40 and 900.") }
+        }
+        for domain in network ?? [] where domain.range(of: #"^([a-z0-9-]+\.)+[a-z]{2,}$"#, options: .regularExpression) == nil {
+            found.append("“\(domain)” in network isn't a plain domain name such as api.example.com.")
         }
         if let timeoutSeconds, !(1...86_400 * 7).contains(timeoutSeconds) { found.append("timeoutSeconds must be between 1 second and a week.") }
         var seen = Set<String>()

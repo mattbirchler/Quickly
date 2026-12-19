@@ -313,3 +313,81 @@ private func skill(_ script: String, manifest: SkillManifest = power, in folder:
         #expect(throws: (any Error).self) { try SkillStore.unpack(file) }
     }
 }
+
+@Suite struct PanelSkillTests {
+    private func panel(in root: URL) throws -> URL {
+        let folder = root.appendingPathComponent("draft")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let manifest = """
+        {"schemaVersion":1,"contract":1,"id":"tea-timer","version":1,"title":"Tea timer","description":"A timer.","runner":"panel","entry":"index.html",
+         "parameters":[{"name":"minutes","type":"integer","default":4}],"summaryTemplate":"{minutes} minutes","examples":["tea timer"],
+         "risk":"low","permissions":[],"needsAdmin":false,"panel":{"width":240,"height":150,"position":"top-right","transparent":true}}
+        """
+        try Data(manifest.utf8).write(to: folder.appendingPathComponent("skill.json"))
+        try Data("<html><script src=\"app.js\"></script></html>".utf8).write(to: folder.appendingPathComponent("index.html"))
+        try Data("console.log(1)".utf8).write(to: folder.appendingPathComponent("app.js"))
+        try Data("{}".utf8).write(to: folder.appendingPathComponent("job.json"))
+        try Data("x".utf8).write(to: folder.appendingPathComponent("notes.exe"))
+        try FileManager.default.createSymbolicLink(at: folder.appendingPathComponent("link.js"), withDestinationURL: URL(fileURLWithPath: "/etc/hosts"))
+        return folder
+    }
+
+    @Test func readsAPanelWithItsOwnFilesOnly() throws {
+        let root = scratch()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let skill = try SkillStore.read(try panel(in: root)).get()
+        #expect(skill.manifest.isPanel)
+        #expect(skill.manifest.panel?.position == .topRight)
+        // Not the job's notes, not an unknown kind of file, not a link out of the folder.
+        #expect(skill.extras.keys.sorted() == ["app.js"])
+        #expect(skill.panelScript == nil)
+        #expect(SkillValidator.syntaxProblem(of: skill) == nil)
+        #expect(SkillValidator.scan(skill).level == .low)
+    }
+
+    @Test func savesAndSharesEveryFile() throws {
+        let root = scratch()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = SkillStore(root: root.appendingPathComponent("library"))
+        var skill = try SkillStore.read(try panel(in: root)).get()
+        skill.extras["run.zsh"] = Data("#!/bin/zsh -f\nopen -a \"$QUICKLY_DATA\"\nquickly-result ok done\n".utf8)
+        let saved = try store.save(skill)
+        let again = try #require(store.skill(id: "tea-timer"))
+        #expect(again.extras.keys.sorted() == ["app.js", "run.zsh"])
+        #expect(again.panelScript?.manifest.runner == .zsh)
+        let file = root.appendingPathComponent("timer.quicklyskill")
+        try store.export(id: saved.id, to: file)
+        let (unpacked, temporary) = try SkillStore.unpack(file)
+        defer { try? FileManager.default.removeItem(at: temporary) }
+        #expect(unpacked.extras.keys.sorted() == ["app.js", "run.zsh"])
+        // A second save keeps the first version whole.
+        _ = try store.save(skill)
+        #expect(FileManager.default.fileExists(atPath: store.folder(for: "tea-timer").appendingPathComponent("versions/1/app.js").path))
+    }
+
+    @Test func aNetworkDomainRaisesTheRisk() throws {
+        let root = scratch()
+        defer { try? FileManager.default.removeItem(at: root) }
+        var skill = try SkillStore.read(try panel(in: root)).get()
+        skill.manifest.network = ["api.example.com"]
+        #expect(skill.manifest.problems().isEmpty)
+        #expect(SkillValidator.scan(skill).level == .medium)
+        skill.manifest.network = ["https://evil.example/path"]
+        #expect(!skill.manifest.problems().isEmpty)
+    }
+
+    @Test func thePolicyBlocksTheNetworkUnlessListed() {
+        #expect(PanelKit.contentSecurityPolicy(network: []).contains("connect-src 'none'"))
+        #expect(PanelKit.contentSecurityPolicy(network: ["api.example.com"]).contains("connect-src https://api.example.com"))
+        #expect(PanelKit.contentSecurityPolicy(network: []).contains("default-src 'none'"))
+    }
+
+    @Test func argumentsReachThePageAsDataNotCode() {
+        let script = PanelKit.bridge(arguments: ["label": .string("\"]);alert(1);//</script>"), "minutes": .integer(4)], isPreview: false)
+        // The quote that would end the string is escaped twice over, so it stays inside the string.
+        #expect(script.contains("\\\\\\\"]);alert(1)"))
+        #expect(!script.contains("</script>"))
+        #expect(script.contains("JSON.parse("))
+        #expect(script.contains("preview: false"))
+    }
+}

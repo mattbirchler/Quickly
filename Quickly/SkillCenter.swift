@@ -85,8 +85,8 @@ final class SkillCenter {
 
     let store: SkillStore
     private let jobsFolder: URL
-    private let helpers: URL
-    private let scratch: URL
+    let helpers: URL
+    let scratch: URL
     private let historyFile: URL
 
     private(set) var skills: [Skill] = []
@@ -111,6 +111,7 @@ final class SkillCenter {
         reloadSkills()
         loadJobs()
         startWatching()
+        PanelHost.shared.onChange = { [weak self] in self?.changed() }
         history = (try? JSONDecoder.withDates.decode([RunRecord].self, from: Data(contentsOf: historyFile))) ?? []
     }
 
@@ -343,7 +344,7 @@ final class SkillCenter {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         if let skill {
             // The job works on a copy. The saved skill isn't touched until the result is reviewed and saved.
-            for name in [SkillStore.manifestName, skill.manifest.entry, "README.md"] {
+            for name in [SkillStore.manifestName, skill.manifest.entry, "README.md"] + skill.extras.keys {
                 try? FileManager.default.copyItem(at: skill.folder.appendingPathComponent(name), to: folder.appendingPathComponent(name))
             }
             try? FileManager.default.copyItem(at: skill.entryURL, to: folder.appendingPathComponent("previous-" + skill.manifest.entry))
@@ -435,21 +436,39 @@ final class SkillCenter {
         }
         switch SkillBuilder.draft(in: folder(for: job), report: report) {
         case .success(let draft):
-            update(id) {
-                $0.state = .ready
-                $0.report = report
-                $0.title = draft.skill.manifest.title
-                $0.progress = ""
+            let ready = { [self] in
+                update(id) {
+                    $0.state = .ready
+                    $0.report = report
+                    $0.title = draft.skill.manifest.title
+                    $0.progress = ""
+                }
+                announceReady(id, title: draft.skill.manifest.title)
             }
-            announceReady(id, title: draft.skill.manifest.title)
+            guard draft.skill.manifest.isPanel else { return ready() }
+            // A page gets one more check: load it out of sight and watch for script errors.
+            update(id) { $0.progress = "Checking the panel" }
+            Task {
+                let found = await PanelHost.check(draft.skill, arguments: draft.arguments)
+                if found.errors.isEmpty {
+                    ready()
+                } else {
+                    retryOrFail(id, problem: .init(message: "The page threw an error when it was loaded:\n" + found.errors.joined(separator: "\n"), canRetry: true),
+                                sessionID: result.sessionID)
+                }
+            }
         case .failure(let problem):
-            // One more try when it's something Claude can fix, with what was wrong.
-            if problem.canRetry, !retried.contains(id), let sessionID = result.sessionID {
-                retried.insert(id)
-                start(id, prompt: SkillBuilder.retryPrompt(problem: problem.message), resume: sessionID)
-            } else {
-                finish(id, failed: problem.message)
-            }
+            retryOrFail(id, problem: problem, sessionID: result.sessionID)
+        }
+    }
+
+    /// One more try when it's something Claude can fix, with what was wrong.
+    private func retryOrFail(_ id: String, problem: SkillBuilder.Problem, sessionID: String?) {
+        if problem.canRetry, !retried.contains(id), let sessionID {
+            retried.insert(id)
+            start(id, prompt: SkillBuilder.retryPrompt(problem: problem.message), resume: sessionID)
+        } else {
+            finish(id, failed: problem.message)
         }
     }
 
@@ -527,6 +546,12 @@ final class SkillCenter {
         states[skill.id, default: SkillState()].lastRun = Date()
         states[skill.id, default: SkillState()].lastRunFingerprint = Self.fingerprint(of: skill)
         saveStates()
+        if skill.manifest.isPanel {
+            // Opening a panel is the run. It ends when the panel closes.
+            PanelHost.shared.open(skill, arguments: checked, startedByItself: startedByItself)
+            changed()
+            return
+        }
         let id = UUID().uuidString.lowercased()
         let run = SkillRun(
             id: id, skill: skill, arguments: checked, helpers: helpers, scratch: scratch,
@@ -553,18 +578,31 @@ final class SkillCenter {
     private func finish(run id: String, outcome: SkillOutcome) {
         guard let index = running.firstIndex(where: { $0.id == id }) else { return }
         let active = running.remove(at: index)
-        let title = active.run.skill.manifest.title
         let record = RunRecord(id: id, skillID: active.run.skill.id, summary: active.summary, arguments: active.run.arguments,
                                started: active.run.started, seconds: outcome.seconds, succeeded: outcome.succeeded,
                                message: outcome.message, code: outcome.code?.rawValue, detail: outcome.detail,
                                logTail: Array(outcome.log.suffix(200)), startedByItself: active.startedByItself, exitCode: outcome.exitCode)
+        finish(record, title: active.run.skill.manifest.title, summary: active.summary, outcome: outcome)
+    }
+
+    /// A panel closed: its result is the run's result.
+    func finishPanel(_ session: PanelSession, outcome: SkillOutcome) {
+        let record = RunRecord(id: session.id, skillID: session.skill.id, summary: session.summary, arguments: session.arguments,
+                               started: session.started, seconds: outcome.seconds, succeeded: outcome.succeeded,
+                               message: outcome.message, code: outcome.code?.rawValue, detail: outcome.detail,
+                               logTail: [], startedByItself: session.startedByItself, exitCode: outcome.succeeded ? 0 : 1)
+        finish(record, title: session.skill.manifest.title, summary: session.summary, outcome: outcome)
+    }
+
+    private func finish(_ record: RunRecord, title: String, summary: String, outcome: SkillOutcome) {
         history.insert(record, at: 0)
         history = Array(history.prefix(50))
         try? JSONEncoder.withDates.encode(history).write(to: historyFile, options: .atomic)
         if outcome.succeeded {
-            ToastCenter.shared.show(Toast(symbol: "checkmark.circle.fill", title: title, message: outcome.message))
+            // A panel that was simply closed has nothing to say.
+            if !outcome.message.isEmpty { ToastCenter.shared.show(Toast(symbol: "checkmark.circle.fill", title: title, message: outcome.message)) }
         } else if outcome.code == .cancelled {
-            ToastCenter.shared.show(Toast(symbol: "xmark.circle.fill", title: "Cancelled", message: active.summary))
+            ToastCenter.shared.show(Toast(symbol: "xmark.circle.fill", title: "Cancelled", message: summary))
         } else {
             // With no report from the script, its last complaint says more than "It didn't work."
             let said = outcome.message == SkillOutcome.genericFailure ? (outcome.detail?.split(separator: "\n").last.map(String.init) ?? outcome.message) : outcome.message
@@ -682,6 +720,10 @@ final class SkillCenter {
         var hasher = SHA256()
         hasher.update(data: (try? Data(contentsOf: skill.folder.appendingPathComponent(SkillStore.manifestName))) ?? Data())
         hasher.update(data: Data(skill.script.utf8))
+        for name in skill.extras.keys.sorted() {
+            hasher.update(data: Data(name.utf8))
+            hasher.update(data: skill.extras[name] ?? Data())
+        }
         return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
@@ -707,6 +749,7 @@ final class SkillCenter {
     /// that the menu bar could no longer cancel.
     func stopEverything() {
         for active in running { active.run.cancelNow() }
+        PanelHost.shared.closeAll()
         for build in builds.values { build.cancel() }
     }
 
