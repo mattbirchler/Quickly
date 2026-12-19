@@ -75,6 +75,16 @@ enum DebugCommands {
                 log(String(format: "route: “%@” -> %@ in %.2f s", text, String(describing: routed), Date().timeIntervalSince(started)))
             }
         }
+        listen("browser") {
+            SkillsBrowserController.shared.show()
+            try? String(SkillsBrowserController.shared.windowNumber).write(to: folder.appendingPathComponent("window.txt"), atomically: true, encoding: .utf8)
+        }
+        // Opens the import card for the file or folder named in type.txt.
+        listen("import") {
+            let path = ((try? String(contentsOf: folder.appendingPathComponent("type.txt"), encoding: .utf8)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            ReviewWindowController.shared.show(importing: URL(fileURLWithPath: path))
+        }
+        listen("importadd") { ReviewWindowController.shared.addImport(replacing: false) }
         listen("reviewwindow") {
             try? String(ReviewWindowController.shared.windowNumber).write(to: folder.appendingPathComponent("window.txt"), atomically: true, encoding: .utf8)
         }

@@ -275,3 +275,41 @@ private func skill(_ script: String, manifest: SkillManifest = power, in folder:
         #expect(outcome.message == "sleep 7")
     }
 }
+
+@Suite struct SkillSharingTests {
+    @Test func exportsAndImportsOneFile() throws {
+        let root = scratch()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = SkillStore(root: root.appendingPathComponent("library"))
+        _ = try store.save(Skill(manifest: power, script: "#!/bin/zsh -f\nprint one\n", folder: root))
+        let saved = try store.save(Skill(manifest: power, script: "#!/bin/zsh -f\nprint two\n", readme: "Notes", folder: root))
+        let file = root.appendingPathComponent("shared.quicklyskill")
+        try store.export(id: saved.id, to: file)
+        let (unpacked, temporary) = try SkillStore.unpack(file)
+        defer { try? FileManager.default.removeItem(at: temporary) }
+        #expect(unpacked.manifest.id == "power-after-delay")
+        #expect(unpacked.script.contains("two"))
+        #expect(unpacked.readme == "Notes")
+        // Old versions don't travel.
+        #expect(!FileManager.default.fileExists(atPath: unpacked.folder.appendingPathComponent("versions").path))
+        #expect(store.freeID(startingWith: "power-after-delay") == "power-after-delay-2")
+    }
+
+    @Test func duplicatesUnderANewID() throws {
+        let root = scratch()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = SkillStore(root: root)
+        _ = try store.save(Skill(manifest: power, script: "print hi\n", folder: root))
+        let copy = try store.duplicate(id: "power-after-delay")
+        #expect(copy.id == "power-after-delay-copy")
+        #expect(store.load().skills.count == 2)
+    }
+
+    @Test func refusesAFileThatIsNotASkill() throws {
+        let root = scratch()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appendingPathComponent("junk.quicklyskill")
+        try Data("not a zip".utf8).write(to: file)
+        #expect(throws: (any Error).self) { try SkillStore.unpack(file) }
+    }
+}

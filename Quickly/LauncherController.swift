@@ -364,7 +364,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
                                         detail: "Copy", action: .copy(answer.copyable)))
             }
             let saved = skills.skills(matching: trimmed, limit: 2)
-            let hits = catalog.search(trimmed, limit: Self.maxRows - rows.count - 2 - saved.count)
+            let hits = catalog.search(trimmed, limit: Self.maxRows - rows.count - 3 - saved.count)
             for hit in hits {
                 rows.append(LauncherRow(icon: hit.item.iconPath.map { .file($0) } ?? .symbol("app.dashed"),
                                         title: hit.item.title, matches: hit.titleMatches,
@@ -373,6 +373,9 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             }
             for skill in saved {
                 rows.append(LauncherRow(icon: .symbol("bolt.fill"), title: skill.manifest.title, detail: "Skill", action: .skill(skill.id)))
+            }
+            if "skills".hasPrefix(trimmed.lowercased()), trimmed.count >= 3 {
+                rows.append(LauncherRow(icon: .symbol("bolt.horizontal.fill"), title: "Skills", detail: "Browse and edit", action: .skills))
             }
             rows.append(LauncherRow(icon: .symbol("magnifyingglass"), title: "Search with Spotlight",
                                     detail: "Files", action: .spotlight(trimmed)))
@@ -476,6 +479,10 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             return
         case .cancelRun(let id):
             SkillCenter.shared.cancelRun(id)
+        case .skills:
+            hideNow()
+            SkillsBrowserController.shared.show()
+            return
         case .note:
             break
         }

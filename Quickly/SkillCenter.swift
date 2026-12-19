@@ -110,6 +110,7 @@ final class SkillCenter {
         try? SkillHelpers.install(into: helpers)
         reloadSkills()
         loadJobs()
+        startWatching()
         history = (try? JSONDecoder.withDates.decode([RunRecord].self, from: Data(contentsOf: historyFile))) ?? []
     }
 
@@ -127,8 +128,131 @@ final class SkillCenter {
 
     // MARK: Skills
 
+    /// What the app remembers about a skill, apart from its files.
+    struct SkillState: Codable {
+        /// The fingerprint when Quickly last wrote the skill. A different
+        /// one now means it was edited outside the app.
+        var savedFingerprint: String?
+        var isImported: Bool?
+        var lastRun: Date?
+        var lastRunFingerprint: String?
+    }
+
+    private var stateFile: URL { AppDelegate.supportFolder.appendingPathComponent("skill-state.json") }
+    private(set) lazy var states: [String: SkillState] = (try? JSONDecoder.withDates.decode([String: SkillState].self, from: Data(contentsOf: stateFile))) ?? [:]
+    /// Skills that can't run as they are, with the exact reason.
+    private(set) var brokenReasons: [String: String] = [:]
+    /// Folders in the library that couldn't be read at all.
+    private(set) var unreadable: [SkillLoadError] = []
+    private var watcher: FSEventStreamRef?
+    private var reloadPending = false
+
     func reloadSkills() {
-        skills = store.load().skills
+        let loaded = store.load()
+        skills = loaded.skills
+        unreadable = loaded.broken
+        var reasons: [String: String] = [:]
+        for skill in skills {
+            if let problem = SkillValidator.syntaxProblem(of: skill) { reasons[skill.id] = problem }
+        }
+        brokenReasons = reasons
+    }
+
+    private func saveStates() {
+        try? JSONEncoder.withDates.encode(states).write(to: stateFile, options: .atomic)
+    }
+
+    func isEdited(_ skill: Skill) -> Bool {
+        guard let saved = states[skill.id]?.savedFingerprint else { return false }
+        return saved != Self.fingerprint(of: skill)
+    }
+
+    /// True until this exact version has been run once: new, edited and
+    /// imported skills show their source on the card.
+    func needsFullLook(_ skill: Skill) -> Bool {
+        states[skill.id]?.lastRunFingerprint != Self.fingerprint(of: skill)
+    }
+
+    /// Watches the skills folder, so edits made in an editor, in Finder or
+    /// by git show up without a restart.
+    func startWatching() {
+        guard watcher == nil else { return }
+        try? FileManager.default.createDirectory(at: store.root, withIntermediateDirectories: true)
+        var context = FSEventStreamContext(version: 0, info: nil, retain: nil, release: nil, copyDescription: nil)
+        let callback: FSEventStreamCallback = { _, _, _, _, _, _ in
+            DispatchQueue.main.async { MainActor.assumeIsolated { SkillCenter.shared.folderChanged() } }
+        }
+        guard let stream = FSEventStreamCreate(nil, callback, &context, [store.root.path] as CFArray,
+                                               FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 0.3,
+                                               UInt32(kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagNoDefer)) else { return }
+        FSEventStreamSetDispatchQueue(stream, .main)
+        FSEventStreamStart(stream)
+        watcher = stream
+    }
+
+    private func folderChanged() {
+        guard !reloadPending else { return }
+        reloadPending = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [self] in
+            reloadPending = false
+            reloadSkills()
+            changed()
+        }
+    }
+
+    func delete(_ skill: Skill) {
+        try? store.delete(id: skill.id)
+        trusted[skill.id] = nil
+        saveTrust()
+        reloadSkills()
+        changed()
+    }
+
+    @discardableResult
+    func duplicate(_ skill: Skill) -> Skill? {
+        guard let copy = try? store.duplicate(id: skill.id) else { return nil }
+        states[copy.id] = SkillState(savedFingerprint: Self.fingerprint(of: copy))
+        saveStates()
+        reloadSkills()
+        changed()
+        return copy
+    }
+
+    /// Adds a skill someone shared, after it was shown in full. It arrives
+    /// untrusted, and as a copy when the id is already taken, unless
+    /// `replacing` says otherwise.
+    @discardableResult
+    func add(imported skill: Skill, replacing: Bool) -> Skill? {
+        var incoming = skill
+        if !replacing { incoming.manifest.id = store.freeID(startingWith: skill.id) }
+        incoming.manifest.origin = .init(createdBy: "import", createdAt: Date().formatted(.iso8601))
+        guard let saved = try? store.save(incoming) else { return nil }
+        trusted[saved.id] = nil
+        saveTrust()
+        states[saved.id] = SkillState(savedFingerprint: Self.fingerprint(of: saved), isImported: true)
+        saveStates()
+        reloadSkills()
+        changed()
+        return saved
+    }
+
+    func setExamples(_ examples: [String], for skill: Skill) {
+        var updated = skill
+        updated.manifest.examples = examples
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        guard let data = try? encoder.encode(updated.manifest) else { return }
+        let wasTrusted = isTrusted(skill)
+        try? data.write(to: skill.folder.appendingPathComponent(SkillStore.manifestName), options: .atomic)
+        reloadSkills()
+        // Examples only steer matching. Changing them here doesn't count as an edit to what the skill does.
+        if let fresh = skills.first(where: { $0.id == skill.id }) {
+            if states[skill.id]?.savedFingerprint != nil { states[skill.id]?.savedFingerprint = Self.fingerprint(of: fresh) }
+            if states[skill.id]?.lastRunFingerprint != nil { states[skill.id]?.lastRunFingerprint = Self.fingerprint(of: fresh) }
+            saveStates()
+            if wasTrusted { setTrusted(true, fresh) }
+        }
+        changed()
     }
 
     /// Saved skills whose title or examples have every word of the query.
@@ -379,6 +503,9 @@ final class SkillCenter {
         draft.manifest.origin = .init(createdBy: "claude", jobId: job.id, createdAt: job.created.formatted(.iso8601))
         guard let saved = try? store.save(draft) else { return nil }
         update(id) { $0.state = .saved }
+        states[saved.id] = SkillState(savedFingerprint: Self.fingerprint(of: saved), isImported: nil,
+                                      lastRun: states[saved.id]?.lastRun, lastRunFingerprint: nil)
+        saveStates()
         reloadSkills()
         changed()
         return saved
@@ -391,6 +518,15 @@ final class SkillCenter {
     /// manifest's checks.
     func run(_ skill: Skill, arguments: [String: SkillValue], startedByItself: Bool = false) {
         guard case .success(let checked) = skill.manifest.validate(arguments) else { return }
+        // A skill that doesn't parse isn't run. The browser shows the exact error.
+        if let problem = SkillValidator.syntaxProblem(of: skill) {
+            ToastCenter.shared.show(Toast(symbol: "exclamationmark.triangle.fill", title: "\(skill.manifest.title) is broken",
+                                          message: problem.firstLine, duration: 10))
+            return
+        }
+        states[skill.id, default: SkillState()].lastRun = Date()
+        states[skill.id, default: SkillState()].lastRunFingerprint = Self.fingerprint(of: skill)
+        saveStates()
         let id = UUID().uuidString.lowercased()
         let run = SkillRun(
             id: id, skill: skill, arguments: checked, helpers: helpers, scratch: scratch,

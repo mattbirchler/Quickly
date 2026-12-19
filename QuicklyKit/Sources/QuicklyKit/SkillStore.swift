@@ -18,7 +18,9 @@ public struct Skill: Equatable, Sendable {
     public var entryURL: URL { folder.appendingPathComponent(manifest.entry) }
 }
 
-public struct SkillLoadError: Error, Equatable, Sendable {
+public struct SkillLoadError: Error, Equatable, Sendable, LocalizedError {
+    public var errorDescription: String? { message }
+
     public let folder: URL
     public let message: String
 
@@ -139,6 +141,87 @@ public struct SkillStore: Sendable {
             try Data(readme.utf8).write(to: destination.appendingPathComponent("README.md"), options: .atomic)
         }
         return Skill(manifest: manifest, script: draft.script, readme: draft.readme, folder: destination)
+    }
+
+    /// An id nothing in the library uses yet: "timer", then "timer-2", "timer-3".
+    public func freeID(startingWith id: String) -> String {
+        var candidate = id
+        var number = 2
+        while FileManager.default.fileExists(atPath: folder(for: candidate).path) {
+            candidate = "\(id)-\(number)"
+            number += 1
+        }
+        return candidate
+    }
+
+    /// Makes a copy of a skill under a new id.
+    @discardableResult
+    public func duplicate(id: String) throws -> Skill {
+        guard var copy = skill(id: id) else { throw CocoaError(.fileNoSuchFile) }
+        copy.manifest.id = freeID(startingWith: id + "-copy")
+        copy.manifest.title += " copy"
+        copy.manifest.version = 1
+        copy.manifest.origin = .init(createdBy: "you", createdAt: ISO8601DateFormatter().string(from: Date()))
+        return try save(copy)
+    }
+
+    /// Writes a skill as one file to share: a zip of its manifest, script
+    /// and README. Run history, old versions and trust stay behind.
+    public func export(id: String, to destination: URL) throws {
+        guard let skill = skill(id: id) else { throw CocoaError(.fileNoSuchFile) }
+        let files = FileManager.default
+        let staging = files.temporaryDirectory.appendingPathComponent("quickly-export-" + UUID().uuidString)
+        defer { try? files.removeItem(at: staging) }
+        let folder = staging.appendingPathComponent(id + "." + Self.folderExtension, isDirectory: true)
+        try files.createDirectory(at: folder, withIntermediateDirectories: true)
+        for name in [Self.manifestName, skill.manifest.entry, "README.md"] {
+            let source = skill.folder.appendingPathComponent(name)
+            if files.fileExists(atPath: source.path) { try files.copyItem(at: source, to: folder.appendingPathComponent(name)) }
+        }
+        try? files.removeItem(at: destination)
+        try Self.run("/usr/bin/ditto", ["-c", "-k", "--keepParent", "--norsrc", folder.path, destination.path])
+    }
+
+    /// Opens a shared skill file (or a skill folder) for a look before it's
+    /// added. Nothing is written to the library. The caller removes `scratch`
+    /// when done.
+    public static func unpack(_ file: URL) throws -> (skill: Skill, scratch: URL) {
+        let files = FileManager.default
+        let scratch = files.temporaryDirectory.appendingPathComponent("quickly-import-" + UUID().uuidString, isDirectory: true)
+        try files.createDirectory(at: scratch, withIntermediateDirectories: true)
+        var isFolder: ObjCBool = false
+        files.fileExists(atPath: file.path, isDirectory: &isFolder)
+        var folder = file
+        if !isFolder.boolValue {
+            guard ((try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) ?? 0 < 5_000_000 else {
+                throw SkillLoadError(folder: file, message: "That file is too big to be a skill.")
+            }
+            try run("/usr/bin/ditto", ["-x", "-k", file.path, scratch.path])
+            // The archive holds one folder, or the files themselves.
+            let contents = (try? files.contentsOfDirectory(at: scratch, includingPropertiesForKeys: nil)) ?? []
+            folder = contents.first { $0.pathExtension == folderExtension } ?? scratch
+        }
+        // Only plain files come along: no links, nothing nested, nothing hidden.
+        let clean = scratch.appendingPathComponent("skill", isDirectory: true)
+        try files.createDirectory(at: clean, withIntermediateDirectories: true)
+        let skill = try read(folder).get()
+        for name in [manifestName, skill.manifest.entry, "README.md"] {
+            let source = folder.appendingPathComponent(name)
+            let values = try? source.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+            if values?.isRegularFile == true, values?.isSymbolicLink != true { try files.copyItem(at: source, to: clean.appendingPathComponent(name)) }
+        }
+        return (try read(clean).get(), scratch)
+    }
+
+    private static func run(_ tool: String, _ arguments: [String]) throws {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: tool)
+        process.arguments = arguments
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else { throw CocoaError(.fileReadCorruptFile) }
     }
 
     /// Moves a skill's folder to the Trash.

@@ -53,6 +53,7 @@ private struct SettingsView: View {
     @AppStorage(SkillCenter.modelKey) private var buildModel = "sonnet"
     @AppStorage(SkillCenter.fallbackKey) private var usesFallback = true
     @State private var trustedSkills: [Skill] = []
+    @AppStorage(SkillsBrowserController.editorKey) private var editorPath = ""
 
     init(hotkeys: HotkeyCenter, emojiHotkeys: HotkeyCenter, emoji: EmojiStore) {
         self.hotkeys = hotkeys
@@ -160,6 +161,14 @@ private struct SettingsView: View {
                     Text("Opus").tag("opus")
                     Text("Haiku").tag("haiku")
                 }
+                LabeledContent("Open scripts in") {
+                    HStack {
+                        Text(editorPath.isEmpty ? "The default text editor" : ((editorPath as NSString).lastPathComponent as NSString).deletingPathExtension)
+                            .foregroundStyle(.secondary)
+                        Button("Choose…") { chooseEditor() }
+                        if !editorPath.isEmpty { Button("Reset") { editorPath = "" } }
+                    }
+                }
                 LabeledContent("Matching", value: AppleRouterModel.unavailableReason ?? "Apple’s on-device model")
                 Toggle("Check with Claude when unsure", isOn: $usesFallback)
                 Text("Apple’s model matches what you type to a saved skill, on this Mac. When it doesn’t find one, Claude takes a second look before a new skill is built. Turn this off to match fully offline.")
@@ -208,6 +217,14 @@ private struct SettingsView: View {
             loginNote = "Couldn't change this: \(error.localizedDescription)"
             opensAtLogin = SMAppService.mainApp.status == .enabled
         }
+    }
+
+    private func chooseEditor() {
+        let panel = NSOpenPanel()
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        panel.allowedContentTypes = [.application]
+        panel.message = "Choose the app that opens a skill's script."
+        if panel.runModal() == .OK, let url = panel.url { editorPath = url.path }
     }
 
     private func loadTrusted() {

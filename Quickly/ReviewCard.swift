@@ -21,6 +21,10 @@ final class ReviewModel {
     let kind: BuildJob.Kind?
     /// For a fix: the script as it was when it failed.
     let previousScript: String?
+    /// Set when this is a shared skill being looked at before it's added.
+    var isImport = false
+    /// The library already has a skill with this id.
+    var replacesExisting = false
 
     init(skill: Skill, arguments: [String: SkillValue], missing: [String] = [], jobID: String? = nil, kind: BuildJob.Kind? = nil,
          notes: String = "", denials: [BuildDenial] = [], previousScript: String? = nil) {
@@ -131,10 +135,41 @@ final class ReviewWindowController: NSObject, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         window = nil
         model = nil
+        if let importScratch { try? FileManager.default.removeItem(at: importScratch) }
+        importScratch = nil
     }
 
     private func close() {
         window?.close()
+    }
+
+    /// Shows a shared skill in full before anything is added.
+    func show(importing file: URL) {
+        do {
+            let unpacked = try SkillStore.unpack(file)
+            importScratch = unpacked.scratch
+            let model = ReviewModel(skill: unpacked.skill, arguments: [:])
+            model.isImport = true
+            model.replacesExisting = SkillCenter.shared.skills.contains { $0.id == unpacked.skill.id }
+            show(model)
+        } catch {
+            ToastCenter.shared.show(Toast(symbol: "exclamationmark.triangle.fill", title: "Couldn’t open that skill",
+                                          message: error.localizedDescription.firstLine, duration: 10))
+        }
+    }
+
+    private var importScratch: URL?
+
+    func addImport(replacing: Bool) {
+        guard let model, model.isImport else { return }
+        let saved = SkillCenter.shared.add(imported: model.skill, replacing: replacing)
+        close()
+        if let saved {
+            ToastCenter.shared.show(Toast(symbol: "tray.and.arrow.down.fill", title: "Added: \(saved.manifest.title)",
+                                          message: "It will ask before it runs."))
+        } else {
+            saveFailed()
+        }
     }
 
     // MARK: The buttons
@@ -214,7 +249,7 @@ private struct ReviewView: View {
         }
         .frame(width: 580)
         .onAppear {
-            showsScript = model.isDraft
+            showsScript = model.isDraft || model.isImport || SkillCenter.shared.needsFullLook(model.skill)
             focusedParameter = model.missing.first { name in
                 manifest.parameter(named: name).map { $0.type != .choice && $0.type != .boolean } ?? false
             }
@@ -223,7 +258,7 @@ private struct ReviewView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(model.kind == .fix ? "Fix for \(manifest.title)" : model.kind == .extend ? "Updated skill: \(manifest.title)"
+            Text(model.isImport ? "Shared skill: \(manifest.title)" : model.kind == .fix ? "Fix for \(manifest.title)" : model.kind == .extend ? "Updated skill: \(manifest.title)"
                  : model.isDraft ? "New skill: \(manifest.title)" : manifest.title)
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(.secondary)
@@ -411,28 +446,43 @@ private struct ReviewView: View {
 
     private var buttons: some View {
         HStack(spacing: 10) {
-            if model.isDraft {
-                Button("Discard", role: .destructive) { actions.discard() }
-            }
-            Toggle("Trust this skill", isOn: $model.trust)
-                .toggleStyle(.checkbox)
-                .help("A trusted skill runs after a short countdown, without this card. Any change to the skill turns trust off again.")
-            Spacer()
-            if model.isDraft {
-                Button(model.kind == .fix ? "Save Fix" : "Save Without Running") { actions.save() }
-            } else {
+            if model.isImport {
+                Text(model.replacesExisting ? "You already have a skill with this id." : "It will ask before every run.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                Spacer()
                 Button("Cancel") { actions.cancel() }
                     .keyboardShortcut(.cancelAction)
+                if model.replacesExisting {
+                    Button("Replace Mine") { actions.addImport(replacing: true) }
+                }
+                Button(model.replacesExisting ? "Add as a Copy" : "Add Skill") { actions.addImport(replacing: false) }
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction)
+            } else {
+                if model.isDraft {
+                    Button("Discard", role: .destructive) { actions.discard() }
+                }
+                Toggle("Trust this skill", isOn: $model.trust)
+                    .toggleStyle(.checkbox)
+                    .help("A trusted skill runs after a short countdown, without this card. Any change to the skill turns trust off again.")
+                Spacer()
+                if model.isDraft {
+                    Button(model.kind == .fix ? "Save Fix" : "Save Without Running") { actions.save() }
+                } else {
+                    Button("Cancel") { actions.cancel() }
+                        .keyboardShortcut(.cancelAction)
+                }
+                Button {
+                    actions.run()
+                } label: {
+                    Text(model.kind == .fix ? "Run Again  ⌘↩" : "Run  ⌘↩")
+                }
+                .keyboardShortcut(.return, modifiers: .command)
+                .buttonStyle(.borderedProminent)
+                .disabled(!canRun)
+                .accessibilityLabel("Run")
             }
-            Button {
-                actions.run()
-            } label: {
-                Text(model.kind == .fix ? "Run Again  ⌘↩" : "Run  ⌘↩")
-            }
-            .keyboardShortcut(.return, modifiers: .command)
-            .buttonStyle(.borderedProminent)
-            .disabled(!canRun)
-            .accessibilityLabel("Run")
         }
     }
 }

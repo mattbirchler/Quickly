@@ -30,6 +30,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return Double(now.tv_sec - start.tv_sec) * 1000 + Double(now.tv_usec - start.tv_usec) / 1000
     }
 
+    /// A .quicklyskill file was double-clicked, or dropped on the app.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        if let url = urls.first { ReviewWindowController.shared.show(importing: url) }
+    }
+
+    @objc private func openSkills() {
+        SkillsBrowserController.shared.show()
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         SkillCenter.shared.stopEverything()
     }
@@ -111,6 +120,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         openEmoji.target = self
         openEmoji.tag = 2
         menu.addItem(.separator())
+        menu.addItem(withTitle: "Skills…", action: #selector(openSkills), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Check Claude Code", action: #selector(checkClaude), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",").target = self
         menu.addItem(.separator())

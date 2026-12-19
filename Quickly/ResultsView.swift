@@ -21,6 +21,8 @@ struct LauncherRow {
         /// Open the review card of a finished build.
         case review(String)
         case cancelRun(String)
+        /// Open the skills browser.
+        case skills
         /// A line of text; Return closes the panel.
         case note
     }
