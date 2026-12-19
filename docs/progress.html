@@ -103,7 +103,7 @@ dd { margin: 2px 0 0; color: var(--muted); max-width: 68ch; }
 
 <script>
 // Status: "done", "doing", "todo". Edit these arrays to update the page.
-const NOW = "Reuse (Phase 3) works: a request is matched to a saved skill on this Mac, the card opens with the arguments filled in, trusted skills run after a countdown, and Fix it repairs a failed skill. Two things need you: answer the System Events prompt so the shutdown skill can run, and pick the default matcher (the numbers are under Decisions). Next is the skills browser (Phase 4).";
+const NOW = "The skills browser (Phase 4) works: browse, run, edit in your own editor, duplicate, export and import. Reuse (Phase 3) is done too. Two things need you: answer the System Events prompt so the shutdown skill can run, and pick the default matcher (the numbers are under Decisions). Next is panel skills (Phase 4b), then file search and polish.";
 const UPDATED = "Dec 19, 2026";
 
 const PHASES = [
@@ -151,10 +151,13 @@ const PHASES = [
     ["done", "Short answers for questions", "A question isn't an action, so it gets three sentences from Claude in a small card"],
     ["todo", "Needs you: choose the default matcher", "Apple's model misses your bar on all four measures and Claude misses it on speed. Today Apple goes first and Claude double-checks. See Decisions"],
   ]},
-  { id: "Phase 4", name: "Skills browser, editing, sharing", tasks: [
-    ["todo", "Skills browser window"],
-    ["todo", "Open in Editor, file watching, broken state"],
-    ["todo", "Export and import with source review"],
+  { id: "Phase 4", name: "Browse, edit, share", tasks: [
+    ["done", "Skills browser", "Search, parameters, the requests that lead to a skill (add or remove them), risk, permissions, the script, and a Trusted switch. Open it from the menu bar or by typing skills"],
+    ["done", "Edit in your own editor", "Open in Editor uses the app you choose in Settings. Quickly watches the folder, so a save in any editor, Finder or git shows up within a second, with no restart"],
+    ["done", "Edited and Broken states", "A skill changed outside the app is marked Edited by you, loses trust, and shows its source on the card the next time it runs. A script that doesn't parse is marked Broken with the exact error and won't run"],
+    ["done", "Duplicate, Trash, and restore an earlier version", ""],
+    ["done", "Export and import as one file", "A .quicklyskill file holds the manifest, script and notes, and nothing else. Importing shows the whole skill first, adds it untrusted, and offers a copy or a replace when the id is taken. Links and extra files in the archive are left behind"],
+    ["todo", "Needs you: double-click a .quicklyskill file", "The file type is registered, but I only tested import through the app, not from Finder"],
   ]},
   { id: "Phase 4b", name: "Panel skills", tasks: [
     ["todo", "Floating web panels with the JavaScript bridge and sandbox"],
@@ -168,6 +171,8 @@ const PHASES = [
 
 // [file, title, caption]. Files sit in shots/ beside this page.
 const SHOTS = [
+  ["browser.png", "Skills browser.", "The second skill was imported and then edited by hand in another app, and both badges showed up without a restart."],
+  ["import.png", "Importing a shared skill.", "The whole script is shown before anything is added, and it arrives untrusted."],
   ["reuse.png", "Reuse.", "shut down later matched the saved skill in about two seconds. Minutes wasn't in the request, so the field is empty and focused, with the default showing."],
   ["trusted-toast.png", "Trusted skill.", "A trusted skill counts down instead of asking. Command-Return runs it now. Command-Escape or a click stops it."],
   ["fix-toast.png", "A failed run.", "The toast offers Fix it. For a missing permission it offers Open Settings instead."],
