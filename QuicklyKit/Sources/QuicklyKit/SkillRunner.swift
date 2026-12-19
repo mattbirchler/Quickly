@@ -136,6 +136,7 @@ public final class SkillRun: @unchecked Sendable {
     private var exited = false
     private var finished = false
     private var stopReason: SkillOutcome.Code?
+    private var watch: DeathWatch?
     private var resultFile: URL
     private let onEvent: @Sendable (SkillEvent) -> Void
     private let completion: @Sendable (SkillOutcome) -> Void
@@ -209,6 +210,8 @@ public final class SkillRun: @unchecked Sendable {
         process.terminationHandler = { _ in
             self.queue.async {
                 self.exited = true
+                self.watch?.standDown()
+                self.watch = nil
                 self.finishIfReady()
                 // A grandchild that kept the pipes open mustn't hold the result back.
                 self.queue.asyncAfter(deadline: .now() + 1) {
@@ -229,6 +232,11 @@ public final class SkillRun: @unchecked Sendable {
                                         detail: error.localizedDescription, exitCode: -1))
             }
             return
+        }
+        // If the app dies, the skill and everything it started die with it.
+        let watch = DeathWatch(target: process.processIdentifier, ending: .terminate)
+        queue.async {
+            if self.exited { watch?.standDown() } else { self.watch = watch }
         }
         let limit = manifest.timeoutSeconds ?? manifest.countdownSeconds(for: arguments).map { $0 + 120 } ?? 60
         queue.asyncAfter(deadline: .now() + .seconds(limit)) { [weak self] in
@@ -251,8 +259,13 @@ public final class SkillRun: @unchecked Sendable {
             stopReason = stopReason ?? .cancelled
             let root = process.processIdentifier
             for pid in Self.descendants(of: root) + [root] { kill(pid, SIGKILL) }
+            watch?.standDown()
+            watch = nil
         }
     }
+
+    /// The skill's process, for a record of what's running.
+    public var processID: pid_t { process.processIdentifier }
 
     private func stop(because reason: SkillOutcome.Code) {
         guard !finished, !exited, stopReason == nil else { return }
@@ -266,13 +279,7 @@ public final class SkillRun: @unchecked Sendable {
         }
     }
 
-    /// Every process the skill started: its `sleep`, its `osascript`.
-    private static func descendants(of pid: pid_t) -> [pid_t] {
-        var buffer = [pid_t](repeating: 0, count: 256)
-        let count = Int(proc_listchildpids(pid, &buffer, Int32(buffer.count * MemoryLayout<pid_t>.size)))
-        let children = Array(buffer.prefix(max(0, min(count, buffer.count)))).filter { $0 > 0 }
-        return children.flatMap { descendants(of: $0) } + children
-    }
+    private static func descendants(of pid: pid_t) -> [pid_t] { ProcessTree.descendants(of: pid) }
 
     private func take(_ data: Data, key: ObjectIdentifier, isError: Bool, flush: Bool) {
         var pending = (partial[key] ?? Data()) + data

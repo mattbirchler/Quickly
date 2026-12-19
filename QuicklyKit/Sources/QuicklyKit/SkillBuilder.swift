@@ -428,6 +428,8 @@ public final class BuildRun: @unchecked Sendable {
     private var stopped: ClaudeFailure?
     private var cancelled = false
     private var done = false
+    private var exited = false
+    private var watch: DeathWatch?
 
     public init(executable: String, jobFolder: URL, arguments: [String], timeout: TimeInterval = 600,
                 onEvent: @escaping @Sendable (BuildEvent) -> Void,
@@ -472,6 +474,11 @@ public final class BuildRun: @unchecked Sendable {
             }
         }
         process.terminationHandler = { process in
+            self.queue.async {
+                self.exited = true
+                self.watch?.standDown()
+                self.watch = nil
+            }
             // A beat for the last of the output to be read.
             self.queue.asyncAfter(deadline: .now() + 0.2) {
                 guard !self.done else { return }
@@ -504,8 +511,16 @@ public final class BuildRun: @unchecked Sendable {
             }
             return
         }
+        // If the app dies, the session is interrupted, not left running and spending.
+        let watch = DeathWatch(target: process.processIdentifier, ending: .interrupt)
+        queue.async {
+            if self.exited { watch?.standDown() } else { self.watch = watch }
+        }
         queue.asyncAfter(deadline: .now() + timeout) { self.stop(.timedOut) }
     }
+
+    /// The session's process, for a record of what's running.
+    public var processID: pid_t { process.processIdentifier }
 
     public func cancel() {
         queue.async {

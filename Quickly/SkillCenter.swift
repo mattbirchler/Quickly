@@ -49,6 +49,22 @@ struct RunRecord: Codable {
     var exitCode: Int32?
 }
 
+/// A skill or build that was running, as written to disk while it runs.
+/// If the app dies, the next launch reads these to finish the cleanup and
+/// say what was stopped.
+struct LiveProcess: Codable {
+    var id: String
+    var pid: Int32
+    /// The process's start time, so a reused process number is never mistaken for it.
+    var startedAt: Int
+    var isBuild: Bool
+    var summary: String
+    var skillID: String?
+    var arguments: [String: SkillValue]?
+    var started: Date
+    var startedByItself: Bool?
+}
+
 /// A skill that's running now.
 final class ActiveRun {
     let run: SkillRun
@@ -119,6 +135,69 @@ final class SkillCenter {
         startWatching()
         PanelHost.shared.onChange = { [weak self] in self?.changed() }
         history = (try? JSONDecoder.withDates.decode([RunRecord].self, from: Data(contentsOf: historyFile))) ?? []
+        cleanUpAfterCrash()
+    }
+
+    // MARK: After a crash
+
+    private var liveFile: URL { scratch.appendingPathComponent("active.json") }
+    private var live: [LiveProcess] = []
+
+    private func track(_ process: LiveProcess?) {
+        guard let process else { return }
+        live.append(process)
+        saveLive()
+    }
+
+    private func untrack(_ id: String) {
+        guard live.contains(where: { $0.id == id }) else { return }
+        live.removeAll { $0.id == id }
+        saveLive()
+    }
+
+    private func saveLive() {
+        if live.isEmpty {
+            try? FileManager.default.removeItem(at: liveFile)
+        } else {
+            try? JSONEncoder.withDates.encode(live).write(to: liveFile, options: .atomic)
+        }
+    }
+
+    /// A list left on disk means the app died with things running. Each
+    /// run's watcher should have ended it already. This ends any that are
+    /// somehow still going, writes the stopped runs into Activity, and says so.
+    private func cleanUpAfterCrash() {
+        guard let data = try? Data(contentsOf: liveFile) else { return }
+        try? FileManager.default.removeItem(at: liveFile)
+        let left = (try? JSONDecoder.withDates.decode([LiveProcess].self, from: data)) ?? []
+        guard !left.isEmpty else { return }
+        let stillGoing = left.filter { ProcessTree.end($0.pid, startedAt: $0.startedAt) }.count
+        DebugCommands.log("crash cleanup: \(left.count) left running by the last launch, \(stillGoing) still going and ended now")
+        let runs = left.filter { !$0.isBuild }
+        for run in runs {
+            history.insert(RunRecord(id: run.id, skillID: run.skillID ?? "", summary: run.summary, arguments: run.arguments ?? [:],
+                                     started: run.started, seconds: 0, succeeded: false,
+                                     message: "Stopped because Quickly quit unexpectedly.", code: SkillOutcome.Code.cancelled.rawValue,
+                                     detail: nil, logTail: [], startedByItself: run.startedByItself, exitCode: nil), at: 0)
+        }
+        if !runs.isEmpty {
+            history = Array(history.prefix(50))
+            try? JSONEncoder.withDates.encode(history).write(to: historyFile, options: .atomic)
+        }
+        let message = Self.crashMessage(runs: runs.map(\.summary), builds: left.count - runs.count)
+        // The toasts aren't up yet this early in launch.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+            ToastCenter.shared.show(Toast(symbol: "exclamationmark.triangle.fill", title: "Quickly quit unexpectedly", message: message, duration: 12))
+        }
+    }
+
+    static func crashMessage(runs: [String], builds: Int) -> String {
+        var parts: [String] = []
+        if runs.count == 1 { parts.append("Stopped: \(runs[0]).") }
+        if runs.count > 1 { parts.append("Stopped \(runs.count) skills that were running.") }
+        if builds == 1 { parts.append(runs.isEmpty ? "A build was stopped. Ask again to restart it." : "A build was stopped too.") }
+        if builds > 1 { parts.append(runs.isEmpty ? "\(builds) builds were stopped. Ask again to restart them." : "\(builds) builds were stopped too.") }
+        return parts.joined(separator: " ")
     }
 
     func observe(_ change: @escaping () -> Void) {
@@ -400,11 +479,18 @@ final class SkillCenter {
                 return
             }
             guard self.job(id)?.state == .building else { return }
-            builds[id] = BuildRun(
+            let build = BuildRun(
                 executable: path, jobFolder: folder,
                 arguments: SkillBuilder.arguments(prompt: prompt, model: model, resume: resume, budgetUSD: buildBudget),
                 onEvent: { event in Task { @MainActor in SkillCenter.shared.handle(event, for: id) } },
-                completion: { result in Task { @MainActor in SkillCenter.shared.finish(id, result: result) } })
+                completion: { result in Task { @MainActor in
+                    SkillCenter.shared.untrack(id)
+                    SkillCenter.shared.finish(id, result: result)
+                } })
+            builds[id] = build
+            track(ProcessTree.startTime(of: build.processID).map {
+                LiveProcess(id: id, pid: build.processID, startedAt: $0, isBuild: true, summary: self.job(id)?.request ?? "", started: Date())
+            })
         }
     }
 
@@ -566,6 +652,10 @@ final class SkillCenter {
         let active = ActiveRun(run: run, summary: skill.manifest.summary(for: checked))
         active.startedByItself = startedByItself
         running.append(active)
+        track(ProcessTree.startTime(of: run.processID).map {
+            LiveProcess(id: id, pid: run.processID, startedAt: $0, isBuild: false, summary: active.summary, skillID: skill.id,
+                        arguments: checked, started: run.started, startedByItself: startedByItself)
+        })
         changed()
     }
 
@@ -582,6 +672,7 @@ final class SkillCenter {
     }
 
     private func finish(run id: String, outcome: SkillOutcome) {
+        untrack(id)
         guard let index = running.firstIndex(where: { $0.id == id }) else { return }
         let active = running.remove(at: index)
         let record = RunRecord(id: id, skillID: active.run.skill.id, summary: active.summary, arguments: active.run.arguments,
@@ -772,6 +863,9 @@ final class SkillCenter {
         for active in running { active.run.cancelNow() }
         PanelHost.shared.closeAll()
         for build in builds.values { build.cancel() }
+        // A normal quit: everything was stopped on purpose, so there's nothing to report next time.
+        live = []
+        saveLive()
     }
 
     func cancelRun(_ id: String) {

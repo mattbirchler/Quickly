@@ -391,3 +391,66 @@ private func skill(_ script: String, manifest: SkillManifest = power, in folder:
         #expect(script.contains("preview: false"))
     }
 }
+
+@Suite struct DeathWatchTests {
+    private func start(_ arguments: [String]) throws -> Process {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        process.arguments = arguments
+        process.standardOutput = FileHandle.nullDevice
+        try process.run()
+        return process
+    }
+
+    private func isAlive(_ pid: pid_t) -> Bool { ProcessTree.startTime(of: pid) != nil && kill(pid, 0) == 0 }
+
+    private func waitUntilGone(_ pids: [pid_t], seconds: Double) async -> Bool {
+        for _ in 0..<Int(seconds * 20) {
+            if !pids.contains(where: isAlive) { return true }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        return false
+    }
+
+    @Test func aDeadAppTakesTheSkillAndItsChildrenWithIt() async throws {
+        let skill = try start(["-c", "sleep 60 & sleep 60 & wait"])
+        try await Task.sleep(for: .milliseconds(300))
+        let children = ProcessTree.descendants(of: skill.processIdentifier)
+        #expect(children.count == 2)
+        let watch = try #require(DeathWatch(target: skill.processIdentifier, ending: .terminate))
+        watch.abandon()
+        #expect(await waitUntilGone(children + [skill.processIdentifier], seconds: 5))
+    }
+
+    @Test func aBuildIsInterrupted() async throws {
+        let build = try start(["-c", "trap 'exit 7' INT; sleep 60 & wait"])
+        try await Task.sleep(for: .milliseconds(300))
+        let watch = try #require(DeathWatch(target: build.processIdentifier, ending: .interrupt))
+        watch.abandon()
+        #expect(await waitUntilGone([build.processIdentifier], seconds: 3))
+        build.waitUntilExit()
+        // It got the chance to end its own way before anything was forced.
+        #expect(build.terminationStatus == 7)
+    }
+
+    @Test func aRunThatEndedIsLeftAlone() async throws {
+        let other = try start(["-c", "sleep 60"])
+        let watch = try #require(DeathWatch(target: other.processIdentifier, ending: .terminate))
+        watch.standDown()
+        watch.abandon()
+        try await Task.sleep(for: .milliseconds(800))
+        #expect(isAlive(other.processIdentifier))
+        other.terminate()
+    }
+
+    @Test func aRecordedProcessIsOnlyEndedIfItIsTheSameOne() throws {
+        let process = try start(["-c", "sleep 60"])
+        let pid = process.processIdentifier
+        let started = try #require(ProcessTree.startTime(of: pid))
+        #expect(!ProcessTree.end(pid, startedAt: started + 1))
+        #expect(isAlive(pid))
+        #expect(ProcessTree.end(pid, startedAt: started))
+        process.waitUntilExit()
+        #expect(ProcessTree.startTime(of: 0) == nil)
+    }
+}
