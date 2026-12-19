@@ -99,6 +99,10 @@ enum DebugCommands {
             log("panels: \(panels) frontmost=\(NSWorkspace.shared.frontmostApplication?.localizedName ?? "")")
         }
         listen("panelclose") { PanelHost.shared.closeAll() }
+        listen("frontwindow") {
+            let ours = NSApp.windows.filter { $0.isVisible && $0.canBecomeMain }.map { "\($0.title) key=\($0.isKeyWindow)" }
+            log("windows: \(ours) active=\(NSApp.isActive) frontmost=\(NSWorkspace.shared.frontmostApplication?.localizedName ?? "")")
+        }
         listen("activity") { SkillsBrowserController.shared.showActivity() }
         listen("browser") {
             SkillsBrowserController.shared.show()

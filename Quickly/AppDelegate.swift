@@ -246,7 +246,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let alert = NSAlert()
             alert.messageText = outcome.title
             alert.informativeText = outcome.message
-            NSApp.activate()
+            NSApp.activate(ignoringOtherApps: true)
             alert.runModal()
         }
     }

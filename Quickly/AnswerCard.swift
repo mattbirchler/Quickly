@@ -48,8 +48,7 @@ final class AnswerWindowController: NSObject, NSWindowDelegate {
         window.layoutIfNeeded()
         window.center()
         self.window = window
-        NSApp.activate()
-        window.makeKeyAndOrderFront(nil)
+        window.showInFront()
     }
 
     func windowWillClose(_ notification: Notification) {

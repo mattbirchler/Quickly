@@ -78,6 +78,32 @@ public enum SkillRouter {
 
     private static let stopWords: Set<String> = ["the", "a", "an", "my", "to", "in", "on", "of", "for", "and", "me", "please", "this", "it", "is", "at"]
 
+    /// The words of a request that say what it's about: no numbers, and
+    /// plurals folded together ("minutes" and "minute").
+    static func topicWords(_ text: String) -> Set<String> {
+        Set(tokens(text).filter { $0.count > 2 && !$0.allSatisfy(\.isNumber) }.map { $0.hasSuffix("s") && $0.count > 3 ? String($0.dropLast()) : $0 })
+    }
+
+    /// A second opinion on a model's pick, from the words alone. Returns
+    /// another skill's id when its title and examples share clearly more
+    /// of the request's words than the chosen skill's do. "10-minute
+    /// timer" belongs to the skill called Tea timer, not to one that
+    /// merely mentions minutes.
+    public static func betterMatch(than chosenID: String, for request: String, in candidates: [SkillManifest]) -> String? {
+        let words = topicWords(request)
+        guard !words.isEmpty else { return nil }
+        func score(_ skill: SkillManifest) -> Int {
+            let title = topicWords(skill.title)
+            let rest = topicWords(skill.description + " " + skill.examples.joined(separator: " "))
+            return words.reduce(0) { $0 + (title.contains($1) ? 2 : rest.contains($1) ? 1 : 0) }
+        }
+        guard let chosen = candidates.first(where: { $0.id == chosenID }) else { return nil }
+        let mine = score(chosen)
+        let best = candidates.filter { $0.id != chosenID }.map { ($0.id, score($0)) }.max { $0.1 < $1.1 }
+        guard let best, best.1 >= mine + 2 else { return nil }
+        return best.0
+    }
+
     static func tokens(_ text: String) -> [String] {
         text.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init).filter { !stopWords.contains($0) }
     }

@@ -140,3 +140,21 @@ import Testing
         #expect(NumberWords.value(of: "a") == nil)
     }
 }
+
+@Suite struct RouterSecondOpinionTests {
+    private let power = SkillManifest(id: "power-after-delay", title: "Power action after a delay", description: "Shut down, restart or sleep this Mac after a number of minutes.",
+                                      summaryTemplate: "x", examples: ["turn off my computer in 10 minutes", "restart in an hour", "shut down after 45 minutes"])
+    private let timer = SkillManifest(id: "tea-timer", title: "Tea timer", description: "A floating countdown with big colored numbers.",
+                                      summaryTemplate: "x", examples: ["4 minute tea timer with big green numbers", "tea timer", "steep my tea for 3 minutes"])
+
+    @Test func theWordsCanOverruleAPick() {
+        #expect(SkillRouter.betterMatch(than: "power-after-delay", for: "10-minute timer", in: [power, timer]) == "tea-timer")
+    }
+
+    @Test func aGoodPickStands() {
+        #expect(SkillRouter.betterMatch(than: "tea-timer", for: "10-minute timer", in: [power, timer]) == nil)
+        #expect(SkillRouter.betterMatch(than: "power-after-delay", for: "shut down my computer in 40 minutes", in: [power, timer]) == nil)
+        #expect(SkillRouter.betterMatch(than: "power-after-delay", for: "restart in 5 minutes", in: [power, timer]) == nil)
+        #expect(SkillRouter.betterMatch(than: "power-after-delay", for: "42", in: [power, timer]) == nil)
+    }
+}

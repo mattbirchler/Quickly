@@ -114,8 +114,7 @@ final class SkillsBrowserController: NSObject, NSWindowDelegate {
             window.center()
             self.window = window
         }
-        NSApp.activate()
-        window?.makeKeyAndOrderFront(nil)
+        window?.showInFront()
     }
 
     func showActivity() {
@@ -598,5 +597,17 @@ enum ScriptColors {
                   let upper = AttributedString.Index(range.upperBound, within: piece) else { continue }
             piece[lower..<upper].foregroundColor = color
         }
+    }
+}
+
+extension NSWindow {
+    /// Brings a regular window in front of every app. Quickly is a menu bar
+    /// agent and usually isn't the active app when it opens one (the
+    /// launcher never activates it), so a plain request to come forward can
+    /// be turned down and leave the window behind whatever is in front.
+    func showInFront() {
+        NSApp.activate(ignoringOtherApps: true)
+        makeKeyAndOrderFront(nil)
+        orderFrontRegardless()
     }
 }

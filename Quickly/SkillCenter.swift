@@ -671,13 +671,28 @@ final class SkillCenter {
                 routed = SkillRouter.resolve(decision, request: request, candidates: candidates)
             }
         }
+        // The on-device model sometimes picks a skill that only shares a word with the request.
+        // When the words point clearly at a different skill, its answer isn't taken on its own.
+        var doubted: [String] = []
+        if case .reuse(let id, _, _, _) = routed, let other = SkillRouter.betterMatch(than: id, for: request, in: candidates) {
+            doubted = [other, id]
+            routed = nil
+            // Ask again with only the skill the words point at. If the model agrees it fits, that settles it, still on this Mac.
+            let narrowed = candidates.filter { $0.id == other }
+            if let decision = try? await AppleRouterModel().route(request: request, candidates: narrowed),
+               case .reuse = SkillRouter.resolve(decision, request: request, candidates: narrowed) {
+                routed = SkillRouter.resolve(decision, request: request, candidates: narrowed)
+            }
+        }
         if case .reuse = routed { return routed! }
+        if !doubted.isEmpty, !usesClaudeFallback { return .choose(doubted) }
         if usesClaudeFallback, case .success(let path) = await ClaudeService.shared.locate() {
             let cli = ClaudeCLI(executable: path, workingDirectory: AppDelegate.supportFolder.appendingPathComponent("claude"))
             if let decision = try? await ClaudeRouterModel(claude: cli).route(request: request, candidates: candidates) {
                 routed = SkillRouter.resolve(decision, request: request, candidates: candidates)
             }
         }
+        if routed == nil, !doubted.isEmpty { return .choose(doubted) }
         return routed ?? (SkillRouter.isQuestion(request) ? .answer : .build)
     }
 

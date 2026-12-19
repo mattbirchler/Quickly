@@ -103,7 +103,7 @@ dd { margin: 2px 0 0; color: var(--muted); max-width: 68ch; }
 
 <script>
 // Status: "done", "doing", "todo". Edit these arrays to update the page.
-const NOW = "Every phase in the plan has a working build. Since the last update: file search, an Activity list of builds and runs, and a budget setting. Three things need you: answer the System Events prompt so the shutdown skill can finish a real run, turn on Full Disk Access if you want Documents, Desktop and Downloads in file search, and pick the default matcher (the numbers are under Decisions).";
+const NOW = "Working through your first round of feedback from using the installed app. Fixed so far: the launcher is less see-through, Settings is in tabs and fits a laptop, the review card is rebuilt for the keyboard, the Skills window opens in front, and 10-minute timer no longer lands on the shutdown skill. Still waiting on you: the System Events prompt, Full Disk Access for file search, and the choice of default matcher.";
 const UPDATED = "Dec 19, 2026";
 
 const PHASES = [
@@ -178,6 +178,14 @@ const PHASES = [
     ["todo", "Shortcuts as launcher rows", "Not built. A skill can already call the shortcuts command"],
     ["todo", "Smaller gaps", "VoiceOver labels for the custom launcher rows and emoji grid, and a crash (not a quit) leaves a running skill behind"],
   ]},
+  { id: "Feedback", name: "From your first try", tasks: [
+    ["done", "Launcher was too see-through", "A much heavier wash of the window color over the glass. What's behind it now shows only as a faint tint"],
+    ["done", "Settings didn't fit a laptop display", "Four tabs (General, Emoji, Skills, Claude Code) in a 520 by 500 window"],
+    ["done", "Review card was ugly and needed the mouse", "Rebuilt in the launcher's style with no title bar. Tab moves between fields, the arrow keys change a choice, Command-Return runs, Escape closes, Command-D shows the script and Command-T toggles trust. It takes the keyboard without bringing the whole app forward"],
+    ["done", "Choosing Skills in the launcher did nothing", "The window was opening behind the app in front. Skills, Settings and the answer card now come to the front from anywhere"],
+    ["done", "10-minute timer opened the shutdown skill", "With three skills saved, Apple's model picked the wrong one. The app now checks the model's pick against the words of the request, and asks again with the better-fitting skill when they disagree"],
+    ["done", "File rows overlapped their folder path", "Long paths are shortened in the middle, and build folders are left out of results"],
+  ]},
 ];
 
 // [file, title, caption]. Files sit in shots/ beside this page.
@@ -185,18 +193,18 @@ const SHOTS = [
   ["files.png", "File search.", "A file found by two words from the middle of its name."],
   ["activity.png", "Activity.", "Every build and run, newest first."],
   ["panel-timer.png", "A panel skill.", "The tea timer Claude built. It floats top-right over whatever you're doing and doesn't take the keyboard."],
-  ["panel-review.png", "Reviewing a panel.", "The card runs the real page as a live preview, with its source below."],
+  ["panel-review.png", "Reviewing a panel.", "10-minute timer reused the tea timer. The card runs the real page as a live preview, and the color is a row of choices the arrow keys move through."],
   ["panel-sandbox.png", "Sandbox test.", "A page I wrote to try every way out. Nothing got through."],
   ["browser.png", "Skills browser.", "The second skill was imported and then edited by hand in another app, and both badges showed up without a restart."],
   ["import.png", "Importing a shared skill.", "The whole script is shown before anything is added, and it arrives untrusted."],
-  ["reuse.png", "Reuse.", "shut down later matched the saved skill in about two seconds. Minutes wasn't in the request, so the field is empty and focused, with the default showing."],
+  ["reuse.png", "Reuse.", "shut down later matched the saved skill. Minutes wasn't in the request, so that field is empty and has the keyboard, with the default showing."],
   ["trusted-toast.png", "Trusted skill.", "A trusted skill counts down instead of asking. Command-Return runs it now. Command-Escape or a click stops it."],
   ["fix-toast.png", "A failed run.", "The toast offers Fix it. For a missing permission it offers Open Settings instead."],
-  ["fix-review.png", "Fix it.", "Claude's repair of a skill I broke on purpose: the cause, the line that changed, and Run Again."],
+  ["fix-review.png", "Fix it (the card's earlier look).", "Claude's repair of a skill I broke on purpose: the cause, the line that changed, and Run Again."],
   ["ask.png", "Ask Claude.", "A sentence isn't an app name, so the Ask Claude row is already selected. Return hands it over."],
   ["ask-note.png", "Handed off.", "The panel is free at once and closes by itself a moment later. The build carries on in the background."],
   ["ready-toast.png", "Ready toast.", "Slides in when the skill is built. Command-Return or a click opens the review. Nothing runs from the toast."],
-  ["review.png", "Review card.", "What Claude built for the shutdown request: the sentence for this run, the arguments it pulled out, the risk, and every line of the script."],
+  ["review.png", "Review card.", "The new card, driven from the keyboard. Here the arrow keys changed the action to Restart, Tab moved to Minutes, 45 was typed, and Command-D opened the script."],
   ["waiting.png", "Waiting for you.", "Miss the toast and the skill waits in the empty launcher."],
   ["countdown.png", "Menu bar countdown.", "A waiting skill counts down beside the icon. The menu has Cancel."],
   ["emoji.png", "Emoji picker.", "Control-Command-Space. Twelve to a row, arrow keys or the mouse to move, and the line underneath names the selected one."],
@@ -206,8 +214,8 @@ const SHOTS = [
   ["calc.png", "Calculator.", "Percent math works the way people write it: (1200/12)+15% is 115. Return copies the answer."],
   ["convert.png", "Unit conversion.", "72 f in c. Lengths, weights, temperatures, volumes, speeds, areas, time, data sizes and a few more."],
   ["settings.png", "System Settings panes.", "Typing dark finds Appearance through its keywords. Each pane shows its real icon."],
-  ["settings-window.png", "Settings.", "Both shortcuts, open at login, the default skin tone, and a check that Claude Code is installed and signed in."],
-  ["apps.png", "App search.", "Typing saf. Matched letters are bold, the dot marks running apps, and the keys on the right pick a row. The timing line at the bottom only shows in development builds."],
+  ["settings-window.png", "Settings.", "Now in four tabs, so it fits a laptop display."],
+  ["apps.png", "Search.", "Typing saf: apps first, then files by name with their folder. The panel is less see-through than before. The timing line at the bottom only shows in development builds."],
 ];
 
 // [measure, target, measured or null]
