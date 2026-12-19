@@ -7,6 +7,8 @@ Press a global hotkey, type a few letters, and switch to an app. Anything that i
 What works today:
 
 - **Launcher.** Apps, System Settings panes, math, unit conversion, and files by name. Option-Space opens it.
+- **Dictation.** Hold Space after pressing Option-Space, speak, then release Space. If you change your launcher shortcut, hold that shortcut instead. For hands-free dictation, click the microphone or press Command-D in Quickly, then repeat to finish. Escape cancels. A preview appears as you speak. The final text replaces the selection in one edit and waits for you to pick a result.
+- **Appearance.** Settings → General follows the system by default. Light and Dark use palettes inspired by Workbench’s Clean Slate and Northern Lights.
 - **Emoji picker.** Control-Command-Space, or type `:` in the launcher. Picks paste into the app in front.
 - **Skills.** Type a request ("turn off my computer in 10 minutes") and choose Ask Claude. Claude Code writes a small script in a locked-down session that can't run anything. You read it on a review card, then run it. Next time, the same kind of request reuses the skill with new values.
 - **Panel skills.** Requests that want something on screen ("a 4-minute tea timer with big green numbers") become a small floating panel drawn with HTML, in a sandbox with no network and no file access.
@@ -31,6 +33,12 @@ To measure how well requests are matched to skills (104 test requests):
 Option-Space opens the launcher. Change it under Settings in the menu bar item.
 
 To sign with your own team, put `DEVELOPMENT_TEAM` and `QUICKLY_BUNDLE_PREFIX` in `Config/Local.xcconfig`.
+
+## On-device speech
+
+Quickly requests microphone access on first use. Settings → Dictation also lets you grant access and download the model ahead of time. [FluidAudio](https://github.com/FluidInference/FluidAudio) caches [Parakeet Ultra for Core ML](https://huggingface.co/FluidInference/parakeet-ultra-coreml) once (about 630 MB). The model is based on NVIDIA’s Parakeet TDT v3, post-trained by Moondream and converted by FluidInference, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Recording stops after 90 seconds. Audio stays in memory on this Mac. Choosing Ask Claude works the same way as for typed text.
+
+To test without a microphone, run a Debug build with `--debug-commands --speech-fixture` and put a WAV file at `~/Library/Application Support/Quickly/debug/speech.wav`. The debug notifications `me.birchtree.Quickly.debug.holddown` and `me.birchtree.Quickly.debug.holdup` exercise the launcher press and release handlers. The `speechtest` notification sends Command-D to the open launcher.
 
 ## Layout
 

@@ -72,7 +72,7 @@ final class Hotkey {
     /// clock as `CACurrentMediaTime()`.
     typealias Handler = (TimeInterval) -> Void
 
-    private static var handlers: [UInt32: Handler] = [:]
+    private static var handlers: [UInt32: (press: Handler, release: Handler?)] = [:]
     private static var nextID: UInt32 = 1
     private static var installed = false
 
@@ -80,14 +80,14 @@ final class Hotkey {
     private let id: UInt32
 
     /// Nil when another app already owns the combination.
-    init?(_ combo: KeyCombo, handler: @escaping Handler) {
+    init?(_ combo: KeyCombo, onRelease: Handler? = nil, handler: @escaping Handler) {
         Self.installIfNeeded()
         id = Self.nextID
         Self.nextID += 1
         let hotKeyID = EventHotKeyID(signature: OSType(0x514B_4C59), id: id) // "QKLY"
         let status = RegisterEventHotKey(combo.keyCode, combo.modifiers, hotKeyID, GetEventDispatcherTarget(), 0, &ref)
         guard status == noErr, ref != nil else { return nil }
-        Self.handlers[id] = handler
+        Self.handlers[id] = (handler, onRelease)
     }
 
     isolated deinit {
@@ -98,19 +98,23 @@ final class Hotkey {
     private static func installIfNeeded() {
         guard !installed else { return }
         installed = true
-        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        var specs = [kEventHotKeyPressed, kEventHotKeyReleased].map {
+            EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32($0))
+        }
         InstallEventHandler(GetEventDispatcherTarget(), { _, event, _ in
             var hotKeyID = EventHotKeyID()
             let status = GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
                                            nil, MemoryLayout<EventHotKeyID>.size, nil, &hotKeyID)
             guard status == noErr else { return status }
             let time = GetEventTime(event)
+            let released = GetEventKind(event) == UInt32(kEventHotKeyReleased)
             let id = hotKeyID.id
             // Carbon calls this on the main thread.
             MainActor.assumeIsolated {
-                Hotkey.handlers[id]?(time)
+                guard let handlers = Hotkey.handlers[id] else { return }
+                if released { handlers.release?(time) } else { handlers.press(time) }
             }
             return noErr
-        }, 1, &spec, nil, nil)
+        }, specs.count, &specs, nil, nil)
     }
 }

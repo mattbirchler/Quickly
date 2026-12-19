@@ -4,6 +4,7 @@ import AppKit
 /// non-activating, so the app in front stays in front (and keeps its own
 /// focus) until something is picked.
 final class LauncherPanel: NSPanel {
+    var onDictate: (() -> Void)?
     var onResignKey: (() -> Void)?
     /// Command-1 through Command-9.
     var onQuickPick: ((Int) -> Void)?
@@ -40,6 +41,10 @@ final class LauncherPanel: NSPanel {
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if flags.subtracting(.capsLock) == .command, event.charactersIgnoringModifiers?.lowercased() == "d" {
+            if !event.isARepeat { onDictate?() }
+            return true
+        }
         if flags == .command, let digit = event.charactersIgnoringModifiers.flatMap(Int.init), (1...9).contains(digit) {
             onQuickPick?(digit - 1)
             return true
@@ -69,7 +74,7 @@ final class QueryField: NSTextField {
         drawsBackground = false
         focusRingType = .none
         font = Self.textFont
-        textColor = .labelColor
+        textColor = QuicklyStyle.text
         usesSingleLineMode = true
         lineBreakMode = .byClipping
         cell?.isScrollable = true
@@ -79,9 +84,43 @@ final class QueryField: NSTextField {
     }
 
     static func placeholder(_ text: String) -> NSAttributedString {
-        NSAttributedString(string: text, attributes: [.font: textFont, .foregroundColor: NSColor.tertiaryLabelColor])
+        NSAttributedString(string: text, attributes: [.font: textFont, .foregroundColor: QuicklyStyle.muted])
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
+}
+
+/// A local shortcut that stays visible while typing. Clicking it should
+/// leave the insertion point and selected text in the field editor.
+final class VoiceButton: NSButton {
+    override var acceptsFirstResponder: Bool { false }
+
+    func display(_ phase: Dictation.Phase, progress: String?, held: Bool) {
+        let (symbol, caption, help): (String, String, String) = switch phase {
+        case .idle: ("mic.fill", "⌘D", "Dictate into Quickly")
+        case .authorizing: ("mic", "Microphone…", "Waiting for microphone access")
+        case .preparing: ("waveform", progress ?? "Preparing…", "Cancel dictation")
+        case .listening: ("stop.circle.fill", held ? "Release to finish" : "Listening   ⌘D", "Stop and insert text")
+        case .decoding: ("waveform", "Transcribing…", "Cancel dictation")
+        }
+        isBordered = false
+        imagePosition = .imageLeading
+        imageHugsTitle = true
+        image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        let ink: NSColor = phase == .listening ? QuicklyStyle.recording : QuicklyStyle.highlight
+        contentTintColor = ink
+        attributedTitle = NSAttributedString(string: " " + caption, attributes: [
+            .font: NSFont.systemFont(ofSize: 13, weight: .medium), .foregroundColor: ink
+        ])
+        toolTip = help + " (⌘D)"
+        setAccessibilityLabel(toolTip)
+        needsDisplay = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        (contentTintColor ?? QuicklyStyle.highlight).withAlphaComponent(isHighlighted ? 0.17 : 0.085).setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: 9, yRadius: 9).fill()
+        super.draw(dirtyRect)
+    }
 }

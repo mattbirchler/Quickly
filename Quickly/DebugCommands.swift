@@ -19,6 +19,21 @@ enum DebugCommands {
     static func install(launcher: LauncherController) {
         isInstalled = true
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        #if DEBUG
+        if CommandLine.arguments.contains("--speech-fixture") {
+            Dictation.testAudio = folder.appendingPathComponent("speech.wav")
+            listen("holddown") { launcher.shortcutPressed(at: CACurrentMediaTime()) }
+            listen("holdup") { launcher.shortcutReleased() }
+            listen("speechtest") {
+                if let key = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
+                                              timestamp: CACurrentMediaTime(), windowNumber: launcher.windowNumber,
+                                              context: nil, characters: "d", charactersIgnoringModifiers: "d",
+                                              isARepeat: false, keyCode: 2) {
+                    NSApp.sendEvent(key)
+                }
+            }
+        }
+        #endif
         listen("toggle") { launcher.toggle() }
         listen("show") { launcher.show() }
         listen("emoji") { launcher.show(.emoji) }
@@ -108,7 +123,7 @@ enum DebugCommands {
         listen("axdump") {
             guard let window = NSApp.window(withWindowNumber: launcher.windowNumber) else { return }
             var lines: [String] = []
-            func walk(_ element: Any, depth: Int) {
+            @MainActor func walk(_ element: Any, depth: Int) {
                 // A control answers through its cell.
                 let element: Any = (element as? NSControl)?.cell ?? element
                 guard depth < 8, let object = element as? NSObject, let item = object as? NSAccessibilityProtocol else { return }

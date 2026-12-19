@@ -413,10 +413,10 @@ private final class EmojiCellsView: NSView {
 
     private func updateColors() {
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            let wash = NSColor.labelColor.withAlphaComponent(0.12).cgColor
+            let wash = QuicklyStyle.selected.cgColor
             highlight.backgroundColor = wash
             toneHighlight.backgroundColor = wash
-            toneCard.backgroundColor = NSColor.windowBackgroundColor.cgColor
+            toneCard.backgroundColor = QuicklyStyle.surface.cgColor
             toneCard.borderColor = NSColor.labelColor.withAlphaComponent(0.10).cgColor
         }
     }
@@ -509,9 +509,12 @@ private final class EmojiBarView: NSView {
         var right = bounds.width - 22
         for key in keys {
             let line = Self.hint(key)
-            line.draw(in: context, rightEdge: right, midY: bounds.midY, color: NSColor.tertiaryLabelColor.cgColor)
-            right -= line.width + 16
+            let cap = NSRect(x: right - line.width - 6, y: bounds.midY - 10, width: line.width + 12, height: 20)
+            NSColor.labelColor.withAlphaComponent(0.065).setFill()
+            NSBezierPath(roundedRect: cap, xRadius: 5, yRadius: 5).fill()
+            line.draw(in: context, rightEdge: right, midY: bounds.midY, color: QuicklyStyle.muted.cgColor)
+            right -= line.width + 21
         }
-        nameLine?.draw(in: context, x: 22, midY: bounds.midY, maxWidth: right - 22, color: NSColor.secondaryLabelColor.cgColor)
+        nameLine?.draw(in: context, x: 22, midY: bounds.midY, maxWidth: right - 22, color: QuicklyStyle.muted.cgColor)
     }
 }

@@ -35,9 +35,17 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
     private var showsGrid = false
     private let grid: EmojiGridView
     private let panel = LauncherPanel()
-    private let glass = NSGlassEffectView()
+    private let glass = NSVisualEffectView()
+    private let voice = Dictation()
+    private let voiceButton = VoiceButton()
     private let content = FlippedView()
     private let field = QueryField()
+    private let editorContainer = NSView()
+    private let preview = NSTextField(labelWithString: "")
+    private var previousWords = ""
+    private var press = LauncherPress()
+    private var holdTask: Task<Void, Never>?
+    private var dictatingByHold = false
     private let divider = NSBox()
     private let results = ResultsView()
     private let footer = NSTextField(labelWithString: "")
@@ -68,6 +76,10 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             }
         }
         panel.onResignKey = { [weak self] in self?.hide() }
+        panel.onDictate = { [weak self] in self?.dictate() }
+        voice.onChange = { [weak self] in self?.updateVoiceButton() }
+        voice.onPreview = { [weak self] in self?.previewDictation($0) }
+        voice.onText = { [weak self] in self?.insertDictation($0) }
         panel.onQuickPick = { [weak self] in self?.activate(row: $0) }
         panel.onAsk = { [weak self] in self?.ask() }
         files.onResults = { [weak self] in self?.filesArrived() }
@@ -90,12 +102,14 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
     }
 
     private func buildViews() {
-        glass.cornerRadius = 22
-        // Plain glass lets too much of a busy window through to read text
-        // against. A wash of the window color keeps the glass look and the
-        // contrast.
-        glass.tintColor = NSColor.windowBackgroundColor.withAlphaComponent(0.72)
-        glass.contentView = content
+        glass.blendingMode = .behindWindow
+        glass.material = .popover
+        glass.state = .active
+        glass.wantsLayer = true
+        glass.layer?.cornerRadius = 22
+        glass.layer?.masksToBounds = true
+        content.autoresizingMask = [.width, .height]
+        glass.addSubview(content)
         panel.setContentSize(Self.windowSize)
         let root = ShadowView(frame: NSRect(origin: .zero, size: Self.windowSize))
         root.onClickOutside = { [weak self] in self?.hide() }
@@ -114,7 +128,17 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         footer.font = .monospacedDigitSystemFont(ofSize: 10, weight: .regular)
         footer.textColor = .tertiaryLabelColor
         footer.alignment = .right
-        content.addSubview(field)
+        content.addSubview(editorContainer)
+        editorContainer.addSubview(field)
+        preview.font = QueryField.textFont
+        preview.lineBreakMode = .byTruncatingHead
+        preview.usesSingleLineMode = true
+        preview.isHidden = true
+        content.addSubview(preview)
+        voiceButton.target = self
+        voiceButton.action = #selector(dictate)
+        content.addSubview(voiceButton)
+        updateVoiceButton()
         content.addSubview(divider)
         content.addSubview(results)
         grid.isHidden = true
@@ -167,13 +191,50 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
 
     // MARK: Showing and hiding
 
+    /// A tap pays no delay when opening. When already open, defer closing
+    /// until key-up so a hold can dictate into the current query.
+    func shortcutPressed(at time: TimeInterval) {
+        guard holdTask == nil else { return }
+        let alreadyOpen = isVisible && mode == .launcher
+        if press.press(isOpen: alreadyOpen) == .open { show(.launcher, at: time, fromShortcut: true) }
+        holdTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled, let self, isVisible, panel.isKeyWindow,
+                  !voice.active, press.hold() == .start else { return }
+            dictatingByHold = true
+            noteGeneration += 1
+            voice.toggle()
+        }
+    }
+
+    /// A modal permission prompt or shortcut re-registration can take
+    /// focus before Carbon reports key-up. Don't leave a stale hold.
+    private func cancelPress() {
+        holdTask?.cancel()
+        holdTask = nil
+        press = LauncherPress()
+    }
+
+    func shortcutReleased() {
+        holdTask?.cancel()
+        holdTask = nil
+        switch press.release() {
+        case .close: hide()
+        case .finish:
+            if dictatingByHold && voice.active { voice.toggle() }
+        default: break
+        }
+    }
+
     /// The shortcut for a mode opens it, closes it if it's the one showing,
     /// and switches to it if the other one is.
     func toggle(_ mode: Mode = .launcher, at time: TimeInterval = CACurrentMediaTime()) {
         if isVisible, self.mode == mode { hide() } else { show(mode, at: time) }
     }
 
-    func show(_ mode: Mode = .launcher, at time: TimeInterval = CACurrentMediaTime()) {
+    func show(_ mode: Mode = .launcher, at time: TimeInterval = CACurrentMediaTime(), fromShortcut: Bool = false) {
+        if !fromShortcut { press.cancel() }
+        voice.cancel()
         showStarted = time
         hideGeneration += 1
         let wasVisible = isVisible
@@ -192,6 +253,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         panel.ignoresMouseEvents = false
         panel.makeKeyAndOrderFront(nil)
         if panel.firstResponder !== field.currentEditor() { panel.makeFirstResponder(field) }
+        (field.currentEditor() as? NSTextView)?.insertionPointColor = QuicklyStyle.highlight
         animateIn()
         measureFirstFrame()
         // Draw now, inside this event, not when the run loop next gets to it.
@@ -209,6 +271,8 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
     private func hideNow() {
         guard isVisible else { return }
         isVisible = false
+        cancelPress()
+        voice.cancel()
         hideGeneration += 1
         panel.orderOut(nil)
     }
@@ -216,6 +280,8 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
     func hide() {
         guard isVisible else { return }
         isVisible = false
+        cancelPress()
+        voice.cancel()
         hideGeneration += 1
         let generation = hideGeneration
         NSAnimationContext.runAnimationGroup { context in
@@ -287,9 +353,70 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         frameLink = nil
     }
 
+    @objc private func dictate() {
+        guard isVisible, panel.isKeyWindow else { return }
+        press.cancel()
+        noteGeneration += 1
+        voice.toggle()
+    }
+
+    private func updateVoiceButton() {
+        let progress = voice.phase == .preparing ? withObservationTracking {
+            SpeechModel.shared.progress
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                if self?.voice.phase == .preparing { self?.updateVoiceButton() }
+            }
+        } : nil
+        if !voice.active {
+            dictatingByHold = false
+            previousWords = ""
+            preview.isHidden = true
+            preview.stringValue = ""
+            editorContainer.alphaValue = 1
+        }
+        voiceButton.display(voice.phase, progress: progress, held: dictatingByHold)
+        let width = voice.active ? 162.0 : 68.0
+        voiceButton.frame = NSRect(x: Self.width - width - 15, y: 13, width: width, height: 32)
+        let lineHeight = ceil(QueryField.textFont.ascender - QueryField.textFont.descender + QueryField.textFont.leading)
+        editorContainer.frame = NSRect(x: 22, y: ((Self.fieldHeight - lineHeight) / 2).rounded(),
+                                        width: voiceButton.frame.minX - 32, height: lineHeight)
+        field.frame = editorContainer.bounds
+        preview.frame = editorContainer.frame
+        if voice.phase == .listening {
+            Spoken.say(dictatingByHold ? "Listening. Release to finish." : "Listening. Command D to finish.", in: voiceButton)
+        }
+    }
+
+    /// Present partial decodes in place, without touching the original
+    /// selection, triggering searches, or putting guesses on the undo stack.
+    private func previewDictation(_ speech: String) {
+        guard voice.phase == .listening, let editor = field.currentEditor() as? NSTextView,
+              let words = DictatedQuery.insertion(speech, in: editor.string, replacing: editor.selectedRange()) else { return }
+        let stable = DictatedQuery.stablePrefix(previous: previousWords, current: words)
+        previousWords = words
+        let selection = editor.selectedRange()
+        let line = NSMutableAttributedString(string: (editor.string as NSString).replacingCharacters(in: selection, with: words),
+                                             attributes: [.font: QueryField.textFont, .foregroundColor: QuicklyStyle.text])
+        let start = selection.location + (words.hasPrefix(" ") ? 1 : 0) + stable.utf16.count
+        let end = selection.location + words.utf16.count
+        line.addAttribute(.foregroundColor, value: QuicklyStyle.highlight, range: NSRange(location: start, length: end - start))
+        preview.attributedStringValue = line
+        preview.isHidden = false
+        editorContainer.alphaValue = 0
+    }
+
+    private func insertDictation(_ speech: String) {
+        guard isVisible, panel.isKeyWindow, let editor = field.currentEditor() as? NSTextView,
+              let insertion = DictatedQuery.insertion(speech, in: editor.string, replacing: editor.selectedRange()) else { return }
+        editor.insertText(insertion, replacementRange: editor.selectedRange())
+    }
+
     // MARK: Typing
 
     func controlTextDidChange(_ notification: Notification) {
+        press.cancel()
+        voice.cancel()
         movedSelection = false
         update(query: field.stringValue)
         (showsGrid ? grid : results).displayIfNeeded()
@@ -299,6 +426,13 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        if voice.active {
+            if selector == #selector(NSResponder.cancelOperation(_:)) { voice.cancel(); return true }
+            if selector == #selector(NSResponder.insertNewline(_:)) || selector == #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)) {
+                if voice.phase == .listening { voice.toggle() }
+                return true
+            }
+        }
         if showsGrid { return gridCommand(selector) }
         switch selector {
         case #selector(NSResponder.moveDown(_:)):
@@ -438,7 +572,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
 
     /// Hands what's typed to Claude, from any row.
     private func ask() {
-        guard !showsGrid else { return }
+        guard !voice.active, !showsGrid else { return }
         // On a file, Command-Return shows it in Finder.
         if case .file(let path) = results.selectedRow?.action {
             NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
@@ -472,8 +606,6 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             glass.frame = glassFrame
             (panel.contentView as? ShadowView)?.shape = glassFrame
         }
-        let lineHeight = ceil(QueryField.textFont.ascender - QueryField.textFont.descender + QueryField.textFont.leading)
-        field.frame = NSRect(x: 22, y: ((Self.fieldHeight - lineHeight) / 2).rounded(), width: Self.width - 44, height: lineHeight)
         divider.frame = NSRect(x: 0, y: Self.fieldHeight - 1, width: Self.width, height: 1)
         divider.isHidden = !hasList
         // Always full height (the glass clips it), so its backing store is
@@ -492,6 +624,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
     // MARK: Picking
 
     private func activate(row index: Int) {
+        guard !voice.active else { return }
         guard results.rows.indices.contains(index) else { return }
         let row = results.rows[index]
         let query = field.stringValue
@@ -674,6 +807,14 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
 
 /// A plain view with its origin at the top left.
 final class FlippedView: NSView {
+    override func draw(_ dirtyRect: NSRect) {
+        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 21.5, yRadius: 21.5)
+        QuicklyStyle.surface.withAlphaComponent(0.94).setFill()
+        path.fill()
+        NSColor.labelColor.withAlphaComponent(0.13).setStroke()
+        path.stroke()
+    }
+
     override var isFlipped: Bool { true }
 }
 

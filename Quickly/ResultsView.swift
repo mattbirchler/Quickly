@@ -187,7 +187,7 @@ final class ResultsView: NSView {
             let frame = NSRect(x: 0, y: Self.padding + CGFloat(i) * Self.rowHeight, width: bounds.width, height: Self.rowHeight)
             guard frame.intersects(dirtyRect) else { continue }
             if i == selection {
-                NSColor.labelColor.withAlphaComponent(0.10).setFill()
+                QuicklyStyle.selected.setFill()
                 NSBezierPath(roundedRect: frame.insetBy(dx: 8, dy: 1), xRadius: 10, yRadius: 10).fill()
             }
 
@@ -220,17 +220,17 @@ final class ResultsView: NSView {
             }
 
             // The key that picks this row.
-            let label = NSColor.labelColor.cgColor
+            let label = QuicklyStyle.text.cgColor
             var right = bounds.width - 22
             if i == selection {
-                Self.returnHint.draw(in: context, rightEdge: right, midY: frame.midY, color: NSColor.secondaryLabelColor.cgColor)
+                Self.returnHint.draw(in: context, rightEdge: right, midY: frame.midY, color: QuicklyStyle.highlight.cgColor)
             } else if i < 9 {
-                Self.quickPickHints[i].draw(in: context, rightEdge: right, midY: frame.midY, color: NSColor.tertiaryLabelColor.cgColor)
+                Self.quickPickHints[i].draw(in: context, rightEdge: right, midY: frame.midY, color: QuicklyStyle.muted.cgColor)
             }
             right -= 34
 
             if let detail = details[i] {
-                detail.draw(in: context, rightEdge: right, midY: frame.midY, color: NSColor.tertiaryLabelColor.cgColor)
+                detail.draw(in: context, rightEdge: right, midY: frame.midY, color: QuicklyStyle.muted.cgColor)
                 right -= detail.width + 12
             }
             titles[i].draw(in: context, x: 60, midY: frame.midY, maxWidth: right - 60, color: label)

@@ -32,7 +32,7 @@ final class AnswerWindowController: NSObject, NSWindowDelegate {
         }
     }
 
-    private func show(question: String, answer: String) {
+    func show(question: String, answer: String) {
         window?.close()
         let host = NSHostingController(rootView: AnswerView(question: question, answer: answer) { [weak self] in self?.window?.close() })
         host.sizingOptions = [.preferredContentSize]
@@ -62,22 +62,25 @@ private struct AnswerView: View {
     let close: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(question)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 16) {
+            Label(question, systemImage: "sparkles")
+                .font(.system(size: 15, weight: .semibold))
+                .fixedSize(horizontal: false, vertical: true)
             Text(answer)
                 .font(.system(size: 15))
+                .lineSpacing(3)
                 .textSelection(.enabled)
+                .groupPanel()
                 .fixedSize(horizontal: false, vertical: true)
             HStack {
                 Spacer()
-                Button("Copy") {
+                Button("Copy", systemImage: "doc.on.doc") {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(answer, forType: .string)
                     close()
                 }
                 Button("Done", action: close)
+                    .buttonStyle(ActionStyle(kind: .primary))
                     .keyboardShortcut(.defaultAction)
             }
             .padding(.top, 6)
@@ -85,6 +88,7 @@ private struct AnswerView: View {
         .padding(.horizontal, 24)
         .padding(.top, 10)
         .padding(.bottom, 18)
-        .frame(width: 460)
+        .frame(width: 480)
+        .quicklyWindow()
     }
 }

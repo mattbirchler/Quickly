@@ -14,6 +14,9 @@ settings:
     CLANG_COVERAGE_MAPPING: NO
 
 packages:
+  FluidAudio:
+    url: https://github.com/FluidInference/FluidAudio.git
+    exactVersion: 0.18.7
   QuicklyKit:
     path: QuicklyKit
 
@@ -25,11 +28,13 @@ targets:
       - path: Quickly
     dependencies:
       - package: QuicklyKit
+      - package: FluidAudio
     info:
       path: Quickly/Info.plist
       properties:
         # A menu bar agent: no Dock icon, no main menu.
         LSUIElement: true
+        NSMicrophoneUsageDescription: Quickly uses the microphone to dictate search text on this Mac.
         # Skills run AppleScript through osascript, which macOS attributes to
         # Quickly. The prompt needs this text and the apple-events entitlement.
         NSAppleEventsUsageDescription: A skill you approved wants to control this app.

@@ -1,3 +1,4 @@
+import AVFoundation
 import AppKit
 import ServiceManagement
 import QuicklyKit
@@ -21,8 +22,10 @@ final class SettingsWindowController {
 
     func show() {
         if window == nil {
-            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 500),
-                                  styleMask: [.titled, .closable], backing: .buffered, defer: false)
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 746, height: 510),
+                                  styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
+            window.titlebarAppearsTransparent = true
+            window.titleVisibility = .hidden
             window.title = "Quickly Settings"
             window.isReleasedWhenClosed = false
             window.contentViewController = NSHostingController(rootView: SettingsView(hotkeys: hotkeys, emojiHotkeys: emojiHotkeys, emoji: emoji))
@@ -79,165 +82,269 @@ private struct SettingsView: View {
     /// - Returns: a note to show when the shortcut couldn't be used, or "".
     private func record(_ new: KeyCombo, for center: HotkeyCenter, other: HotkeyCenter, otherName: String) -> String {
         defer { resumeShortcuts() }
+        if new.display == "⌘D" { return "⌘D starts dictation in Quickly." }
         if new == other.combo { return "\(new.display) already opens \(otherName)." }
         return center.change(to: new) ? "" : "\(new.display) is in use by another app."
     }
 
+    private enum Page: String, CaseIterable {
+        case general = "General", dictation = "Dictation", emoji = "Emoji", skills = "Skills", claude = "Claude Code"
+
+        var symbol: String {
+            switch self {
+            case .general: "slider.horizontal.3"
+            case .dictation: "waveform"
+            case .emoji: "face.smiling"
+            case .skills: "bolt"
+            case .claude: "terminal"
+            }
+        }
+
+        var subtitle: String {
+            switch self {
+            case .general: "Choose how Quickly opens and looks."
+            case .dictation: "Speak into the launcher with Parakeet Ultra."
+            case .emoji: "Customize the picker and how it inserts emoji."
+            case .skills: "Manage how Quickly builds and runs your skills."
+            case .claude: "Connect Quickly to your local Claude installation."
+            }
+        }
+    }
+
+    @State private var page = Page.general
+    @AppStorage(Appearance.key) private var appearance = Appearance.system
+    @State private var microphone = AVCaptureDevice.authorizationStatus(for: .audio)
+
     var body: some View {
-        TabView {
-            Tab("General", systemImage: "gearshape") {
-                Form {
-                Section("Launcher") {
-                    LabeledContent("Open Quickly") {
-                        ShortcutRecorder(combo: combo, onStart: suspendShortcuts, onCancel: resumeShortcuts) { new in
-                            hotkeyNote = record(new, for: hotkeys, other: emojiHotkeys, otherName: "the emoji picker")
-                            combo = hotkeys.combo
+        HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 9) {
+                    Image(nsImage: QuicklyStyle.mark(size: 20)).foregroundStyle(QuicklyStyle.accent)
+                    Text("Quickly").font(.system(size: 16, weight: .semibold))
+                }
+                .padding(.leading, 10).padding(.bottom, 18)
+                ForEach(Page.allCases, id: \.self) { item in
+                    Button { page = item } label: {
+                        HStack(spacing: 9) {
+                            Image(systemName: item.symbol).frame(width: 18)
+                            Text(item.rawValue)
+                            Spacer()
                         }
+                        .font(.system(size: 13, weight: item == page ? .semibold : .medium))
+                        .padding(.vertical, 3)
+                        .contentShape(Rectangle())
                     }
-                    if !hotkeyNote.isEmpty {
-                        Text(hotkeyNote).font(.callout).foregroundStyle(.red)
-                    }
-                    Toggle("Open at login", isOn: $opensAtLogin)
-                        .onChange(of: opensAtLogin) { _, wanted in setOpensAtLogin(wanted) }
-                    if !loginNote.isEmpty {
-                        Text(loginNote).font(.callout).foregroundStyle(.secondary)
-                    }
-                    Text("Spotlight keeps Command-Space. To free that shortcut, turn it off in System Settings > Keyboard > Keyboard Shortcuts > Spotlight.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
+                    .buttonStyle(ActionStyle(kind: .row))
+                    .background(QuicklyStyle.selection.opacity(item == page ? 1 : 0), in: RoundedRectangle(cornerRadius: 9))
+                    .accessibilityAddTraits(item == page ? .isSelected : [])
                 }
-                Section("Files") {
-                    LabeledContent("Documents, Desktop and Downloads") {
-                        Button("Open Privacy Settings") {
-                            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") { NSWorkspace.shared.open(url) }
-                        }
-                    }
-                    Text("Quickly finds files by name anywhere in your home folder. macOS hides these three folders from it until you turn on Quickly under Full Disk Access.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
+                Spacer()
+                Button { SkillsBrowserController.shared.show() } label: {
+                    Label("Open Skills", systemImage: "arrow.up.right.square")
                 }
-                }
-                .formStyle(.grouped)
+                .buttonStyle(ActionStyle(kind: .row))
             }
-            Tab("Emoji", systemImage: "face.smiling") {
-                Form {
-                Section("Emoji") {
-                    LabeledContent("Open the emoji picker") {
-                        ShortcutRecorder(combo: emojiCombo, onStart: suspendShortcuts, onCancel: resumeShortcuts) { new in
-                            emojiHotkeyNote = record(new, for: emojiHotkeys, other: hotkeys, otherName: "Quickly")
-                            emojiCombo = emojiHotkeys.combo
+            .padding(12).padding(.top, 10).frame(width: 182)
+            .background(QuicklyStyle.subtle.ignoresSafeArea())
+            Divider().ignoresSafeArea()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    PageHeading(symbol: page.symbol, title: page.rawValue, subtitle: page.subtitle)
+                        .padding(.bottom, 6)
+                    switch page {
+                    case .general: general
+                    case .dictation: dictation
+                    case .emoji: emojiSettings
+                    case .skills: skills
+                    case .claude: claude
+                    }
+                }
+                .padding(.horizontal, 28).padding(.vertical, 22)
+            }
+            .id(page)
+        }
+        .frame(width: 746, height: 510)
+        .quicklyWindow()
+        .onChange(of: appearance) { _, value in value.apply() }
+        .task { await refreshStatus() }
+        .onAppear { loadTrusted() }
+        .onChange(of: page) { _, _ in loadTrusted() }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { notification in
+            guard (notification.object as? NSWindow)?.title == "Quickly Settings" else { return }
+            canPaste = Paster.isAllowed
+            microphone = AVCaptureDevice.authorizationStatus(for: .audio)
+            loadTrusted()
+        }
+    }
+
+    private func section<Content: View>(_ title: String, @ViewBuilder _ content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 9) {
+            Text(title).font(.system(size: 13, weight: .semibold)).padding(.leading, 2)
+            VStack(alignment: .leading, spacing: 11, content: content).groupPanel()
+        }
+    }
+
+    private func note(_ message: String) -> some View {
+        Text(message).font(.system(size: 12)).foregroundStyle(QuicklyStyle.secondary)
+            .lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder private var general: some View {
+        section("Launcher") {
+            SettingRow("Open Quickly") {
+                ShortcutRecorder(combo: combo, onStart: suspendShortcuts, onCancel: resumeShortcuts) { new in
+                    hotkeyNote = record(new, for: hotkeys, other: emojiHotkeys, otherName: "the emoji picker")
+                    combo = hotkeys.combo
+                }
+            }
+            if !hotkeyNote.isEmpty { Text(hotkeyNote).foregroundStyle(.red) }
+            note("To use ⌘Space, first turn off the Spotlight shortcut in System Settings → Keyboard → Keyboard Shortcuts.")
+            Divider()
+            SettingRow("Appearance") {
+                ChoiceBar(selection: $appearance, items: Appearance.allCases.map { ($0.rawValue, $0) })
+                    .help("Clean Slate in light mode, Northern Lights in dark mode")
+            }
+            Divider()
+            SettingRow("Open at login") {
+                Toggle(isOn: $opensAtLogin) { EmptyView() }.accessibilityLabel("Open at login")
+                    .onChange(of: opensAtLogin) { _, wanted in setOpensAtLogin(wanted) }
+            }
+            if !loginNote.isEmpty { note(loginNote) }
+        }
+        section("File search") {
+            SettingRow("Documents, Desktop and Downloads") {
+                Button("Privacy Settings ↗") {
+                    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") { NSWorkspace.shared.open(url) }
+                }
+            }
+            note("Quickly searches your home folder by filename. To include protected folders, allow Quickly under Full Disk Access.")
+        }
+    }
+
+    @ViewBuilder private var dictation: some View {
+        let model = SpeechModel.shared
+        section("Voice input") {
+            SettingRow("Hold to dictate") { Text(combo.display).fontWeight(.semibold).padding(7).plate() }
+            note(combo == .optionSpace
+                 ? "Tap ⌥Space to search. Keep holding Space to dictate, then release it to finish."
+                 : "Tap to open Quickly or hold the shortcut and speak. Release the key to finish.")
+            Divider()
+            SettingRow("Hands-free dictation") { Text("⌘D").fontWeight(.semibold).padding(7).plate() }
+            note("With Quickly open, press ⌘D or click the microphone. Speak when you see Listening. Press ⌘D again to finish or Esc to cancel. Recording stops after 90 seconds.")
+            Divider()
+            SettingRow("Microphone") {
+                switch microphone {
+                case .authorized: Label("Allowed", systemImage: "checkmark.circle")
+                case .notDetermined:
+                    Button("Allow Microphone…") {
+                        Task {
+                            _ = await AVCaptureDevice.requestAccess(for: .audio)
+                            microphone = AVCaptureDevice.authorizationStatus(for: .audio)
                         }
                     }
-                    if !emojiHotkeyNote.isEmpty {
-                        Text(emojiHotkeyNote).font(.callout).foregroundStyle(.red)
+                default: Button("Privacy Settings ↗", action: Dictation.openPrivacy)
+                }
+            }
+        }
+        section("Speech model") {
+            SettingRow("Parakeet Ultra") {
+                if let progress = model.progress { Text(progress).monospacedDigit() }
+                else if model.installed && model.failure == nil { Label("Installed", systemImage: "checkmark.circle") }
+                else {
+                    Button(model.failure == nil ? "Download" : "Retry") {
+                        Task { try? await model.prepare() }
                     }
-                    Picker("Skin tone", selection: $tone) {
-                        ForEach(Array(["👋", "👋🏻", "👋🏼", "👋🏽", "👋🏾", "👋🏿"].enumerated()), id: \.offset) { index, hand in
-                            Text(hand).tag(index)
-                        }
-                    }
-                    .pickerStyle(.segmented)
+                }
+            }
+            if let error = model.failure { note(error) }
+            note("The model downloads once (about 630 MB). Audio stays on this Mac. Quickly inserts the transcript into the search field for you to review.")
+        }
+    }
+
+    @ViewBuilder private var emojiSettings: some View {
+        section("Picker") {
+            SettingRow("Open the emoji picker") {
+                ShortcutRecorder(combo: emojiCombo, onStart: suspendShortcuts, onCancel: resumeShortcuts) { new in
+                    emojiHotkeyNote = record(new, for: emojiHotkeys, other: hotkeys, otherName: "Quickly")
+                    emojiCombo = emojiHotkeys.combo
+                }
+            }
+            if !emojiHotkeyNote.isEmpty { Text(emojiHotkeyNote).foregroundStyle(.red) }
+            Divider()
+            SettingRow("Default skin tone") {
+                ChoiceBar(selection: $tone, items: ["👋", "👋🏻", "👋🏼", "👋🏽", "👋🏾", "👋🏿"].enumerated().map { ($1, $0) })
                     .onChange(of: tone) { _, new in emoji.defaultTone = new }
-                    LabeledContent("Paste into apps") {
-                        if canPaste {
-                            Text("Allowed")
-                        } else {
-                            Button("Open Accessibility Settings") { Paster.openAccessibilitySettings() }
-                        }
-                    }
-                    Text(canPaste
-                         ? "Picking an emoji pastes it into the app in front and puts your clipboard back. Option-Return picks a skin tone for one emoji."
-                         : "Until Quickly is allowed under Accessibility, picking an emoji copies it and you paste it yourself.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                }
-                }
-                .formStyle(.grouped)
             }
-            Tab("Skills", systemImage: "bolt") {
-                Form {
-                Section("Skills") {
-                    Picker("Build skills with", selection: $buildModel) {
-                        Text("Sonnet").tag("sonnet")
-                        Text("Opus").tag("opus")
-                        Text("Haiku").tag("haiku")
-                    }
-                    Picker("Most a build can use", selection: $buildBudget) {
-                        Text("$1").tag(1.0)
-                        Text("$3").tag(3.0)
-                        Text("$5").tag(5.0)
-                        Text("$10").tag(10.0)
-                    }
-                    LabeledContent("Open scripts in") {
-                        HStack {
-                            Text(editorPath.isEmpty ? "The default text editor" : ((editorPath as NSString).lastPathComponent as NSString).deletingPathExtension)
-                                .foregroundStyle(.secondary)
-                            Button("Choose…") { chooseEditor() }
-                            if !editorPath.isEmpty { Button("Reset") { editorPath = "" } }
-                        }
-                    }
-                    LabeledContent("Matching", value: AppleRouterModel.unavailableReason ?? "Apple’s on-device model")
-                    Toggle("Check with Claude when unsure", isOn: $usesFallback)
-                    Text("Apple’s model matches what you type to a saved skill, on this Mac. When it doesn’t find one, Claude takes a second look before a new skill is built. Turn this off to match fully offline.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                    if trustedSkills.isEmpty {
-                        LabeledContent("Trusted skills", value: "None")
-                    } else {
-                        ForEach(trustedSkills, id: \.id) { skill in
-                            LabeledContent(skill.manifest.title) {
-                                Button("Stop Trusting") {
-                                    SkillCenter.shared.setTrusted(false, skill)
-                                    loadTrusted()
-                                }
-                            }
-                        }
-                        Button("Stop Trusting All") {
-                            SkillCenter.shared.untrustAll()
+            note("Press ⌥Return in the picker to change the tone for one emoji.")
+        }
+        section("Paste into apps") {
+            SettingRow("Accessibility") {
+                if canPaste { Label("Allowed", systemImage: "checkmark.circle") }
+                else { Button("Accessibility Settings ↗") { Paster.openAccessibilitySettings() } }
+            }
+            note(canPaste ? "Quickly pastes into the frontmost app and restores your clipboard."
+                 : "Until you allow Accessibility access, Quickly copies the emoji for you to paste.")
+        }
+    }
+
+    @ViewBuilder private var skills: some View {
+        section("Build") {
+            SettingRow("Claude model") {
+                ChoiceBar(selection: $buildModel, items: [("Sonnet", "sonnet"), ("Opus", "opus"), ("Haiku", "haiku")])
+            }
+            SettingRow("Limit per build") {
+                ChoiceBar(selection: $buildBudget, items: [("$1", 1), ("$3", 3), ("$5", 5), ("$10", 10)])
+            }
+            Divider()
+            SettingRow("Script editor") {
+                Text(editorPath.isEmpty ? "System default" : URL(fileURLWithPath: editorPath).deletingPathExtension().lastPathComponent)
+                    .lineLimit(1)
+                Button("Choose…") { chooseEditor() }
+                if !editorPath.isEmpty { Button("Reset") { editorPath = "" } }
+            }
+        }
+        section("Matching") {
+            note(AppleRouterModel.unavailableReason ?? "Apple’s on-device model matches requests to saved skills.")
+            SettingRow("Check with Claude when unsure") {
+                Toggle(isOn: $usesFallback) { EmptyView() }.accessibilityLabel("Check with Claude when unsure")
+            }
+            note("Claude can take a second look when Apple’s model can’t match a request to a saved skill. Turn this off to match offline.")
+        }
+        section("Trusted skills") {
+            if trustedSkills.isEmpty { Text("No trusted skills").foregroundStyle(QuicklyStyle.secondary) }
+            else {
+                ForEach(trustedSkills, id: \.id) { skill in
+                    SettingRow(skill.manifest.title) {
+                        Button("Stop Trusting") {
+                            SkillCenter.shared.setTrusted(false, skill)
                             loadTrusted()
                         }
                     }
-                    Text("A trusted skill runs after a short countdown instead of asking first. Any change to the skill turns trust off.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
                 }
+                Button("Stop Trusting All") {
+                    SkillCenter.shared.untrustAll()
+                    loadTrusted()
                 }
-                .formStyle(.grouped)
             }
-            Tab("Claude Code", systemImage: "sparkles") {
-                Form {
-                Section("Claude Code") {
-                    LabeledContent("Status", value: claudeStatus)
-                    TextField("Path", text: $claudePath, prompt: Text("Found automatically"))
-                        .onSubmit { savePath() }
-                    HStack {
-                        Button(isChecking ? "Checking…" : "Check Claude Code") { runCheck() }
-                            .disabled(isChecking)
-                        if isChecking { ProgressView().controlSize(.small) }
-                    }
-                    if let checkResult {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(checkResult.title).font(.headline)
-                            Text(checkResult.message).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
-                        }
-                    }
-                    Text("Quickly runs the claude command you installed and signed in to. It never sees your sign-in.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                }
-                }
-                .formStyle(.grouped)
-            }
+            note("Trusted skills run after a short countdown. Editing a skill turns trust off.")
         }
-        .frame(width: 520, height: 500)
-        .task { await refreshStatus() }
-        .onAppear { loadTrusted() }
-        .task {
-            // The permission changes in System Settings, not here, so look again now and then.
-            while !Task.isCancelled {
-                canPaste = Paster.isAllowed
-                try? await Task.sleep(for: .seconds(1))
+    }
+
+    private var claude: some View {
+        section("Command line") {
+            Text(claudeStatus).font(.system(size: 12, design: .monospaced)).textSelection(.enabled)
+            TextField("Path", text: $claudePath, prompt: Text("Find claude automatically"))
+                .inputStyle().onSubmit { savePath() }
+            HStack {
+                Button(isChecking ? "Checking…" : "Check Claude Code") { runCheck() }
+                    .buttonStyle(ActionStyle(kind: .primary)).disabled(isChecking)
+                if isChecking { ProgressView().controlSize(.small) }
             }
+            if let checkResult {
+                Text(checkResult.title).fontWeight(.semibold)
+                note(checkResult.message).textSelection(.enabled)
+            }
+            note("Quickly runs the claude command you installed and signed in to. It never sees your sign-in.")
         }
     }
 
@@ -300,6 +407,10 @@ private struct ShortcutRecorder: NSViewRepresentable {
         return button
     }
 
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: RecorderButton, context: Context) -> CGSize? {
+        nsView.intrinsicContentSize
+    }
+
     func updateNSView(_ button: RecorderButton, context: Context) {
         button.update(combo: combo, onStart: onStart, onCancel: onCancel, onChange: onChange)
     }
@@ -317,10 +428,26 @@ final class RecorderButton: NSButton {
         self.onStart = onStart
         self.onCancel = onCancel
         self.onChange = onChange
-        bezelStyle = .rounded
+        isBordered = false
+        font = .systemFont(ofSize: 13, weight: .medium)
+        toolTip = "Click to record a shortcut"
         target = self
         action = #selector(toggleRecording)
         if monitor == nil { title = combo.display }
+        setAccessibilityLabel("Record shortcut, currently " + combo.display)
+    }
+
+    override var intrinsicContentSize: NSSize {
+        NSSize(width: max(96, super.intrinsicContentSize.width + 22), height: 30)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 7, yRadius: 7)
+        NSColor.labelColor.withAlphaComponent(monitor == nil ? 0.06 : 0.15).setFill()
+        path.fill()
+        NSColor.labelColor.withAlphaComponent(0.12).setStroke()
+        path.stroke()
+        super.draw(dirtyRect)
     }
 
     @objc private func toggleRecording() {

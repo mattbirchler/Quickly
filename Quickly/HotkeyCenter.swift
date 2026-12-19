@@ -5,6 +5,7 @@ import AppKit
 final class HotkeyCenter {
     private let key: String
     private var hotkey: Hotkey?
+    private let onRelease: Hotkey.Handler?
     private let handler: Hotkey.Handler
 
     private(set) var combo: KeyCombo
@@ -12,9 +13,10 @@ final class HotkeyCenter {
     private(set) var isRegistered = false
 
     /// - Parameter key: where the shortcut is kept in the app's defaults.
-    init(key: String, default fallback: KeyCombo, handler: @escaping Hotkey.Handler) {
+    init(key: String, default fallback: KeyCombo, onRelease: Hotkey.Handler? = nil, handler: @escaping Hotkey.Handler) {
         self.key = key
         self.handler = handler
+        self.onRelease = onRelease
         if let data = UserDefaults.standard.data(forKey: key), let saved = try? JSONDecoder().decode(KeyCombo.self, from: data) {
             combo = saved
         } else {
@@ -50,7 +52,7 @@ final class HotkeyCenter {
     }
 
     private func register() {
-        hotkey = Hotkey(combo, handler: handler)
+        hotkey = Hotkey(combo, onRelease: onRelease, handler: handler)
         isRegistered = hotkey != nil
     }
 }

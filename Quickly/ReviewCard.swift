@@ -298,6 +298,7 @@ private struct ChoiceControl: View {
     let labels: [String: String]?
     @Binding var selection: String
     let isFocused: Bool
+    private var selectedInk: Color { QuicklyStyle.canvas }
 
     private func label(_ value: String) -> String { labels?[value] ?? value }
 
@@ -315,39 +316,40 @@ private struct ChoiceControl: View {
                         let isOn = value == selection
                         Text(label(value))
                             .font(.system(size: 13, weight: isOn ? .semibold : .regular))
-                            .foregroundStyle(isOn && isFocused ? Color.white : Color.primary)
+                            .foregroundStyle(isOn && isFocused ? selectedInk : Color.primary)
                             .padding(.horizontal, 11)
                             .padding(.vertical, 4)
-                            .background(isOn ? (isFocused ? Color.accentColor : Color.primary.opacity(0.14)) : Color.clear, in: Capsule())
-                            .contentShape(Capsule())
+                            .background(isOn ? (isFocused ? QuicklyStyle.accent : Color.primary.opacity(0.14)) : Color.clear, in: RoundedRectangle(cornerRadius: 7))
+                            .contentShape(RoundedRectangle(cornerRadius: 7))
                             .onTapGesture { selection = value }
                     }
                 }
             } else {
                 HStack(spacing: 8) {
-                    Image(systemName: "chevron.left").font(.system(size: 10, weight: .bold)).foregroundStyle(.secondary)
+                    Image(systemName: "chevron.left").font(.system(size: 10, weight: .bold)).foregroundStyle(QuicklyStyle.secondary)
                         .contentShape(Rectangle()).onTapGesture { step(-1) }
                     Text(selection.isEmpty ? "Choose" : label(selection))
                         .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(isFocused ? Color.white : Color.primary)
+                        .foregroundStyle(isFocused ? selectedInk : Color.primary)
                         .frame(minWidth: 70)
-                    Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold)).foregroundStyle(.secondary)
+                    Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold)).foregroundStyle(QuicklyStyle.secondary)
                         .contentShape(Rectangle()).onTapGesture { step(1) }
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 4)
-                .background(isFocused ? Color.accentColor : Color.clear, in: Capsule())
+                .background(isFocused ? QuicklyStyle.accent : Color.clear, in: RoundedRectangle(cornerRadius: 7))
             }
         }
         .padding(2)
-        .background(Color.primary.opacity(0.07), in: Capsule())
-        .overlay(Capsule().strokeBorder(Color.accentColor.opacity(isFocused ? 0.6 : 0), lineWidth: 2).padding(-2))
+        .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 7))
+        .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(QuicklyStyle.accent.opacity(isFocused ? 0.6 : 0), lineWidth: 2).padding(-2))
     }
 }
 
 private struct ReviewView: View {
     @Bindable var model: ReviewModel
     let actions: ReviewWindowController
+    @State private var measuredHeight: CGFloat = 0
     @FocusState private var feedbackFocused: Bool
     @FocusState private var focusedParameter: String?
 
@@ -355,19 +357,27 @@ private struct ReviewView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 16) {
-                header
-                if !manifest.parameters.isEmpty { arguments }
-                facts
-                preview
-                if !model.changes.isEmpty { diff }
-                script
-                otherFiles
-                if model.isDraft { changes }
+            // Keep the action bar visible even for a tall panel or a skill
+            // with several source files.
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    header
+                    if !manifest.parameters.isEmpty { arguments.groupPanel() }
+                    facts
+                    preview
+                    if !model.changes.isEmpty { diff }
+                    script
+                    otherFiles
+                    if model.isDraft { changes }
+                }
+                .padding(.horizontal, 24)
+                .padding(.top, 22)
+                .padding(.bottom, 18)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { measuredHeight = $0 }
             }
-            .padding(.horizontal, 24)
-            .padding(.top, 22)
-            .padding(.bottom, 18)
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(height: min(measuredHeight > 0 ? measuredHeight : 360, (NSScreen.main?.visibleFrame.height ?? 800) - 186))
             Divider().opacity(0.6)
             buttons
                 .padding(.horizontal, 24)
@@ -375,16 +385,18 @@ private struct ReviewView: View {
                 .padding(.bottom, 8)
             Text(hints)
                 .font(.system(size: 10.5))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(QuicklyStyle.secondary)
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .padding(.horizontal, 24)
                 .padding(.bottom, 12)
                 .accessibilityHidden(true)
         }
-        .frame(width: 580)
-        // Glass, with a wash of the window color over it so text always has something solid behind it.
-        .background(Color(nsColor: .windowBackgroundColor).opacity(0.78), in: RoundedRectangle(cornerRadius: 22))
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22))
+        .foregroundStyle(QuicklyStyle.ink)
+        .buttonStyle(ActionStyle())
+        .toggleStyle(SwitchStyle())
+        .frame(width: 600)
+        .background(QuicklyStyle.canvas, in: RoundedRectangle(cornerRadius: 22))
+        .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(QuicklyStyle.line))
         // The window draws no shadow of its own: a borderless window's shadow is square.
         // This one follows the card, and is cut away behind it so it can't darken the glass.
         .background {
@@ -419,17 +431,17 @@ private struct ReviewView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(model.isImport ? "Shared skill: \(manifest.title)" : model.kind == .fix ? "Fix for \(manifest.title)" : model.kind == .extend ? "Updated skill: \(manifest.title)"
-                 : model.isDraft ? "New skill: \(manifest.title)" : manifest.title)
+            Label(model.isImport ? "Shared skill: \(manifest.title)" : model.kind == .fix ? "Fix for \(manifest.title)" : model.kind == .extend ? "Updated skill: \(manifest.title)"
+                 : model.isDraft ? "New skill: \(manifest.title)" : manifest.title, systemImage: model.isImport ? "square.and.arrow.down" : manifest.isPanel ? "macwindow" : "terminal")
                 .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(QuicklyStyle.secondary)
             Text(model.summary)
                 .font(.system(size: 22, weight: .semibold))
                 .fixedSize(horizontal: false, vertical: true)
             if !model.notes.isEmpty {
                 Text(model.notes)
                     .font(.system(size: 13))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(QuicklyStyle.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -440,7 +452,7 @@ private struct ReviewView: View {
             ForEach(manifest.parameters, id: \.name) { parameter in
                 GridRow {
                     Text(parameter.displayLabel)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(QuicklyStyle.secondary)
                         .gridColumnAlignment(.trailing)
                     VStack(alignment: .leading, spacing: 3) {
                         control(for: parameter)
@@ -466,14 +478,14 @@ private struct ReviewView: View {
             choice(parameter, values: ["false", "true"], labels: ["false": "No", "true": "Yes"], text: text)
         case .integer, .number:
             TextField(parameter.default?.text ?? "", text: text)
-                .textFieldStyle(.roundedBorder)
+                .inputStyle()
                 .frame(width: 90)
                 .monospacedDigit()
                 .focused($focusedParameter, equals: parameter.name)
                 .accessibilityLabel(parameter.displayLabel)
         default:
             TextField(parameter.default.map(parameter.describe) ?? (parameter.type == .duration ? "40 minutes" : ""), text: text)
-                .textFieldStyle(.roundedBorder)
+                .inputStyle()
                 .frame(maxWidth: 320)
                 .focused($focusedParameter, equals: parameter.name)
                 .accessibilityLabel(parameter.displayLabel)
@@ -510,11 +522,11 @@ private struct ReviewView: View {
                     .font(.system(size: 11, weight: .semibold))
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
-                    .background(riskColor.opacity(0.22), in: Capsule())
-                    .overlay(Capsule().strokeBorder(riskColor.opacity(0.55)))
+                    .background(riskColor.opacity(0.22), in: RoundedRectangle(cornerRadius: 7))
+                    .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(riskColor.opacity(0.55)))
                 if !model.risk.reasons.isEmpty {
                     Text(model.risk.reasons.joined(separator: ". ") + ".")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(QuicklyStyle.secondary)
                 }
             }
             if !manifest.permissions.isEmpty || manifest.needsAdmin {
@@ -523,7 +535,7 @@ private struct ReviewView: View {
                 } icon: {
                     Image(systemName: "lock.shield")
                 }
-                .foregroundStyle(.secondary)
+                .foregroundStyle(QuicklyStyle.secondary)
             }
             if !model.denials.isEmpty {
                 Label {
@@ -532,7 +544,7 @@ private struct ReviewView: View {
                 } icon: {
                     Image(systemName: "hand.raised")
                 }
-                .foregroundStyle(.secondary)
+                .foregroundStyle(QuicklyStyle.secondary)
                 .help(model.denials.map { $0.tool + ": " + $0.what }.joined(separator: "\n"))
             }
         }
@@ -548,11 +560,10 @@ private struct ReviewView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Preview")
                     .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(QuicklyStyle.secondary)
                 ZStack {
                     // A transparent panel floats over whatever is behind it, so show it over something.
-                    LinearGradient(colors: [Color(red: 0.25, green: 0.3, blue: 0.5), Color(red: 0.6, green: 0.45, blue: 0.55)],
-                                   startPoint: .topLeading, endPoint: .bottomTrailing)
+                    QuicklyStyle.subtle
                     PanelPreview(skill: model.skill, arguments: checked)
                         .frame(width: size.width, height: size.height)
                         .clipShape(RoundedRectangle(cornerRadius: manifest.panel?.transparent == true ? 0 : 14))
@@ -561,12 +572,12 @@ private struct ReviewView: View {
                 }
                 .frame(maxWidth: .infinity)
                 .frame(height: size.height * scale + 28)
-                .clipShape(RoundedRectangle(cornerRadius: 8))
+                .plate(radius: 10)
                 Text(manifest.network?.isEmpty == false
                      ? "This page can reach: " + manifest.network!.joined(separator: ", ")
                      : "This page can’t reach the network or your files.")
                     .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(QuicklyStyle.secondary)
             }
         }
     }
@@ -579,7 +590,7 @@ private struct ReviewView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(name)
                         .font(.system(size: 11, design: .monospaced))
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(QuicklyStyle.secondary)
                     if let text = String(data: model.skill.extras[name] ?? Data(), encoding: .utf8), !["png", "jpg", "jpeg", "gif", "webp", "woff2", "mp3", "wav", "m4a"].contains((name as NSString).pathExtension.lowercased()) {
                         ScrollView {
                             Text(text.trimmingCharacters(in: .newlines))
@@ -588,12 +599,12 @@ private struct ReviewView: View {
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(10)
                         }
-                        .frame(maxHeight: 160)
-                        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
+                        .frame(height: 150)
+                        .plate()
                     } else {
                         Text("Not text (\((model.skill.extras[name] ?? Data()).count.formatted(.byteCount(style: .file))))")
                             .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(QuicklyStyle.secondary)
                     }
                 }
             }
@@ -613,23 +624,23 @@ private struct ReviewView: View {
                         .font(.system(size: 12, weight: .semibold))
                     Text(manifest.entry)
                         .font(.system(size: 11, design: .monospaced))
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(QuicklyStyle.secondary)
                 }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(QuicklyStyle.secondary)
             .accessibilityLabel(model.showsScript ? "Hide the script" : "Show the script")
             if model.showsScript {
                 ScrollView {
-                    Text(model.skill.script.trimmingCharacters(in: .newlines))
+                    Text(ScriptColors.attributed(model.skill.script.trimmingCharacters(in: .newlines)))
                         .font(.system(size: 11.5, design: .monospaced))
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(10)
                 }
-                .frame(maxHeight: manifest.isPanel ? 150 : 230)
-                .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
+                .frame(height: min(manifest.isPanel ? 150 : 230, max(74, CGFloat(model.skill.script.split(separator: "\n").count) * 16 + 24)))
+                .plate()
             }
         }
     }
@@ -638,7 +649,7 @@ private struct ReviewView: View {
         VStack(alignment: .leading, spacing: 6) {
             Text("What changed")
                 .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(QuicklyStyle.secondary)
             ScrollView {
                 VStack(alignment: .leading, spacing: 1) {
                     ForEach(Array(model.changes.enumerated()), id: \.offset) { _, change in
@@ -651,14 +662,14 @@ private struct ReviewView: View {
                 .padding(10)
             }
             .frame(height: min(130, CGFloat(model.changes.count) * 16 + 22))
-            .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
+            .plate()
         }
     }
 
     private var changes: some View {
         HStack(spacing: 8) {
             TextField("Want something different? Tell Claude what to change.", text: $model.feedback)
-                .textFieldStyle(.roundedBorder)
+                .inputStyle()
                 .focused($feedbackFocused)
                 .onSubmit { actions.sendFeedback() }
             Button("Ask for Changes") { actions.sendFeedback() }
@@ -673,24 +684,23 @@ private struct ReviewView: View {
     }
 
     private var buttons: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             if model.isImport {
                 Text(model.replacesExisting ? "You already have a skill with this id." : "It will ask before every run.")
                     .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(QuicklyStyle.secondary)
                 Spacer()
                 Button("Cancel  esc") { actions.cancel() }
                 if model.replacesExisting {
                     Button("Replace Mine") { actions.addImport(replacing: true) }
                 }
                 Button(model.replacesExisting ? "Add as a Copy" : "Add Skill") { actions.addImport(replacing: false) }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(ActionStyle(kind: .primary))
             } else {
                 if model.isDraft {
                     Button("Discard", role: .destructive) { actions.discard() }
                 }
-                Toggle("Trust this skill  ⌘T", isOn: $model.trust)
-                    .toggleStyle(.checkbox)
+                Toggle("Trust skill  ⌘T", isOn: $model.trust)
                     .help("A trusted skill runs after a short countdown, without this card. Any change to the skill turns trust off again.")
                 Spacer()
                 if model.isDraft {
@@ -703,7 +713,7 @@ private struct ReviewView: View {
                 } label: {
                     Text(model.kind == .fix ? "Run Again  ⌘↩" : "Run  ⌘↩")
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(ActionStyle(kind: .primary))
                 .disabled(!canRun)
                 .accessibilityLabel("Run")
             }

@@ -135,12 +135,12 @@ final class ToastPanel: NSPanel {
         let messageFont = NSFont.systemFont(ofSize: 12, weight: .regular)
         let title = NSTextField(labelWithString: toast.title)
         title.font = titleFont
-        title.textColor = .labelColor
+        title.textColor = QuicklyStyle.text
         title.lineBreakMode = .byTruncatingTail
         let message = toast.message.map { text -> NSTextField in
             let label = NSTextField(labelWithString: text)
             label.font = messageFont
-            label.textColor = .secondaryLabelColor
+            label.textColor = QuicklyStyle.muted
             label.lineBreakMode = .byTruncatingTail
             return label
         }
@@ -148,7 +148,7 @@ final class ToastPanel: NSPanel {
             let configuration = NSImage.SymbolConfiguration(pointSize: 17, weight: .medium)
             guard let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(configuration) else { return nil }
             let view = NSImageView(image: image)
-            view.contentTintColor = .secondaryLabelColor
+            view.contentTintColor = QuicklyStyle.highlight
             return view
         }
 
@@ -156,7 +156,7 @@ final class ToastPanel: NSPanel {
             // Measured at its widest, so the card doesn't change size as the seconds tick.
             let label = NSTextField(labelWithString: "⌘↩ " + action.label + (toast.countsDown ? "  00" : ""))
             label.font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
-            label.textColor = .secondaryLabelColor
+            label.textColor = QuicklyStyle.muted
             return label
         }
         let hintSize = hint?.intrinsicContentSize ?? .zero
@@ -169,7 +169,7 @@ final class ToastPanel: NSPanel {
         let textWidth = min(maxText, ceil(max(titleSize.width, messageSize.width)) + 6)
         let textHeight = ceil(titleSize.height) + (message == nil ? 0 : ceil(messageSize.height) + 1)
         let iconWidth: CGFloat = icon == nil ? 0 : 24 + 8
-        let padding = NSSize(width: 18, height: 11)
+        let padding = NSSize(width: 16, height: 13)
         cardSize = NSSize(width: max(140, textWidth + iconWidth + hintWidth + padding.width * 2), height: textHeight + padding.height * 2)
 
         let size = NSSize(width: cardSize.width + Self.margin * 2, height: cardSize.height + Self.margin * 2)
@@ -187,7 +187,7 @@ final class ToastPanel: NSPanel {
         isReleasedWhenClosed = false
 
         let cardFrame = NSRect(x: Self.margin, y: Self.margin, width: cardSize.width, height: cardSize.height)
-        let radius = min(cardSize.height / 2, 20)
+        let radius = min(cardSize.height / 2, 14)
         let root = ShadowView(frame: NSRect(origin: .zero, size: size))
         root.cornerRadius = radius
         root.shadowOpacity = 0.22
@@ -195,18 +195,14 @@ final class ToastPanel: NSPanel {
         root.shadowOffset = CGSize(width: 0, height: -6)
         root.shape = cardFrame
         root.onClickOutside = {}
-        let glass = NSGlassEffectView(frame: cardFrame)
-        glass.cornerRadius = radius
-        glass.tintColor = NSColor.windowBackgroundColor.withAlphaComponent(0.45)
-        let card = ToastCard(frame: NSRect(origin: .zero, size: cardSize))
+        let card = ToastCard(frame: cardFrame)
         card.cornerRadius = radius
         card.onHover = { [weak self] inside in inside ? self?.pause() : self?.resume() }
         card.onClick = { [weak self] in
             self?.toast.onClick?()
             self?.onDone?()
         }
-        glass.contentView = card
-        root.addSubview(glass)
+        root.addSubview(card)
         contentView = root
 
         // Laid out by hand, top down; the card is flipped.
@@ -225,6 +221,7 @@ final class ToastPanel: NSPanel {
         if let hint {
             hint.frame = NSRect(x: cardSize.width - padding.width - ceil(hintSize.width) - 4, y: ((cardSize.height - hintSize.height) / 2).rounded(),
                                 width: ceil(hintSize.width) + 6, height: ceil(hintSize.height))
+            card.keyFrame = hint.frame.insetBy(dx: -6, dy: -4)
             card.addSubview(hint)
             hintLabel = hint
         }
@@ -310,16 +307,20 @@ private final class ToastCard: NSView {
 
     override var isFlipped: Bool { true }
 
-    /// A wash of the window color under the text. Glass goes dark over a
-    /// dark desktop while the text stays the app's color; a toast is small,
-    /// sits over anything, and has to read at a glance.
+    var keyFrame = NSRect.zero
     override func draw(_ dirtyRect: NSRect) {
-        NSColor.windowBackgroundColor.withAlphaComponent(0.62).setFill()
-        let shape = NSBezierPath(roundedRect: bounds, xRadius: cornerRadius, yRadius: cornerRadius)
+        QuicklyStyle.surface.setFill()
+        let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: cornerRadius, yRadius: cornerRadius)
         shape.fill()
+        NSColor.labelColor.withAlphaComponent(0.14).setStroke()
+        shape.stroke()
         if isWarning {
-            NSColor.systemOrange.withAlphaComponent(0.30).setFill()
+            NSColor.systemOrange.withAlphaComponent(0.20).setFill()
             shape.fill()
+        }
+        if !keyFrame.isEmpty {
+            NSColor.labelColor.withAlphaComponent(0.08).setFill()
+            NSBezierPath(roundedRect: keyFrame, xRadius: 6, yRadius: 6).fill()
         }
     }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }

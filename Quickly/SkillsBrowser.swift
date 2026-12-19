@@ -72,10 +72,6 @@ final class SkillsBrowserModel {
         return (jobs + runs).sorted { $0.date > $1.date }
     }
 
-    var selected: Skill? {
-        skills.first { $0.id == selection }
-    }
-
     /// "New", "Edited by you", "Imported", "Broken".
     func badges(for skill: Skill) -> [(text: String, color: Color)] {
         let center = SkillCenter.shared
@@ -97,17 +93,20 @@ final class SkillsBrowserController: NSObject, NSWindowDelegate {
 
     var windowNumber: Int { window?.windowNumber ?? 0 }
 
-    func show(selecting id: String? = nil) {
+    func show(selecting id: String? = nil, activity: Bool = false) {
+        model.showsActivity = activity
         SkillCenter.shared.reloadSkills()
         model.refresh()
-        if let id { model.selection = id }
+        if let id { model.search = ""; model.selection = id }
         if window == nil {
             let host = NSHostingController(rootView: SkillsBrowserView(model: model, actions: self))
             let window = NSWindow(contentViewController: host)
             window.title = "Skills"
             window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
-            window.setContentSize(NSSize(width: 880, height: 600))
-            window.minSize = NSSize(width: 700, height: 420)
+            window.titleVisibility = .hidden
+            window.titlebarAppearsTransparent = true
+            window.setContentSize(NSSize(width: 920, height: 640))
+            window.minSize = NSSize(width: 730, height: 440)
             window.isReleasedWhenClosed = false
             window.setFrameAutosaveName("SkillsBrowser")
             window.delegate = self
@@ -118,8 +117,7 @@ final class SkillsBrowserController: NSObject, NSWindowDelegate {
     }
 
     func showActivity() {
-        model.showsActivity = true
-        show()
+        show(activity: true)
     }
 
     // MARK: Actions
@@ -149,18 +147,6 @@ final class SkillsBrowserController: NSObject, NSWindowDelegate {
 
     func duplicate(_ skill: Skill) {
         if let copy = SkillCenter.shared.duplicate(skill) { model.selection = copy.id }
-    }
-
-    func delete(_ skill: Skill) {
-        let alert = NSAlert()
-        alert.messageText = "Move “\(skill.manifest.title)” to the Trash?"
-        alert.informativeText = "You can put it back from the Trash."
-        alert.addButton(withTitle: "Move to Trash")
-        alert.addButton(withTitle: "Cancel")
-        guard let window, alert.buttons.first != nil else { return }
-        alert.beginSheetModal(for: window) { response in
-            if response == .alertFirstButtonReturn { SkillCenter.shared.delete(skill) }
-        }
     }
 
     func export(_ skill: Skill) {
@@ -209,49 +195,41 @@ private struct SkillsBrowserView: View {
     @Bindable var model: SkillsBrowserModel
     let actions: SkillsBrowserController
 
+    @FocusState private var searching: Bool
+
     var body: some View {
-        NavigationSplitView {
-            Picker("Show", selection: $model.showsActivity) {
-                Text("Skills").tag(false)
-                Text("Activity").tag(true)
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .padding(.horizontal, 12)
-            .padding(.top, 4)
-            if model.showsActivity {
-                List(model.activity, selection: $model.activitySelection) { item in
-                    HStack(spacing: 8) {
-                        Image(systemName: item.symbol).foregroundStyle(.secondary).frame(width: 18)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(item.title).font(.system(size: 13, weight: .medium)).lineLimit(1)
-                            Text(item.status + "  ·  " + item.date.formatted(.relative(presentation: .named)))
-                                .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+        HSplitView {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    ChoiceBar(selection: $model.showsActivity, items: [("Skills", false), ("Activity", true)])
+                    Spacer()
+                    Button { actions.importSkill() } label: { Image(systemName: "square.and.arrow.down") }
+                        .buttonStyle(ActionStyle(kind: .quiet))
+                        .help("Import a skill").accessibilityLabel("Import a skill")
+                }
+                .padding(.horizontal, 14)
+                if !model.showsActivity {
+                    HStack {
+                        Image(systemName: "magnifyingglass").foregroundStyle(QuicklyStyle.secondary)
+                        TextField("Search skills", text: $model.search).textFieldStyle(.plain).focused($searching)
+                            .onKeyPress(.downArrow) { moveSelection(by: 1); return .handled }
+                            .onKeyPress(.upArrow) { moveSelection(by: -1); return .handled }
+                        if !model.search.isEmpty {
+                            Button { model.search = "" } label: { Image(systemName: "xmark.circle.fill") }
+                                .buttonStyle(.plain).accessibilityLabel("Clear search")
                         }
                     }
-                    .padding(.vertical, 2)
-                    .tag(item.id)
+                    .padding(8).plate().padding(.horizontal, 14)
                 }
-                .navigationSplitViewColumnWidth(min: 230, ideal: 270, max: 360)
-            } else {
-            List(selection: $model.selection) {
-                ForEach(model.shown, id: \.id) { skill in
-                    SkillRow(skill: skill, badges: model.badges(for: skill))
-                        .tag(skill.id)
-                }
-                if !model.unreadable.isEmpty {
-                    Section("Can’t be read") {
-                        ForEach(model.unreadable, id: \.folder) { broken in
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(broken.folder.lastPathComponent).font(.system(size: 13, weight: .medium))
-                                Text(broken.message).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(3)
-                            }
-                        }
-                    }
-                }
+                rows
+                Divider()
+                Text(model.showsActivity ? "\(model.activity.count) builds and runs" : "\(model.shown.count) of \(model.skills.count) skills")
+                    .font(.system(size: 11, weight: .medium)).foregroundStyle(QuicklyStyle.secondary)
+                    .padding(.horizontal, 18).padding(.bottom, 14)
             }
-            .searchable(text: $model.search, placement: .sidebar, prompt: "Search skills")
-            .navigationSplitViewColumnWidth(min: 230, ideal: 270, max: 360)
+            .padding(.top, 12)
+            .frame(minWidth: 230, idealWidth: 270, maxWidth: 300)
+            .background(QuicklyStyle.subtle.ignoresSafeArea())
             .onDrop(of: [.fileURL], isTargeted: nil) { providers in
                 guard let provider = providers.first else { return false }
                 _ = provider.loadObject(ofClass: URL.self) { url, _ in
@@ -260,27 +238,102 @@ private struct SkillsBrowserView: View {
                 }
                 return true
             }
-            }
-        } detail: {
-            if model.showsActivity {
-                if let item = model.activity.first(where: { $0.id == model.activitySelection }) ?? model.activity.first {
-                    ActivityDetail(item: item, actions: actions).id(item.id + String(model.revision))
-                } else {
-                    ContentUnavailableView("Nothing yet", systemImage: "clock", description: Text("Builds and runs show up here."))
-                }
-            } else if let skill = model.selected {
-                SkillDetail(skill: skill, model: model, actions: actions)
-                    .id(skill.id + String(model.revision))
-            } else {
-                ContentUnavailableView("No skills yet", systemImage: "bolt",
-                                       description: Text("Type what you want in Quickly and choose Ask Claude. What it builds is saved here."))
-            }
+            detail.frame(minWidth: 474, maxWidth: .infinity, maxHeight: .infinity)
         }
-        .toolbar {
-            ToolbarItem {
-                Button("Import…", systemImage: "square.and.arrow.down") { actions.importSkill() }
-                    .help("Add a skill someone shared")
+        .quicklyWindow()
+        .background {
+            Button("Find") { model.showsActivity = false; searching = true }
+                .keyboardShortcut("f").hidden()
+        }
+    }
+
+    private var selectedID: String? {
+        if model.showsActivity {
+            return model.activity.first { $0.id == model.activitySelection }?.id ?? model.activity.first?.id
+        }
+        return model.shown.first { $0.id == model.selection }?.id ?? model.shown.first?.id
+    }
+
+    private func select(_ id: String) {
+        if model.showsActivity { model.activitySelection = id } else { model.selection = id }
+    }
+
+    private func moveSelection(by delta: Int) {
+        let ids = model.showsActivity ? model.activity.map(\.id) : model.shown.map(\.id)
+        guard let id = selectedID, let index = ids.firstIndex(of: id) else { return }
+        let next = index + delta
+        if ids.indices.contains(next) { select(ids[next]) }
+    }
+
+    private var rows: some View {
+        let current = selectedID
+        return ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 3) {
+                    if model.showsActivity {
+                        ForEach(model.activity) { item in
+                            row(item.id, selected: item.id == current, symbol: item.symbol) {
+                                Text(item.title).font(.system(size: 13, weight: .medium)).lineLimit(1)
+                                Text(item.status + "  ·  " + item.date.formatted(.relative(presentation: .named)))
+                                    .font(.system(size: 11)).foregroundStyle(QuicklyStyle.secondary).lineLimit(1)
+                            }
+                        }
+                    } else {
+                        ForEach(model.shown, id: \.id) { skill in
+                            row(skill.id, selected: skill.id == current, symbol: skill.manifest.isPanel ? "macwindow" : "terminal") {
+                                SkillRow(skill: skill, badges: model.badges(for: skill))
+                            }
+                        }
+                        ForEach(model.unreadable, id: \.folder) { broken in
+                            VStack(alignment: .leading, spacing: 4) {
+                                Label(broken.folder.lastPathComponent, systemImage: "exclamationmark.triangle")
+                                Text(broken.message).font(.caption).foregroundStyle(QuicklyStyle.secondary)
+                            }.groupPanel()
+                        }
+                    }
+                }.padding(.horizontal, 10)
             }
+            .focusable()
+            .onMoveCommand { direction in
+                guard direction == .down || direction == .up else { return }
+                moveSelection(by: direction == .down ? 1 : -1)
+            }
+            .onChange(of: selectedID) { _, id in if let id { proxy.scrollTo(id) } }
+        }
+    }
+
+    private func row<Content: View>(_ id: String, selected: Bool, symbol: String, @ViewBuilder content: () -> Content) -> some View {
+        return Button { select(id) } label: {
+            HStack(spacing: 10) {
+                Image(systemName: symbol).font(.system(size: 14)).frame(width: 30, height: 30).plate()
+                VStack(alignment: .leading, spacing: 3, content: content)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }.contentShape(Rectangle())
+        }
+        .buttonStyle(ActionStyle(kind: .row))
+        .background(QuicklyStyle.selection.opacity(selected ? 1 : 0), in: RoundedRectangle(cornerRadius: 9))
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .id(id)
+    }
+
+    @ViewBuilder private var detail: some View {
+        let current = selectedID
+        if model.showsActivity {
+            if let item = model.activity.first(where: { $0.id == current }) {
+                ActivityDetail(item: item, actions: actions).id(item.id + String(model.revision))
+            } else {
+                PageHeading(symbol: "clock", title: "No activity yet", subtitle: "Builds and runs appear here.").padding(40)
+            }
+        } else if let skill = model.shown.first(where: { $0.id == current }) {
+            SkillDetail(skill: skill, model: model, actions: actions)
+                .id(skill.id + String(model.revision))
+        } else if !model.search.isEmpty {
+            PageHeading(symbol: "magnifyingglass", title: "No matching skills", subtitle: "Try a different name or example.").padding(40)
+        } else {
+            VStack(alignment: .leading, spacing: 18) {
+                PageHeading(symbol: "bolt", title: "No skills yet", subtitle: "Type a request in Quickly and choose Ask Claude to build your first skill.")
+                Button("Import Skill…") { actions.importSkill() }
+            }.padding(40)
         }
     }
 }
@@ -293,9 +346,8 @@ private struct ActivityDetail: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                Text(item.title).font(.system(size: 22, weight: .semibold))
-                Text(item.status + "  ·  " + item.date.formatted(date: .abbreviated, time: .shortened))
-                    .font(.system(size: 13)).foregroundStyle(.secondary)
+                PageHeading(symbol: item.symbol, title: item.title,
+                            subtitle: item.status + "  ·  " + item.date.formatted(date: .abbreviated, time: .shortened))
                 switch item.kind {
                 case .job(let job): jobBody(job)
                 case .run(let run): runBody(run)
@@ -308,9 +360,9 @@ private struct ActivityDetail: View {
 
     private func fact(_ label: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(label).font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
+            Text(label).font(.system(size: 12, weight: .semibold)).foregroundStyle(QuicklyStyle.secondary)
             Text(value).font(.system(size: 13)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-        }
+        }.groupPanel()
     }
 
     private func code(_ text: String) -> some View {
@@ -319,7 +371,7 @@ private struct ActivityDetail: View {
             .textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(10)
-            .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
+            .plate()
     }
 
     @ViewBuilder
@@ -333,7 +385,7 @@ private struct ActivityDetail: View {
             code(job.denials.map { $0.tool + ": " + $0.what.firstLine.shortened(to: 110) }.joined(separator: "\n"))
         }
         HStack {
-            if job.state == .ready { Button("Review") { SkillCenter.shared.review(job.id) }.buttonStyle(.borderedProminent) }
+            if job.state == .ready { Button("Review") { SkillCenter.shared.review(job.id) }.buttonStyle(ActionStyle(kind: .primary)) }
             if job.state == .building || job.state == .queued { Button("Cancel") { SkillCenter.shared.cancelBuild(job.id) } }
             Button("Show the Transcript") {
                 NSWorkspace.shared.activateFileViewerSelecting([SkillCenter.shared.folder(for: job).appendingPathComponent("transcript.jsonl")])
@@ -351,7 +403,7 @@ private struct ActivityDetail: View {
         }
         if let detail = run.detail, !detail.isEmpty { code(detail) }
         if !run.logTail.isEmpty {
-            Text("What it printed").font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
+            Text("What it printed").font(.system(size: 12, weight: .semibold)).foregroundStyle(QuicklyStyle.secondary)
             code(run.logTail.suffix(40).joined(separator: "\n"))
         }
         if let skill = SkillCenter.shared.skills.first(where: { $0.id == run.skillID }) {
@@ -380,7 +432,7 @@ private struct SkillRow: View {
                 if let last = SkillCenter.shared.states[skill.id]?.lastRun {
                     Text("Ran " + last.formatted(.relative(presentation: .named)))
                         .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(QuicklyStyle.secondary)
                         .lineLimit(1)
                 }
             }
@@ -393,6 +445,7 @@ private struct SkillDetail: View {
     let skill: Skill
     let model: SkillsBrowserModel
     let actions: SkillsBrowserController
+    @State private var confirmingDeletion = false
     @State private var newExample = ""
 
     private var manifest: SkillManifest { skill.manifest }
@@ -404,23 +457,38 @@ private struct SkillDetail: View {
                 header
                 if let problem = SkillCenter.shared.brokenReasons[skill.id] { broken(problem) }
                 buttons
-                if !manifest.parameters.isEmpty { parameters }
-                examples
-                facts
+                if !manifest.parameters.isEmpty { parameters.groupPanel() }
+                examples.groupPanel()
+                facts.groupPanel()
                 source
             }
             .padding(24)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .sheet(isPresented: $confirmingDeletion) {
+            VStack(alignment: .leading, spacing: 22) {
+                PageHeading(symbol: "trash", title: "Move “\(skill.manifest.title)” to the Trash?",
+                            subtitle: "You can restore the skill from the Trash.")
+                HStack {
+                    Spacer()
+                    Button("Cancel") { confirmingDeletion = false }.keyboardShortcut(.cancelAction)
+                    Button("Move to Trash", role: .destructive) {
+                        confirmingDeletion = false
+                        SkillCenter.shared.delete(skill)
+                    }
+                }
+            }
+            .padding(24).frame(width: 420).quicklyWindow()
+        }
     }
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text(manifest.title).font(.system(size: 24, weight: .semibold))
-            Text(manifest.description).font(.system(size: 14)).foregroundStyle(.secondary)
+            PageHeading(symbol: manifest.isPanel ? "macwindow" : "terminal", title: manifest.title, subtitle: manifest.description)
             Text("Version \(manifest.version)  ·  \(manifest.id)")
                 .font(.system(size: 11, design: .monospaced))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(QuicklyStyle.secondary)
+                .padding(.leading, 57)
         }
     }
 
@@ -437,30 +505,30 @@ private struct SkillDetail: View {
 
     private var buttons: some View {
         HStack(spacing: 8) {
-            Button("Run…") { actions.run(skill) }
-                .buttonStyle(.borderedProminent)
+            Button("Run…", systemImage: "play.fill") { actions.run(skill) }
+                .buttonStyle(ActionStyle(kind: .primary))
                 .disabled(SkillCenter.shared.brokenReasons[skill.id] != nil)
-            Button("Open in Editor") { actions.openInEditor(skill) }
-            Menu("More") {
+            Button("Open in Editor", systemImage: "pencil") { actions.openInEditor(skill) }
+            Menu {
                 Button("Open the Folder in Editor") { actions.openInEditor(skill, wholeFolder: true) }
                 Button("Reveal in Finder") { actions.reveal(skill) }
                 Divider()
                 Button("Duplicate") { actions.duplicate(skill) }
                 Button("Export…") { actions.export(skill) }
                 Divider()
-                Button("Move to Trash", role: .destructive) { actions.delete(skill) }
-            }
+                Button("Move to Trash", role: .destructive) { confirmingDeletion = true }
+            } label: { Image(systemName: "ellipsis") }
+            .menuStyle(.button).menuIndicator(.hidden).accessibilityLabel("More")
             .fixedSize()
             Spacer()
             Toggle("Trusted", isOn: Binding(get: { SkillCenter.shared.isTrusted(skill) }, set: { SkillCenter.shared.setTrusted($0, skill) }))
-                .toggleStyle(.switch)
                 .controlSize(.small)
                 .help("A trusted skill runs after a short countdown instead of asking first. Any change to the skill turns trust off.")
         }
     }
 
     private func heading(_ text: String) -> some View {
-        Text(text).font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
+        Text(text).font(.system(size: 13, weight: .semibold)).padding(.bottom, 4)
     }
 
     private var parameters: some View {
@@ -470,7 +538,7 @@ private struct SkillDetail: View {
                 ForEach(manifest.parameters, id: \.name) { parameter in
                     GridRow {
                         Text(parameter.displayLabel).font(.system(size: 13, weight: .medium))
-                        Text(describe(parameter)).font(.system(size: 13)).foregroundStyle(.secondary)
+                        Text(describe(parameter)).font(.system(size: 13)).foregroundStyle(QuicklyStyle.secondary)
                     }
                 }
             }
@@ -501,7 +569,9 @@ private struct SkillDetail: View {
             heading("Requests that lead here")
             ForEach(manifest.examples, id: \.self) { example in
                 HStack(spacing: 6) {
+                    Image(systemName: "text.quote").foregroundStyle(QuicklyStyle.secondary).accessibilityHidden(true)
                     Text(example).font(.system(size: 13))
+                    Spacer()
                     Button {
                         SkillCenter.shared.setExamples(manifest.examples.filter { $0 != example }, for: skill)
                     } label: {
@@ -515,8 +585,7 @@ private struct SkillDetail: View {
             }
             HStack(spacing: 6) {
                 TextField("Add another way to ask for this", text: $newExample)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(maxWidth: 340)
+                    .inputStyle()
                     .onSubmit(addExample)
                 Button("Add", action: addExample)
                     .disabled(newExample.trimmingCharacters(in: .whitespaces).isEmpty)
@@ -540,12 +609,12 @@ private struct SkillDetail: View {
             if !manifest.permissions.isEmpty {
                 Text("macOS may ask you to allow: " + manifest.permissions.joined(separator: ", "))
                     .font(.system(size: 13))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(QuicklyStyle.secondary)
             }
             let versions = actions.versions(of: skill)
             if !versions.isEmpty {
                 HStack(spacing: 8) {
-                    Text("Earlier versions:").font(.system(size: 13)).foregroundStyle(.secondary)
+                    Text("Earlier versions:").font(.system(size: 13)).foregroundStyle(QuicklyStyle.secondary)
                     ForEach(versions, id: \.self) { version in
                         Button("Restore \(version)") { actions.restore(skill, version: version) }
                             .controlSize(.small)
@@ -557,13 +626,13 @@ private struct SkillDetail: View {
 
     private var source: some View {
         VStack(alignment: .leading, spacing: 6) {
-            heading("Script  ·  \(manifest.entry)")
+            heading(manifest.entry)
             Text(ScriptColors.attributed(skill.script.trimmingCharacters(in: .newlines)))
                 .font(.system(size: 12, design: .monospaced))
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(12)
-                .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
+                .plate()
         }
     }
 }
@@ -582,8 +651,8 @@ enum ScriptColors {
                 continue
             }
             var piece = AttributedString(line)
-            color(&piece, in: line, pattern: #""[^"\n]*"|'[^'\n]*'"#, with: Color(nsColor: .systemGreen))
-            color(&piece, in: line, pattern: #"\$\{?[A-Za-z_][A-Za-z0-9_]*\}?"#, with: Color(nsColor: .systemBlue))
+            color(&piece, in: line, pattern: #""[^"\n]*"|'[^'\n]*'"#, with: QuicklyStyle.stringColor)
+            color(&piece, in: line, pattern: #"\$\{?[A-Za-z_][A-Za-z0-9_]*\}?"#, with: QuicklyStyle.variableColor)
             result += piece
         }
         return result

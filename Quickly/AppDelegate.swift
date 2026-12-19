@@ -51,6 +51,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
+        (Appearance(rawValue: UserDefaults.standard.string(forKey: Appearance.key) ?? "") ?? .system).apply()
         // `kill` and logging out end the app with a signal, which skips
         // applicationWillTerminate. Turn it into a normal quit, so running
         // skills are stopped on the way out.
@@ -63,8 +64,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         catalog = AppCatalog(supportFolder: Self.supportFolder)
         emoji = EmojiStore(supportFolder: Self.supportFolder)
         launcher = LauncherController(catalog: catalog, emoji: emoji)
-        hotkeys = HotkeyCenter(key: "launcherHotkey", default: .optionSpace) { [weak self] time in
-            self?.launcher.toggle(.launcher, at: time)
+        hotkeys = HotkeyCenter(key: "launcherHotkey", default: .optionSpace, onRelease: { [weak self] _ in
+            self?.launcher.shortcutReleased()
+        }) { [weak self] time in
+            self?.launcher.shortcutPressed(at: time)
         }
         // The same keys macOS uses for its Emoji & Symbols viewer. A
         // system-wide shortcut is handled before any app's menus, so this
@@ -114,7 +117,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         statusItem.button?.imagePosition = .imageLeading
         statusItem.button?.font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
-        statusItem.button?.image = NSImage(systemSymbolName: "hare.fill", accessibilityDescription: "Quickly")
+        statusItem.button?.image = QuicklyStyle.mark(size: 18)
         let menu = NSMenu()
         menu.delegate = self
         let open = menu.addItem(withTitle: "Open Quickly", action: #selector(openLauncher), keyEquivalent: "")
@@ -129,6 +132,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",").target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Quickly", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        for (action, symbol) in [(#selector(openLauncher), "magnifyingglass"), (#selector(openEmojiPicker), "face.smiling"),
+                                 (#selector(openSkills), "bolt"), (#selector(checkClaude), "terminal"),
+                                 (#selector(openSettings), "gearshape"), (#selector(NSApplication.terminate(_:)), "power")] {
+            menu.items.first { $0.action == action }?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        }
         statusItem.menu = menu
     }
 
@@ -243,11 +251,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func checkClaude() {
         Task {
             let outcome = ClaudeService.describe(await ClaudeService.shared.check())
-            let alert = NSAlert()
-            alert.messageText = outcome.title
-            alert.informativeText = outcome.message
-            NSApp.activate(ignoringOtherApps: true)
-            alert.runModal()
+            AnswerWindowController.shared.show(question: outcome.title, answer: outcome.message)
         }
     }
 
