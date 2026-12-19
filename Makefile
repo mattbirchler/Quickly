@@ -1,0 +1,39 @@
+PROJECT = Quickly.xcodeproj
+SCHEME = Quickly
+DERIVED = build
+XCODEBUILD = xcodebuild -project $(PROJECT) -scheme $(SCHEME) -derivedDataPath $(DERIVED) CLANG_COVERAGE_MAPPING=NO ENABLE_CODE_COVERAGE=NO
+
+.PHONY: generate build test bench run install clean
+
+generate:
+	xcodegen generate --quiet
+
+# Output is filtered to errors, warnings in app code, and the result line.
+# The exit status is xcodebuild's.
+build: generate
+	@mkdir -p $(DERIVED)
+	@$(XCODEBUILD) -configuration Debug build > $(DERIVED)/last-build.log 2>&1; status=$$?; \
+	grep -E "error:|warning:.*Quickly/(Quickly|QuicklyKit)/|BUILD (SUCCEEDED|FAILED)" $(DERIVED)/last-build.log | sort -u; \
+	exit $$status
+
+# QuicklyKit's unit tests. No UI, no network, no real claude calls.
+test:
+	cd QuicklyKit && swift test 2>&1 | grep -E "error|warning: unre|✘|failed|passed|Test run" | tail -30
+
+run: build
+	@pkill -x Quickly || true
+	open $(DERIVED)/Build/Products/Debug/Quickly.app
+
+# Release build copied into /Applications. This is the one to live on.
+install: generate
+	@mkdir -p $(DERIVED)
+	@$(XCODEBUILD) -configuration Release build > $(DERIVED)/last-release.log 2>&1; status=$$?; \
+	grep -E "error:|BUILD (SUCCEEDED|FAILED)" $(DERIVED)/last-release.log | sort -u; \
+	exit $$status
+	@pkill -x Quickly || true
+	@rm -rf /Applications/Quickly.app
+	cp -R $(DERIVED)/Build/Products/Release/Quickly.app /Applications/Quickly.app
+	@echo "Installed /Applications/Quickly.app"
+
+clean:
+	rm -rf $(DERIVED) QuicklyKit/.build

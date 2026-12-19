@@ -1,0 +1,7 @@
+// Who signs Quickly, and the start of its bundle id. To build it yourself,
+// put your own values in a gitignored Config/Local.xcconfig beside this file.
+
+DEVELOPMENT_TEAM = ZPU7B69KH3
+QUICKLY_BUNDLE_PREFIX = me.birchtree
+
+#include? "Local.xcconfig"

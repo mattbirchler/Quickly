@@ -8,3 +8,6 @@ xcuserdata/
 *.p8
 .env
 fastlane/report.xml
+*.xcodeproj/
+Config/Local.xcconfig
+Quickly/Info.plist

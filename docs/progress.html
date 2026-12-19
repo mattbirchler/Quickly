@@ -1,0 +1,212 @@
+<title>Quickly build log</title>
+<meta name="claude:search" content="Progress tracker for Quickly, a keyboard-first Mac launcher. Lists every build phase and task with its status, screenshots of the interface as it is built, measured speed against the targets, and the places the build departs from the spec.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one reading column. A status strip on top, then phases as a ledger
+   (phase name left, tasks right), then screenshots, speed, and decisions. */
+:root {
+  --bg: #f6f7f9; --surface: #ffffff; --fg: #14171c; --muted: #5d6673; --line: #dfe3e8;
+  --accent: #2456e6; --accent-soft: #e6ecfd;
+  --done: #1a7f4b; --done-soft: #e1f3e9; --doing: #8f4f00; --doing-soft: #fbeed6; --todo: #5f6874;
+  --text: "Instrument Sans", -apple-system, "Helvetica Neue", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #101318; --surface: #181c23; --fg: #e9ecf1; --muted: #98a2b0; --line: #2a303a;
+  --accent: #7d9dff; --accent-soft: #1d2740;
+  --done: #5fd093; --done-soft: #15301f; --doing: #f0b45a; --doing-soft: #35280f; --todo: #77818f;
+  color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #101318; --surface: #181c23; --fg: #e9ecf1; --muted: #98a2b0; --line: #2a303a;
+  --accent: #7d9dff; --accent-soft: #1d2740;
+  --done: #5fd093; --done-soft: #15301f; --doing: #f0b45a; --doing-soft: #35280f; --todo: #77818f;
+  color-scheme: dark }
+body { background: var(--bg); color: var(--fg); font-family: var(--text); font-size: 15px; line-height: 1.5;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 40px 80px; }
+main { max-width: 860px; margin: 0 auto; display: flex; flex-direction: column; gap: 44px; }
+h1 { font-size: 30px; font-weight: 700; letter-spacing: -0.02em; margin: 0; }
+h2 { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin: 0 0 14px; }
+p { margin: 0; }
+.lede { color: var(--muted); max-width: 60ch; margin-top: 6px; }
+.now { margin-top: 20px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; display: flex; gap: 14px; align-items: baseline; flex-wrap: wrap; }
+.now b { font-family: var(--mono); font-size: 12px; font-weight: 500; color: var(--doing); background: var(--doing-soft); padding: 2px 8px; border-radius: 99px; }
+.now span { min-width: 0; flex: 1 1 240px; }
+.meter { margin-top: 14px; display: flex; align-items: center; gap: 12px; font-family: var(--mono); font-size: 12px; color: var(--muted); }
+.bar { flex: 1; height: 6px; background: var(--line); border-radius: 99px; overflow: hidden; }
+.bar i { display: block; height: 100%; background: var(--done); border-radius: 99px; }
+.phase { display: grid; grid-template-columns: 210px 1fr; gap: 8px 24px; padding: 18px 0; border-top: 1px solid var(--line); }
+.phase:last-child { border-bottom: 1px solid var(--line); }
+.phase > div { min-width: 0; }
+.pname { font-weight: 600; }
+.pid { font-family: var(--mono); font-size: 12px; color: var(--muted); display: block; }
+.pill { display: inline-block; margin-top: 6px; font-family: var(--mono); font-size: 11px; padding: 2px 8px; border-radius: 99px; }
+.pill.done { color: var(--done); background: var(--done-soft); }
+.pill.doing { color: var(--doing); background: var(--doing-soft); }
+.pill.todo { color: var(--todo); border: 1px solid var(--line); }
+ul.tasks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+ul.tasks li { display: grid; grid-template-columns: 18px 1fr; gap: 8px; align-items: baseline; }
+ul.tasks li::before { content: "○"; color: var(--todo); font-size: 13px; }
+ul.tasks li.done::before { content: "●"; color: var(--done); }
+ul.tasks li.doing::before { content: "◐"; color: var(--doing); }
+ul.tasks li.todo { color: var(--muted); }
+ul.tasks small { display: block; color: var(--muted); font-size: 13px; }
+.shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 18px; }
+figure { margin: 0; min-width: 0; }
+figure img { display: block; width: 100%; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); }
+figcaption { margin-top: 8px; font-size: 13px; color: var(--muted); }
+figcaption b { color: var(--fg); font-weight: 600; }
+.empty { color: var(--muted); border: 1px dashed var(--line); border-radius: 10px; padding: 22px; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 9px 12px 9px 0; border-bottom: 1px solid var(--line); vertical-align: baseline; }
+th { font-size: 12px; font-weight: 600; color: var(--muted); }
+td.num { font-family: var(--mono); font-size: 13px; white-space: nowrap; }
+td .ok { color: var(--done); } td .wait { color: var(--todo); }
+dl { margin: 0; display: flex; flex-direction: column; gap: 14px; }
+dt { font-weight: 600; }
+dd { margin: 2px 0 0; color: var(--muted); max-width: 68ch; }
+@media (max-width: 640px) { .phase { grid-template-columns: 1fr; } h1 { font-size: 25px; } }
+</style>
+
+<main>
+  <header>
+    <h1>Quickly build log</h1>
+    <p class="lede">Every phase from the spec, what is finished, what the interface looks like so far, and how the speed measures up on this Mac.</p>
+    <div class="now"><b>now</b><span id="now"></span></div>
+    <div class="meter"><span id="count"></span><div class="bar"><i id="fill"></i></div><span id="updated"></span></div>
+  </header>
+
+  <section>
+    <h2>Phases</h2>
+    <div id="phases"></div>
+  </section>
+
+  <section>
+    <h2>Screenshots</h2>
+    <div id="shots" class="shots"></div>
+  </section>
+
+  <section>
+    <h2>Speed against the targets</h2>
+    <div class="scroll"><table>
+      <thead><tr><th>Measure</th><th>Target</th><th>Measured</th></tr></thead>
+      <tbody id="speed"></tbody>
+    </table></div>
+  </section>
+
+  <section>
+    <h2>Where the build departs from the spec</h2>
+    <dl id="decisions"></dl>
+  </section>
+</main>
+
+<script>
+// Status: "done", "doing", "todo". Edit these arrays to update the page.
+const NOW = "Setting up the project and the matching engine. No interface to show yet.";
+const UPDATED = "Dec 19, 2026";
+
+const PHASES = [
+  { id: "Phase 0", name: "Spike: Claude Code from the app", tasks: [
+    ["todo", "Find the claude command from a Mac app", "Known folders first, then the login shell, with a manual override"],
+    ["todo", "One structured call with JSON output and a schema"],
+    ["todo", "Clear messages for not installed, not signed in, and usage limit reached"],
+  ]},
+  { id: "Phase 1", name: "Launcher core", tasks: [
+    ["doing", "Project scaffold that builds from the command line"],
+    ["todo", "Fuzzy matching with frecency", "saf finds Safari, vsc finds Visual Studio Code, and picks are remembered per query"],
+    ["todo", "App index", "Installed and running apps, icons kept warm, new installs picked up without a restart"],
+    ["todo", "Option-Space hotkey and the launcher panel"],
+    ["todo", "Switch to or launch an app with Return"],
+    ["todo", "Calculator and unit conversion"],
+    ["todo", "System Settings panes as results"],
+    ["todo", "Menu bar item and Settings window", "Hotkey recorder and launch at login"],
+    ["todo", "Timing overlay for development builds"],
+  ]},
+  { id: "Phase 1b", name: "Emoji picker", tasks: [
+    ["todo", "Control-Command-Space picker with keyword search"],
+    ["todo", "Recents, skin tones, and :name search in the launcher"],
+    ["todo", "Paste into the app in front and restore the clipboard"],
+  ]},
+  { id: "Phase 2", name: "The build loop and the shutdown demo", tasks: [
+    ["todo", "Ask Claude row and the router call"],
+    ["todo", "Background build jobs with a locked-down Claude Code session"],
+    ["todo", "Toasts at the top of the screen"],
+    ["todo", "Review sheet, executor, and skill saving"],
+    ["todo", "Menu bar countdown with Cancel"],
+  ]},
+  { id: "Phase 3", name: "Reuse", tasks: [
+    ["todo", "Local router on Apple's on-device model"],
+    ["todo", "Evaluation set and report"],
+    ["todo", "Reuse, missing argument, and extend decisions"],
+    ["todo", "Trusted skills with a countdown"],
+    ["todo", "Fix it for failed skills"],
+  ]},
+  { id: "Phase 4", name: "Skills browser, editing, sharing", tasks: [
+    ["todo", "Skills browser window"],
+    ["todo", "Open in Editor, file watching, broken state"],
+    ["todo", "Export and import with source review"],
+  ]},
+  { id: "Phase 4b", name: "Panel skills", tasks: [
+    ["todo", "Floating web panels with the JavaScript bridge and sandbox"],
+    ["todo", "Live preview on the review card"],
+  ]},
+  { id: "Phase 5", name: "Polish", tasks: [
+    ["todo", "File search"],
+    ["todo", "Jobs list, Ask for changes, Shortcuts runner, run history"],
+  ]},
+];
+
+// [file, title, caption]. Files sit in shots/ beside this page.
+const SHOTS = [];
+
+// [measure, target, measured or null]
+const SPEED = [
+  ["Hotkey to field visible and taking keystrokes", "50 ms or less", null],
+  ["Keystroke to updated app results", "16 ms or less", null],
+  ["Return to target app in front (already running)", "100 ms or less", null],
+  ["Idle CPU", "Near 0%", null],
+  ["Idle memory", "Under 100 MB", null],
+  ["Cold start to ready", "Under 1 second", null],
+];
+
+const DECISIONS = [
+  ["The launcher is drawn in AppKit, not SwiftUI", "The spec puts SwiftUI inside the panel. The field and the results list are on the hot path for every keystroke, so they are custom AppKit views that draw themselves. SwiftUI is used for Settings and other windows where a frame or two does not matter."],
+  ["No KeyboardShortcuts package", "The hotkey registers through the same Carbon call the package wraps, in about a hundred lines. One less dependency to load at launch."],
+  ["A plain status item instead of MenuBarExtra", "Same menu, without loading SwiftUI at startup."],
+  ["Apps are found by scanning folders, watched with FSEvents", "The spec's first choice was a Spotlight query with a scan as fallback. The scan takes a few milliseconds, works with Spotlight indexing off, and file events catch new installs without polling."],
+];
+
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const label = { done: "done", doing: "in progress", todo: "not started" };
+
+document.getElementById("now").textContent = NOW;
+document.getElementById("updated").textContent = "Updated " + UPDATED;
+let total = 0, done = 0;
+const phases = document.getElementById("phases");
+for (const p of PHASES) {
+  const states = p.tasks.map(t => t[0]);
+  total += states.length; done += states.filter(s => s === "done").length;
+  const state = states.every(s => s === "done") ? "done" : states.some(s => s !== "todo") ? "doing" : "todo";
+  const row = el("div", "phase");
+  const left = el("div");
+  left.append(el("span", "pid", p.id), el("span", "pname", p.name), el("br"), el("span", "pill " + state, label[state]));
+  const ul = el("ul", "tasks");
+  for (const [s, t, note] of p.tasks) { const li = el("li", s); const d = el("div", null, t); if (note) d.append(el("small", null, note)); li.append(d); ul.append(li); }
+  const right = el("div"); right.append(ul);
+  row.append(left, right); phases.append(row);
+}
+document.getElementById("count").textContent = done + " of " + total + " tasks";
+document.getElementById("fill").style.width = (100 * done / total) + "%";
+
+const shots = document.getElementById("shots");
+if (!SHOTS.length) { shots.className = ""; shots.append(el("p", "empty", "Screenshots land here as soon as the launcher panel is on screen.")); }
+for (const [file, title, caption] of SHOTS) {
+  const f = el("figure"); const img = el("img"); img.src = "shots/" + file; img.alt = title; img.loading = "lazy";
+  const c = el("figcaption"); c.append(el("b", null, title), document.createTextNode(" " + caption)); f.append(img, c); shots.append(f);
+}
+const speed = document.getElementById("speed");
+for (const [m, t, v] of SPEED) { const tr = el("tr"); const td = el("td", "num"); td.append(el("span", v ? "ok" : "wait", v || "not measured yet")); tr.append(el("td", null, m), el("td", "num", t), td); speed.append(tr); }
+const dl = document.getElementById("decisions");
+for (const [t, d] of DECISIONS) dl.append(el("dt", null, t), el("dd", null, d));
+</script>
