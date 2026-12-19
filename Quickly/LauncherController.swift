@@ -76,6 +76,13 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         Perf.shared.onChange = { [weak self] in self?.footer.stringValue = Perf.shared.summary }
         #endif
         prewarm()
+        // Once more when the apps and their icons are in: the first pass
+        // runs before the index has anything to list, and the first real
+        // keystroke would pay for drawing eight rows cold (about 25 ms).
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+            guard let self, !isVisible, !isPrewarming else { return }
+            prewarm()
+        }
     }
 
     private func buildViews() {
