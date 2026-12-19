@@ -5,12 +5,13 @@ import Carbon.HIToolbox
 /// Puts text into whatever app is in front: onto the clipboard, a
 /// Command-V, then the clipboard goes back to what it held.
 ///
-/// Sending the key press needs Accessibility permission. Without it the text
+/// Sending the key press needs macOS's permission to post events, which
+/// allowing Quickly under Accessibility also grants. Without it the text
 /// stays on the clipboard for a paste by hand.
 enum Paster {
     private static let askedKey = "askedForAccessibility"
 
-    static var isAllowed: Bool { AXIsProcessTrusted() }
+    static var isAllowed: Bool { CGPreflightPostEventAccess() || AXIsProcessTrusted() }
 
     /// Shows the system's request for Accessibility permission, the first
     /// time only.

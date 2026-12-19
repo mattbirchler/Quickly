@@ -43,6 +43,9 @@ enum DebugCommands {
             let number = (NSApp.delegate as? AppDelegate)?.showSettingsForDebug() ?? 0
             try? String(number).write(to: folder.appendingPathComponent("window.txt"), atomically: true, encoding: .utf8)
         }
+        listen("access") {
+            log("access: post events \(CGPreflightPostEventAccess()), accessibility \(AXIsProcessTrusted()), listen \(CGPreflightListenEventAccess())")
+        }
         listen("check") {
             Task {
                 let outcome = ClaudeService.describe(await ClaudeService.shared.check())
