@@ -13,6 +13,7 @@ struct FileHit: Equatable {
 /// after the last keystroke and its results arrive later, on their own.
 final class FileSearch {
     static let maxHits = 4
+    private static let noise = ["/build/", "/Build/", "/DerivedData/", "/node_modules/", "/.build/", "/Pods/", "/.git/", "/dist/", "/.next/", "/target/"]
     private let query = NSMetadataQuery()
     private var pending: DispatchWorkItem?
     private(set) var text = ""
@@ -69,7 +70,7 @@ final class FileSearch {
 
     @objc private func progressed() {
         // Enough to fill the rows: no need to wait for the whole disk.
-        if query.resultCount >= 40 { finish() }
+        if query.resultCount >= 150 { finish() }
     }
 
     @objc private func gathered() {
@@ -82,12 +83,14 @@ final class FileSearch {
         let wanted = text.lowercased()
         var found: [(hit: FileHit, rank: Int, order: Int)] = []
         let home = NSHomeDirectory()
-        for index in 0..<min(query.resultCount, 60) {
+        for index in 0..<min(query.resultCount, 200) {
             guard let item = query.result(at: index) as? NSMetadataItem,
                   let path = item.value(forAttribute: NSMetadataItemPathKey) as? String else { continue }
             // Not the insides of the Library, which Spotlight sometimes returns for names like "cache".
             // Apps have their own rows.
             if path.hasPrefix(home + "/Library/") || path.hasSuffix(".app") { continue }
+            // Build products and package folders are full of names nobody is looking for.
+            if Self.noise.contains(where: path.contains) { continue }
             let name = (path as NSString).lastPathComponent
             let lower = name.lowercased()
             // Names that start with what was typed first, then names with a word that does, then the rest.

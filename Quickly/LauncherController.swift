@@ -94,7 +94,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         // Plain glass lets too much of a busy window through to read text
         // against. A wash of the window color keeps the glass look and the
         // contrast.
-        glass.tintColor = NSColor.windowBackgroundColor.withAlphaComponent(0.45)
+        glass.tintColor = NSColor.windowBackgroundColor.withAlphaComponent(0.72)
         glass.contentView = content
         panel.setContentSize(Self.windowSize)
         let root = ShadowView(frame: NSRect(origin: .zero, size: Self.windowSize))
@@ -386,7 +386,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             let found = isAnswered ? [] : files.hits(for: trimmed)
             if !isAnswered { files.search(trimmed) }
             for file in found.prefix(max(0, Self.maxRows - rows.count - 1)) {
-                rows.append(LauncherRow(icon: .file(file.path), title: file.name, detail: file.place, action: .file(file.path)))
+                rows.append(LauncherRow(icon: .file(file.path), title: file.name, detail: file.place.shortenedInTheMiddle(to: 40), action: .file(file.path)))
             }
             if found.isEmpty {
                 rows.append(LauncherRow(icon: .symbol("magnifyingglass"), title: "Search with Spotlight",
@@ -719,5 +719,14 @@ final class ShadowView: NSView {
 
     override func mouseDown(with event: NSEvent) {
         onClickOutside?()
+    }
+}
+
+extension String {
+    /// "~/Apps/Project/…/Sources/Models": the start and the end of a long path.
+    func shortenedInTheMiddle(to limit: Int) -> String {
+        guard count > limit else { return self }
+        let keep = (limit - 1) / 2
+        return prefix(keep) + "…" + suffix(limit - 1 - keep)
     }
 }

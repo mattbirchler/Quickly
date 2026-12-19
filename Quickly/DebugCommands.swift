@@ -110,8 +110,25 @@ enum DebugCommands {
             ReviewWindowController.shared.show(importing: URL(fileURLWithPath: path))
         }
         listen("importadd") { ReviewWindowController.shared.addImport(replacing: false) }
+        // Sends the keys named in type.txt to the review card: "right tab 2 5 cmd-t cmd-d esc".
+        listen("cardkeys") {
+            let text = ((try? String(contentsOf: folder.appendingPathComponent("type.txt"), encoding: .utf8)) ?? "")
+            let codes: [String: UInt16] = ["right": 124, "left": 123, "tab": 48, "esc": 53, "return": 36, "space": 49]
+            for token in text.split(separator: " ").map(String.init) {
+                var flags: NSEvent.ModifierFlags = []
+                var key = token
+                if token.hasPrefix("cmd-") { flags = .command; key = String(token.dropFirst(4)) }
+                let characters = codes[key] == nil ? key : key == "tab" ? "\t" : key == "return" ? "\r" : key == "space" ? " " : key == "esc" ? "\u{1b}" : key == "right" ? "\u{F703}" : "\u{F702}"
+                guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
+                                                   windowNumber: ReviewWindowController.shared.windowNumber, context: nil, characters: characters,
+                                                   charactersIgnoringModifiers: characters, isARepeat: false, keyCode: codes[key] ?? 0) else { continue }
+                NSApp.sendEvent(event)
+            }
+        }
         listen("reviewwindow") {
             try? String(ReviewWindowController.shared.windowNumber).write(to: folder.appendingPathComponent("window.txt"), atomically: true, encoding: .utf8)
+            let window = NSApp.windows.first { $0.windowNumber == ReviewWindowController.shared.windowNumber }
+            log("card key=\(window?.isKeyWindow ?? false) active=\(NSApp.isActive) responder=\(String(describing: window?.firstResponder).prefix(60))")
         }
         listen("toastdismiss") { ToastCenter.shared.dismissNewest() }
         // Trusts the stand-in skill and starts its countdown, as a confident match would.

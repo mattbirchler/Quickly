@@ -23,6 +23,9 @@ final class ReviewModel {
     let previousScript: String?
     /// Set when this is a shared skill being looked at before it's added.
     var isImport = false
+    var showsScript = true
+    /// Bumped to move the keyboard to the Ask for Changes field.
+    var feedbackFocusTick = 0
     /// The library already has a skill with this id.
     var replacesExisting = false
 
@@ -112,15 +115,19 @@ final class ReviewWindowController: NSObject, NSWindowDelegate {
         if let front = NSWorkspace.shared.frontmostApplication, front != .current { previousApp = front }
         let host = NSHostingController(rootView: ReviewView(model: model, actions: self))
         host.sizingOptions = [.preferredContentSize]
-        let window = NSWindow(contentViewController: host)
-        window.styleMask = [.titled, .closable, .fullSizeContentView]
-        window.titlebarAppearsTransparent = true
-        window.titleVisibility = .hidden
+        // A card in the launcher's own style: glass, no title bar, driven from the keyboard.
+        let window = ReviewPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel, .fullSizeContentView], backing: .buffered, defer: false)
+        window.contentViewController = host
+        window.onKey = { [weak self] event in self?.handleKey(event) ?? false }
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        window.hasShadow = false
         window.title = model.skill.manifest.title
         window.isMovableByWindowBackground = true
         window.isReleasedWhenClosed = false
         window.level = .floating
         window.delegate = self
+        window.setContentSize(host.view.fittingSize)
         window.layoutIfNeeded()
         if let screen = NSScreen.main {
             let size = window.frame.size
@@ -129,8 +136,19 @@ final class ReviewWindowController: NSObject, NSWindowDelegate {
                                           y: (visible.minY + (visible.height - size.height) * 0.62).rounded()))
         }
         self.window = window
-        NSApp.activate()
-        window.makeKeyAndOrderFront(nil)
+        // Like the launcher, the card takes the keyboard without bringing the whole app forward,
+        // so it always has focus the moment it appears, and the app behind stays where it was.
+        window.hidesOnDeactivate = false
+        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        window.orderFrontRegardless()
+        window.makeKey()
+        // Once the glass has drawn, the shadow can take its rounded shape.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak window] in window?.invalidateShadow() }
+    }
+
+    func windowDidResize(_ notification: Notification) {
+        // The shadow follows the card's rounded shape as it grows and shrinks.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in self?.window?.invalidateShadow() }
     }
 
     func windowWillClose(_ notification: Notification) {
@@ -138,6 +156,34 @@ final class ReviewWindowController: NSObject, NSWindowDelegate {
         model = nil
         if let importScratch { try? FileManager.default.removeItem(at: importScratch) }
         importScratch = nil
+    }
+
+    /// Every action on the card has a key.
+    private func handleKey(_ event: NSEvent) -> Bool {
+        guard event.type == .keyDown, let model else { return false }
+        let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        if event.keyCode == 53, flags.isEmpty {
+            cancel()
+            return true
+        }
+        if flags == [.command, .shift], event.keyCode == 51, model.isDraft {
+            discard()
+            return true
+        }
+        guard flags == .command else { return false }
+        if event.keyCode == 36 || event.keyCode == 76 {
+            if model.isImport { addImport(replacing: false) } else { run() }
+            return true
+        }
+        switch event.charactersIgnoringModifiers?.lowercased() {
+        case "d": model.showsScript.toggle()
+        case "t" where !model.isImport: model.trust.toggle()
+        case "s" where model.isDraft && !model.isImport: save()
+        case "l" where model.isDraft: model.feedbackFocusTick += 1
+        case "w": cancel()
+        default: return false
+        }
+        return true
     }
 
     private func close() {
@@ -227,10 +273,81 @@ final class ReviewWindowController: NSObject, NSWindowDelegate {
     }
 }
 
+/// The card's window. It has no title bar, so it says for itself that it
+/// can take the keyboard, and it offers every key to the controller first.
+final class ReviewPanel: NSPanel {
+    var onKey: ((NSEvent) -> Bool)?
+
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { true }
+
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown, onKey?(event) == true { return }
+        super.sendEvent(event)
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        onKey?(event) == true || super.performKeyEquivalent(with: event)
+    }
+}
+
+/// A choice that works from the keyboard: Tab reaches it, the arrow keys
+/// change it. A few values show side by side; more than that step through.
+private struct ChoiceControl: View {
+    let values: [String]
+    let labels: [String: String]?
+    @Binding var selection: String
+    let isFocused: Bool
+
+    private func label(_ value: String) -> String { labels?[value] ?? value }
+
+    func step(_ delta: Int) {
+        guard !values.isEmpty else { return }
+        let index = values.firstIndex(of: selection) ?? (delta > 0 ? -1 : 0)
+        selection = values[(index + delta + values.count) % values.count]
+    }
+
+    var body: some View {
+        Group {
+            if values.count <= 5 {
+                HStack(spacing: 2) {
+                    ForEach(values, id: \.self) { value in
+                        let isOn = value == selection
+                        Text(label(value))
+                            .font(.system(size: 13, weight: isOn ? .semibold : .regular))
+                            .foregroundStyle(isOn && isFocused ? Color.white : Color.primary)
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 4)
+                            .background(isOn ? (isFocused ? Color.accentColor : Color.primary.opacity(0.14)) : Color.clear, in: Capsule())
+                            .contentShape(Capsule())
+                            .onTapGesture { selection = value }
+                    }
+                }
+            } else {
+                HStack(spacing: 8) {
+                    Image(systemName: "chevron.left").font(.system(size: 10, weight: .bold)).foregroundStyle(.secondary)
+                        .contentShape(Rectangle()).onTapGesture { step(-1) }
+                    Text(selection.isEmpty ? "Choose" : label(selection))
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(isFocused ? Color.white : Color.primary)
+                        .frame(minWidth: 70)
+                    Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold)).foregroundStyle(.secondary)
+                        .contentShape(Rectangle()).onTapGesture { step(1) }
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background(isFocused ? Color.accentColor : Color.clear, in: Capsule())
+            }
+        }
+        .padding(2)
+        .background(Color.primary.opacity(0.07), in: Capsule())
+        .overlay(Capsule().strokeBorder(Color.accentColor.opacity(isFocused ? 0.6 : 0), lineWidth: 2).padding(-2))
+    }
+}
+
 private struct ReviewView: View {
     @Bindable var model: ReviewModel
     let actions: ReviewWindowController
-    @State private var showsScript = true
     @FocusState private var feedbackFocused: Bool
     @FocusState private var focusedParameter: String?
 
@@ -249,20 +366,55 @@ private struct ReviewView: View {
                 if model.isDraft { changes }
             }
             .padding(.horizontal, 24)
-            .padding(.top, 10)
+            .padding(.top, 22)
             .padding(.bottom, 18)
-            Divider()
+            Divider().opacity(0.6)
             buttons
                 .padding(.horizontal, 24)
-                .padding(.vertical, 14)
+                .padding(.top, 14)
+                .padding(.bottom, 8)
+            Text(hints)
+                .font(.system(size: 10.5))
+                .foregroundStyle(.tertiary)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .padding(.horizontal, 24)
+                .padding(.bottom, 12)
+                .accessibilityHidden(true)
         }
         .frame(width: 580)
-        .onAppear {
-            showsScript = model.isDraft || model.isImport || SkillCenter.shared.needsFullLook(model.skill)
-            focusedParameter = model.missing.first { name in
-                manifest.parameter(named: name).map { $0.type != .choice && $0.type != .boolean } ?? false
-            }
+        // Glass, with a wash of the window color over it so text always has something solid behind it.
+        .background(Color(nsColor: .windowBackgroundColor).opacity(0.78), in: RoundedRectangle(cornerRadius: 22))
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22))
+        // The window draws no shadow of its own: a borderless window's shadow is square.
+        // This one follows the card, and is cut away behind it so it can't darken the glass.
+        .background {
+            RoundedRectangle(cornerRadius: 22)
+                .fill(.black)
+                .shadow(color: .black.opacity(0.32), radius: 18, y: 8)
+                .mask {
+                    Rectangle()
+                        .padding(-60)
+                        .overlay { RoundedRectangle(cornerRadius: 22).blendMode(.destinationOut) }
+                        .compositingGroup()
+                }
         }
+        .padding(.horizontal, 36)
+        .padding(.top, 24)
+        .padding(.bottom, 44)
+        .onAppear {
+            model.showsScript = model.isDraft || model.isImport || SkillCenter.shared.needsFullLook(model.skill)
+            // The keyboard starts on the first thing the request left open, or the first field.
+            focusedParameter = model.missing.first ?? manifest.parameters.first?.name
+        }
+        .onChange(of: model.feedbackFocusTick) { feedbackFocused = true }
+    }
+
+    private var hints: String {
+        var parts = ["tab  Next field", "← →  Change a choice", "⌘D  " + (manifest.isPanel ? "Source" : "Script")]
+        if !model.isImport { parts.append("⌘T  Trust") }
+        if model.isDraft && !model.isImport { parts += ["⌘L  Ask for changes", "⌘S  Save"] }
+        parts.append("esc  Close")
+        return parts.joined(separator: "     ")
     }
 
     private var header: some View {
@@ -309,18 +461,9 @@ private struct ReviewView: View {
         let text = Binding(get: { model.texts[parameter.name] ?? "" }, set: { model.texts[parameter.name] = $0 })
         switch parameter.type {
         case .choice:
-            Picker("", selection: text) {
-                ForEach(parameter.values ?? [], id: \.self) { value in
-                    Text(parameter.labels?[value] ?? value).tag(value)
-                }
-            }
-            .labelsHidden()
-            .fixedSize()
-            .accessibilityLabel(parameter.displayLabel)
+            choice(parameter, values: parameter.values ?? [], labels: parameter.labels, text: text)
         case .boolean:
-            Toggle("", isOn: Binding(get: { text.wrappedValue == "true" }, set: { text.wrappedValue = $0 ? "true" : "false" }))
-                .labelsHidden()
-                .accessibilityLabel(parameter.displayLabel)
+            choice(parameter, values: ["false", "true"], labels: ["false": "No", "true": "Yes"], text: text)
         case .integer, .number:
             TextField(parameter.default?.text ?? "", text: text)
                 .textFieldStyle(.roundedBorder)
@@ -343,6 +486,21 @@ private struct ReviewView: View {
         case .medium: .yellow
         case .high: .orange
         }
+    }
+
+    private func choice(_ parameter: SkillParameter, values: [String], labels: [String: String]?, text: Binding<String>) -> some View {
+        let control = ChoiceControl(values: values, labels: labels, selection: text, isFocused: focusedParameter == parameter.name)
+        return control
+            .focusable(interactions: .edit)
+            .focused($focusedParameter, equals: parameter.name)
+            .focusEffectDisabled()
+            .onKeyPress(.leftArrow) { control.step(-1); return .handled }
+            .onKeyPress(.rightArrow) { control.step(1); return .handled }
+            .onKeyPress(.space) { control.step(1); return .handled }
+            .accessibilityElement()
+            .accessibilityLabel(parameter.displayLabel)
+            .accessibilityValue(labels?[text.wrappedValue] ?? text.wrappedValue)
+            .accessibilityAdjustableAction { direction in control.step(direction == .increment ? 1 : -1) }
     }
 
     private var facts: some View {
@@ -416,7 +574,7 @@ private struct ReviewView: View {
     /// A panel's other text files: scripts, styles, and run.zsh.
     @ViewBuilder
     private var otherFiles: some View {
-        if showsScript {
+        if model.showsScript {
             ForEach(model.skill.extras.keys.sorted(), id: \.self) { name in
                 VStack(alignment: .leading, spacing: 4) {
                     Text(name)
@@ -445,12 +603,12 @@ private struct ReviewView: View {
     private var script: some View {
         VStack(alignment: .leading, spacing: 6) {
             Button {
-                showsScript.toggle()
+                model.showsScript.toggle()
             } label: {
                 HStack(spacing: 5) {
                     Image(systemName: "chevron.right")
                         .font(.system(size: 9, weight: .bold))
-                        .rotationEffect(.degrees(showsScript ? 90 : 0))
+                        .rotationEffect(.degrees(model.showsScript ? 90 : 0))
                     Text(manifest.isPanel ? "Source" : "Script")
                         .font(.system(size: 12, weight: .semibold))
                     Text(manifest.entry)
@@ -461,8 +619,8 @@ private struct ReviewView: View {
             }
             .buttonStyle(.plain)
             .foregroundStyle(.secondary)
-            .accessibilityLabel(showsScript ? "Hide the script" : "Show the script")
-            if showsScript {
+            .accessibilityLabel(model.showsScript ? "Hide the script" : "Show the script")
+            if model.showsScript {
                 ScrollView {
                     Text(model.skill.script.trimmingCharacters(in: .newlines))
                         .font(.system(size: 11.5, design: .monospaced))
@@ -521,34 +679,30 @@ private struct ReviewView: View {
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
                 Spacer()
-                Button("Cancel") { actions.cancel() }
-                    .keyboardShortcut(.cancelAction)
+                Button("Cancel  esc") { actions.cancel() }
                 if model.replacesExisting {
                     Button("Replace Mine") { actions.addImport(replacing: true) }
                 }
                 Button(model.replacesExisting ? "Add as a Copy" : "Add Skill") { actions.addImport(replacing: false) }
                     .buttonStyle(.borderedProminent)
-                    .keyboardShortcut(.defaultAction)
             } else {
                 if model.isDraft {
                     Button("Discard", role: .destructive) { actions.discard() }
                 }
-                Toggle("Trust this skill", isOn: $model.trust)
+                Toggle("Trust this skill  ⌘T", isOn: $model.trust)
                     .toggleStyle(.checkbox)
                     .help("A trusted skill runs after a short countdown, without this card. Any change to the skill turns trust off again.")
                 Spacer()
                 if model.isDraft {
                     Button(model.kind == .fix ? "Save Fix" : "Save Without Running") { actions.save() }
                 } else {
-                    Button("Cancel") { actions.cancel() }
-                        .keyboardShortcut(.cancelAction)
-                }
+                    Button("Cancel  esc") { actions.cancel() }
+                    }
                 Button {
                     actions.run()
                 } label: {
                     Text(model.kind == .fix ? "Run Again  ⌘↩" : "Run  ⌘↩")
                 }
-                .keyboardShortcut(.return, modifiers: .command)
                 .buttonStyle(.borderedProminent)
                 .disabled(!canRun)
                 .accessibilityLabel("Run")

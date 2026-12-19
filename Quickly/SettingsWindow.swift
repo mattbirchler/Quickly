@@ -21,7 +21,7 @@ final class SettingsWindowController {
 
     func show() {
         if window == nil {
-            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 420),
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 500),
                                   styleMask: [.titled, .closable], backing: .buffered, defer: false)
             window.title = "Quickly Settings"
             window.isReleasedWhenClosed = false
@@ -85,136 +85,152 @@ private struct SettingsView: View {
     }
 
     var body: some View {
-        Form {
-            Section("Launcher") {
-                LabeledContent("Open Quickly") {
-                    ShortcutRecorder(combo: combo, onStart: suspendShortcuts, onCancel: resumeShortcuts) { new in
-                        hotkeyNote = record(new, for: hotkeys, other: emojiHotkeys, otherName: "the emoji picker")
-                        combo = hotkeys.combo
-                    }
-                }
-                if !hotkeyNote.isEmpty {
-                    Text(hotkeyNote).font(.callout).foregroundStyle(.red)
-                }
-                Toggle("Open at login", isOn: $opensAtLogin)
-                    .onChange(of: opensAtLogin) { _, wanted in setOpensAtLogin(wanted) }
-                if !loginNote.isEmpty {
-                    Text(loginNote).font(.callout).foregroundStyle(.secondary)
-                }
-                Text("Spotlight keeps Command-Space. To free that shortcut, turn it off in System Settings > Keyboard > Keyboard Shortcuts > Spotlight.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            }
-
-            Section("Emoji") {
-                LabeledContent("Open the emoji picker") {
-                    ShortcutRecorder(combo: emojiCombo, onStart: suspendShortcuts, onCancel: resumeShortcuts) { new in
-                        emojiHotkeyNote = record(new, for: emojiHotkeys, other: hotkeys, otherName: "Quickly")
-                        emojiCombo = emojiHotkeys.combo
-                    }
-                }
-                if !emojiHotkeyNote.isEmpty {
-                    Text(emojiHotkeyNote).font(.callout).foregroundStyle(.red)
-                }
-                Picker("Skin tone", selection: $tone) {
-                    ForEach(Array(["👋", "👋🏻", "👋🏼", "👋🏽", "👋🏾", "👋🏿"].enumerated()), id: \.offset) { index, hand in
-                        Text(hand).tag(index)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .onChange(of: tone) { _, new in emoji.defaultTone = new }
-                LabeledContent("Paste into apps") {
-                    if canPaste {
-                        Text("Allowed")
-                    } else {
-                        Button("Open Accessibility Settings") { Paster.openAccessibilitySettings() }
-                    }
-                }
-                Text(canPaste
-                     ? "Picking an emoji pastes it into the app in front and puts your clipboard back. Option-Return picks a skin tone for one emoji."
-                     : "Until Quickly is allowed under Accessibility, picking an emoji copies it and you paste it yourself.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            }
-
-            Section("Files") {
-                LabeledContent("Documents, Desktop and Downloads") {
-                    Button("Open Privacy Settings") {
-                        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") { NSWorkspace.shared.open(url) }
-                    }
-                }
-                Text("Quickly finds files by name anywhere in your home folder. macOS hides these three folders from it until you turn on Quickly under Full Disk Access.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            }
-            Section("Claude Code") {
-                LabeledContent("Status", value: claudeStatus)
-                TextField("Path", text: $claudePath, prompt: Text("Found automatically"))
-                    .onSubmit { savePath() }
-                HStack {
-                    Button(isChecking ? "Checking…" : "Check Claude Code") { runCheck() }
-                        .disabled(isChecking)
-                    if isChecking { ProgressView().controlSize(.small) }
-                }
-                if let checkResult {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(checkResult.title).font(.headline)
-                        Text(checkResult.message).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
-                    }
-                }
-                Text("Quickly runs the claude command you installed and signed in to. It never sees your sign-in.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            }
-            Section("Skills") {
-                Picker("Build skills with", selection: $buildModel) {
-                    Text("Sonnet").tag("sonnet")
-                    Text("Opus").tag("opus")
-                    Text("Haiku").tag("haiku")
-                }
-                Picker("Most a build can use", selection: $buildBudget) {
-                    Text("$1").tag(1.0)
-                    Text("$3").tag(3.0)
-                    Text("$5").tag(5.0)
-                    Text("$10").tag(10.0)
-                }
-                LabeledContent("Open scripts in") {
-                    HStack {
-                        Text(editorPath.isEmpty ? "The default text editor" : ((editorPath as NSString).lastPathComponent as NSString).deletingPathExtension)
-                            .foregroundStyle(.secondary)
-                        Button("Choose…") { chooseEditor() }
-                        if !editorPath.isEmpty { Button("Reset") { editorPath = "" } }
-                    }
-                }
-                LabeledContent("Matching", value: AppleRouterModel.unavailableReason ?? "Apple’s on-device model")
-                Toggle("Check with Claude when unsure", isOn: $usesFallback)
-                Text("Apple’s model matches what you type to a saved skill, on this Mac. When it doesn’t find one, Claude takes a second look before a new skill is built. Turn this off to match fully offline.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                if trustedSkills.isEmpty {
-                    LabeledContent("Trusted skills", value: "None")
-                } else {
-                    ForEach(trustedSkills, id: \.id) { skill in
-                        LabeledContent(skill.manifest.title) {
-                            Button("Stop Trusting") {
-                                SkillCenter.shared.setTrusted(false, skill)
-                                loadTrusted()
-                            }
+        TabView {
+            Tab("General", systemImage: "gearshape") {
+                Form {
+                Section("Launcher") {
+                    LabeledContent("Open Quickly") {
+                        ShortcutRecorder(combo: combo, onStart: suspendShortcuts, onCancel: resumeShortcuts) { new in
+                            hotkeyNote = record(new, for: hotkeys, other: emojiHotkeys, otherName: "the emoji picker")
+                            combo = hotkeys.combo
                         }
                     }
-                    Button("Stop Trusting All") {
-                        SkillCenter.shared.untrustAll()
-                        loadTrusted()
+                    if !hotkeyNote.isEmpty {
+                        Text(hotkeyNote).font(.callout).foregroundStyle(.red)
                     }
+                    Toggle("Open at login", isOn: $opensAtLogin)
+                        .onChange(of: opensAtLogin) { _, wanted in setOpensAtLogin(wanted) }
+                    if !loginNote.isEmpty {
+                        Text(loginNote).font(.callout).foregroundStyle(.secondary)
+                    }
+                    Text("Spotlight keeps Command-Space. To free that shortcut, turn it off in System Settings > Keyboard > Keyboard Shortcuts > Spotlight.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
                 }
-                Text("A trusted skill runs after a short countdown instead of asking first. Any change to the skill turns trust off.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+                Section("Files") {
+                    LabeledContent("Documents, Desktop and Downloads") {
+                        Button("Open Privacy Settings") {
+                            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") { NSWorkspace.shared.open(url) }
+                        }
+                    }
+                    Text("Quickly finds files by name anywhere in your home folder. macOS hides these three folders from it until you turn on Quickly under Full Disk Access.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+                }
+                .formStyle(.grouped)
+            }
+            Tab("Emoji", systemImage: "face.smiling") {
+                Form {
+                Section("Emoji") {
+                    LabeledContent("Open the emoji picker") {
+                        ShortcutRecorder(combo: emojiCombo, onStart: suspendShortcuts, onCancel: resumeShortcuts) { new in
+                            emojiHotkeyNote = record(new, for: emojiHotkeys, other: hotkeys, otherName: "Quickly")
+                            emojiCombo = emojiHotkeys.combo
+                        }
+                    }
+                    if !emojiHotkeyNote.isEmpty {
+                        Text(emojiHotkeyNote).font(.callout).foregroundStyle(.red)
+                    }
+                    Picker("Skin tone", selection: $tone) {
+                        ForEach(Array(["👋", "👋🏻", "👋🏼", "👋🏽", "👋🏾", "👋🏿"].enumerated()), id: \.offset) { index, hand in
+                            Text(hand).tag(index)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .onChange(of: tone) { _, new in emoji.defaultTone = new }
+                    LabeledContent("Paste into apps") {
+                        if canPaste {
+                            Text("Allowed")
+                        } else {
+                            Button("Open Accessibility Settings") { Paster.openAccessibilitySettings() }
+                        }
+                    }
+                    Text(canPaste
+                         ? "Picking an emoji pastes it into the app in front and puts your clipboard back. Option-Return picks a skin tone for one emoji."
+                         : "Until Quickly is allowed under Accessibility, picking an emoji copies it and you paste it yourself.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+                }
+                .formStyle(.grouped)
+            }
+            Tab("Skills", systemImage: "bolt") {
+                Form {
+                Section("Skills") {
+                    Picker("Build skills with", selection: $buildModel) {
+                        Text("Sonnet").tag("sonnet")
+                        Text("Opus").tag("opus")
+                        Text("Haiku").tag("haiku")
+                    }
+                    Picker("Most a build can use", selection: $buildBudget) {
+                        Text("$1").tag(1.0)
+                        Text("$3").tag(3.0)
+                        Text("$5").tag(5.0)
+                        Text("$10").tag(10.0)
+                    }
+                    LabeledContent("Open scripts in") {
+                        HStack {
+                            Text(editorPath.isEmpty ? "The default text editor" : ((editorPath as NSString).lastPathComponent as NSString).deletingPathExtension)
+                                .foregroundStyle(.secondary)
+                            Button("Choose…") { chooseEditor() }
+                            if !editorPath.isEmpty { Button("Reset") { editorPath = "" } }
+                        }
+                    }
+                    LabeledContent("Matching", value: AppleRouterModel.unavailableReason ?? "Apple’s on-device model")
+                    Toggle("Check with Claude when unsure", isOn: $usesFallback)
+                    Text("Apple’s model matches what you type to a saved skill, on this Mac. When it doesn’t find one, Claude takes a second look before a new skill is built. Turn this off to match fully offline.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                    if trustedSkills.isEmpty {
+                        LabeledContent("Trusted skills", value: "None")
+                    } else {
+                        ForEach(trustedSkills, id: \.id) { skill in
+                            LabeledContent(skill.manifest.title) {
+                                Button("Stop Trusting") {
+                                    SkillCenter.shared.setTrusted(false, skill)
+                                    loadTrusted()
+                                }
+                            }
+                        }
+                        Button("Stop Trusting All") {
+                            SkillCenter.shared.untrustAll()
+                            loadTrusted()
+                        }
+                    }
+                    Text("A trusted skill runs after a short countdown instead of asking first. Any change to the skill turns trust off.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+                }
+                .formStyle(.grouped)
+            }
+            Tab("Claude Code", systemImage: "sparkles") {
+                Form {
+                Section("Claude Code") {
+                    LabeledContent("Status", value: claudeStatus)
+                    TextField("Path", text: $claudePath, prompt: Text("Found automatically"))
+                        .onSubmit { savePath() }
+                    HStack {
+                        Button(isChecking ? "Checking…" : "Check Claude Code") { runCheck() }
+                            .disabled(isChecking)
+                        if isChecking { ProgressView().controlSize(.small) }
+                    }
+                    if let checkResult {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(checkResult.title).font(.headline)
+                            Text(checkResult.message).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
+                        }
+                    }
+                    Text("Quickly runs the claude command you installed and signed in to. It never sees your sign-in.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+                }
+                .formStyle(.grouped)
             }
         }
-        .formStyle(.grouped)
-        .frame(width: 480)
-        .fixedSize(horizontal: false, vertical: true)
+        .frame(width: 520, height: 500)
         .task { await refreshStatus() }
         .onAppear { loadTrusted() }
         .task {
