@@ -29,6 +29,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         case emoji
     }
 
+    var onTheme: ((String) -> Void)?
     private let catalog: AppCatalog
     private let emoji: EmojiStore
     private var mode = Mode.launcher
@@ -65,6 +66,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         grid = EmojiGridView(store: emoji)
         super.init()
         buildViews()
+        ThemeStore.shared.onApply = { [weak self] in self?.refreshTheme() }
         grid.onPick = { [weak self] in self?.pickEmoji(at: $0, choosingTone: $1) }
         grid.onPickTone = { [weak self] in self?.pickEmoji(at: $0, tone: $1) }
         emoji.onLoad = { [weak self] in
@@ -101,14 +103,29 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         }
     }
 
+    private func refreshTheme() {
+        let radius = ThemeStore.shared.style.radius
+        glass.layer?.cornerRadius = radius
+        (panel.contentView as? ShadowView)?.cornerRadius = radius
+        content.needsDisplay = true
+        field.font = QueryField.textFont
+        field.textColor = QuicklyStyle.text
+        field.placeholderAttributedString = QueryField.placeholder(mode == .emoji ? "Search emoji" : "Search or calculate")
+        preview.font = QueryField.textFont
+        updateVoiceButton()
+        grid.applyTheme()
+        if isVisible { update(query: field.stringValue) }
+    }
+
     private func buildViews() {
         glass.wantsLayer = true
-        glass.layer?.cornerRadius = 22
+        glass.layer?.cornerRadius = ThemeStore.shared.style.radius
         glass.layer?.masksToBounds = true
         content.autoresizingMask = [.width, .height]
         glass.addSubview(content)
         panel.setContentSize(Self.windowSize)
         let root = ShadowView(frame: NSRect(origin: .zero, size: Self.windowSize))
+        root.cornerRadius = ThemeStore.shared.style.radius
         root.onClickOutside = { [weak self] in self?.hide() }
         root.addSubview(glass)
         panel.contentView = root
@@ -502,6 +519,14 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
                 rows.append(LauncherRow(icon: .symbol("timer"), title: run.summary,
                                         detail: (run.countdown.map { $0 + " left, " } ?? "Running, ") + "↩ cancels", action: .cancelRun(run.id)))
             }
+        } else if let request = ThemeRequest.prompt(for: trimmed) {
+            files.stop()
+            let title = request.isEmpty ? "Customize Quickly" : "Preview a Quickly theme"
+            let local = request.isEmpty || ThemeStore.shared.library.named(request) != nil
+            rows.append(LauncherRow(icon: .symbol("paintpalette"), title: title,
+                                    detail: local ? "Themes" : "Design with Claude", action: .theme(request)))
+            rows.append(LauncherRow(icon: .symbol("magnifyingglass"), title: "Search with Spotlight",
+                                    detail: "Files", action: .spotlight(trimmed)))
         } else {
             var isAnswered = false
             if let answer = Calculator.answer(for: trimmed) {
@@ -581,6 +606,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             hideNow()
             return
         }
+        if case .theme = results.selectedRow?.action { return activate(row: results.selection) }
         guard let row = askRow else { return }
         activate(row: row)
     }
@@ -659,6 +685,10 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             SkillCenter.shared.cancelRun(id)
         case .file(let path):
             NSWorkspace.shared.open(URL(fileURLWithPath: path))
+        case .theme(let description):
+            hideNow()
+            onTheme?(description)
+            return
         case .skills:
             hideNow()
             SkillsBrowserController.shared.show()
@@ -810,7 +840,8 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
 /// A plain view with its origin at the top left.
 final class FlippedView: NSView {
     override func draw(_ dirtyRect: NSRect) {
-        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 21.5, yRadius: 21.5)
+        let radius = ThemeStore.shared.style.radius - 0.5
+        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: radius, yRadius: radius)
         QuicklyStyle.surface.setFill()
         path.fill()
         NSColor.labelColor.withAlphaComponent(0.13).setStroke()
@@ -827,7 +858,7 @@ final class ShadowView: NSView {
     private let shadowLayer = CALayer()
     private let cutout = CAShapeLayer()
     var onClickOutside: (() -> Void)?
-    var cornerRadius: CGFloat = 22
+    var cornerRadius: CGFloat = 22 { didSet { updateShadow() } }
     var shadowOpacity: Float = 0.30 {
         didSet { shadowLayer.shadowOpacity = shadowOpacity }
     }

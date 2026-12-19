@@ -15,27 +15,19 @@ enum Appearance: String, CaseIterable {
 }
 
 enum QuicklyStyle {
-    // Resolve gray levels at draw time so open windows follow appearance changes.
-    private static func gray(_ light: UInt8, _ dark: UInt8) -> NSColor {
-        NSColor(name: nil) { appearance in
-            let value = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
-            let channel = CGFloat(value) / 255
-            return NSColor(srgbRed: channel, green: channel, blue: channel, alpha: 1)
-        }
-    }
-
-    static let surface = gray(0xFC, 0x19)
-    static let text = gray(0x20, 0xED)
-    static let muted = gray(0x52, 0xBF)
-    static let highlight = gray(0x14, 0xFA)
-    static let selected = gray(0xDD, 0x3C)
-    static let canvas = Color(nsColor: surface)
-    static let ink = Color(nsColor: text)
-    static let secondary = Color(nsColor: muted)
-    static let line = ink.opacity(0.11)
-    static let subtle = ink.opacity(0.045)
-    static let accent = Color(nsColor: highlight)
-    static let selection = Color(nsColor: selected)
+    private static var style: ThemeStyle { ThemeStore.shared.style }
+    static var surface: NSColor { style.background }
+    static var text: NSColor { style.text }
+    static var muted: NSColor { style.muted }
+    static var highlight: NSColor { style.accent }
+    static var selected: NSColor { style.selection }
+    static var canvas: Color { Color(nsColor: surface) }
+    static var ink: Color { Color(nsColor: text) }
+    static var secondary: Color { Color(nsColor: muted) }
+    static var line: Color { ink.opacity(0.11) }
+    static var subtle: Color { ink.opacity(0.045) }
+    static var accent: Color { Color(nsColor: highlight) }
+    static var selection: Color { Color(nsColor: selected) }
 
     /// The two paths from AppIcon.icon at menu bar scale, with a small
     /// knockout separating the pointer from the ring in monochrome.

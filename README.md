@@ -8,7 +8,7 @@ What works today:
 
 - **Launcher.** Apps, System Settings panes, math, unit conversion, and files by name. Option-Space opens it.
 - **Dictation.** Hold Space after pressing Option-Space, speak, then release Space. If you change your launcher shortcut, hold that shortcut instead. For hands-free dictation, click the microphone or press Command-D in Quickly, then repeat to finish. Escape cancels. A preview appears as you speak. The final text replaces the selection in one edit and waits for you to pick a result.
-- **Appearance.** Settings → General follows the system by default. Light and Dark both use grayscale controls. A dotted underline marks words that may change during dictation.
+- **Appearance.** Settings → General follows the system by default. Monochrome is the default theme. Type `theme` to customize Quickly or preview a new design with `theme warm paper with serif type`.
 - **Emoji picker.** Control-Command-Space, or type `:` in the launcher. Picks paste into the app in front.
 - **Skills.** Type a request ("turn off my computer in 10 minutes") and choose Ask Claude. Claude Code writes a small script in a locked-down session that can't run anything. You read it on a review card, then run it. Next time, the same kind of request reuses the skill with new values.
 - **Panel skills.** Requests that want something on screen ("a 4-minute tea timer with big green numbers") become a small floating panel drawn with HTML, in a sandbox with no network and no file access.
@@ -33,6 +33,14 @@ To measure how well requests are matched to skills (104 test requests):
 Option-Space opens the launcher. Change it under Settings in the menu bar item.
 
 To sign with your own team, put `DEVELOPMENT_TEAM` and `QUICKLY_BUNDLE_PREFIX` in `Config/Local.xcconfig`.
+
+## Themes
+
+Type or dictate `theme` followed by a description in the launcher, then press Return. You can also open Settings → Themes. A design request sends the description and current draft to Claude Code with tools disabled. Quickly reads a JSON theme and previews both appearances. A follow-up request refines that draft. Only **Apply** saves and activates the result.
+
+Try `theme Pine`, `theme Ink`, `theme Orbit` or `theme Monochrome` to preview a built-in design offline. Saved names work the same way. **Customize colors and launcher** lets you pick background, text and accent colors separately for light and dark appearances, plus a launcher typeface and corner shape. Quickly adjusts colors for contrast. **Undo** returns to the previous theme. **Reset** returns to Monochrome and keeps saved themes.
+
+The theme schema and contrast calculations live in QuicklyKit. ThemeStore resolves the selected theme into AppKit and SwiftUI styles and persists the library in user defaults. Themes cannot run scripts or load assets. Emoji, app icons and skill-authored panel content retain their own designs.
 
 ## On-device speech
 

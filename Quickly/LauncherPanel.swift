@@ -65,7 +65,7 @@ final class LauncherPanel: NSPanel {
 /// The text field. A stock NSTextField, so typing, selection, input methods
 /// and VoiceOver all behave the way they do everywhere else.
 final class QueryField: NSTextField {
-    static let textFont = NSFont.systemFont(ofSize: 23, weight: .regular)
+    static var textFont: NSFont { ThemeStore.shared.style.queryFont }
 
     init() {
         super.init(frame: .zero)

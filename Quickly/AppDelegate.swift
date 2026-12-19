@@ -76,6 +76,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.launcher.toggle(.emoji, at: time)
         }
         settings = SettingsWindowController(hotkeys: hotkeys, emojiHotkeys: emojiHotkeys, emoji: emoji)
+        launcher.onTheme = { [weak self] request in self?.settings.showTheme(request) }
         buildStatusItem()
         SkillCenter.shared.showReview = { ReviewWindowController.shared.show(job: $0) }
         SkillCenter.shared.observe { [weak self] in self?.skillsChanged() }

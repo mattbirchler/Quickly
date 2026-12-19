@@ -8,6 +8,7 @@ import SwiftUI
 /// launcher's hot path, and it isn't loaded until the window opens.
 final class SettingsWindowController {
     private var window: NSWindow?
+    private let themes = ThemeEditor()
     private let hotkeys: HotkeyCenter
     private let emojiHotkeys: HotkeyCenter
     private let emoji: EmojiStore
@@ -20,6 +21,11 @@ final class SettingsWindowController {
 
     var windowNumber: Int { window?.windowNumber ?? 0 }
 
+    func showTheme(_ request: String) {
+        themes.open(request)
+        show()
+    }
+
     func show() {
         if window == nil {
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 746, height: 510),
@@ -28,7 +34,7 @@ final class SettingsWindowController {
             window.titleVisibility = .hidden
             window.title = "Quickly Settings"
             window.isReleasedWhenClosed = false
-            window.contentViewController = NSHostingController(rootView: SettingsView(hotkeys: hotkeys, emojiHotkeys: emojiHotkeys, emoji: emoji))
+            window.contentViewController = NSHostingController(rootView: SettingsView(hotkeys: hotkeys, emojiHotkeys: emojiHotkeys, emoji: emoji, themes: themes))
             window.center()
             self.window = window
         }
@@ -40,6 +46,7 @@ private struct SettingsView: View {
     let hotkeys: HotkeyCenter
     let emojiHotkeys: HotkeyCenter
     let emoji: EmojiStore
+    let themes: ThemeEditor
     @State private var combo: KeyCombo
     @State private var hotkeyNote = ""
     @State private var emojiCombo: KeyCombo
@@ -58,10 +65,11 @@ private struct SettingsView: View {
     @State private var trustedSkills: [Skill] = []
     @AppStorage(SkillsBrowserController.editorKey) private var editorPath = ""
 
-    init(hotkeys: HotkeyCenter, emojiHotkeys: HotkeyCenter, emoji: EmojiStore) {
+    init(hotkeys: HotkeyCenter, emojiHotkeys: HotkeyCenter, emoji: EmojiStore, themes: ThemeEditor) {
         self.hotkeys = hotkeys
         self.emojiHotkeys = emojiHotkeys
         self.emoji = emoji
+        self.themes = themes
         _combo = State(initialValue: hotkeys.combo)
         _emojiCombo = State(initialValue: emojiHotkeys.combo)
         _tone = State(initialValue: emoji.defaultTone)
@@ -88,11 +96,12 @@ private struct SettingsView: View {
     }
 
     private enum Page: String, CaseIterable {
-        case general = "General", dictation = "Dictation", emoji = "Emoji", skills = "Skills", claude = "Claude Code"
+        case general = "General", themes = "Themes", dictation = "Dictation", emoji = "Emoji", skills = "Skills", claude = "Claude Code"
 
         var symbol: String {
             switch self {
             case .general: "slider.horizontal.3"
+            case .themes: "paintpalette"
             case .dictation: "waveform"
             case .emoji: "face.smiling"
             case .skills: "bolt"
@@ -103,6 +112,7 @@ private struct SettingsView: View {
         var subtitle: String {
             switch self {
             case .general: "Choose how Quickly opens and looks."
+            case .themes: "Describe a design or start with a preset."
             case .dictation: "Speak into the launcher with Parakeet Ultra."
             case .emoji: "Customize the picker and how it inserts emoji."
             case .skills: "Manage how Quickly builds and runs your skills."
@@ -153,6 +163,7 @@ private struct SettingsView: View {
                         .padding(.bottom, 6)
                     switch page {
                     case .general: general
+                    case .themes: ThemeSettings(editor: themes)
                     case .dictation: dictation
                     case .emoji: emojiSettings
                     case .skills: skills
@@ -165,6 +176,9 @@ private struct SettingsView: View {
         }
         .frame(width: 746, height: 510)
         .quicklyWindow()
+        .onChange(of: themes.openID, initial: true) { _, id in
+            if id != nil { page = .themes }
+        }
         .onChange(of: appearance) { _, value in value.apply() }
         .task { await refreshStatus() }
         .onAppear { loadTrusted() }

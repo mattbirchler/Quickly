@@ -242,6 +242,11 @@ final class EmojiGridView: NSView {
     }
 
     /// Puts the current state on the layers and the bar.
+    func applyTheme() {
+        cells.updateColors()
+        bar.needsDisplay = true
+    }
+
     func refresh() {
         elements = nil
         guard bounds.width > 0 else { return }
@@ -411,7 +416,7 @@ private final class EmojiCellsView: NSView {
         updateColors()
     }
 
-    private func updateColors() {
+    func updateColors() {
         effectiveAppearance.performAsCurrentDrawingAppearance {
             let wash = QuicklyStyle.selected.cgColor
             for selection in [highlight, toneHighlight] {

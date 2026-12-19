@@ -23,6 +23,7 @@ struct LauncherRow {
         case cancelRun(String)
         /// Open the skills browser.
         case skills
+        case theme(String)
         /// A file or folder: Return opens it, Command-Return shows it in Finder.
         case file(String)
         /// A line of text; Return closes the panel.
@@ -138,8 +139,6 @@ final class ResultsView: NSView {
 
     // MARK: Drawing
 
-    private static let titleFont = NSFont.systemFont(ofSize: 15, weight: .regular)
-    private static let matchFont = NSFont.systemFont(ofSize: 15, weight: .semibold)
     private static let detailFont = NSFont.systemFont(ofSize: 12, weight: .regular)
     private static let hintFont = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
 
@@ -147,10 +146,10 @@ final class ResultsView: NSView {
     private static let matchKey = NSAttributedString.Key("QuicklyMatch")
 
     private static func title(for row: LauncherRow) -> TextLine {
-        let text = NSMutableAttributedString(string: row.title, attributes: [.font: titleFont])
+        let text = NSMutableAttributedString(string: row.title, attributes: [.font: ThemeStore.shared.style.titleFont])
         let length = (row.title as NSString).length
         for offset in row.matches where offset < length {
-            text.addAttributes([.font: matchFont, matchKey: true], range: NSRange(location: offset, length: 1))
+            text.addAttributes([.font: ThemeStore.shared.style.matchFont, matchKey: true], range: NSRange(location: offset, length: 1))
         }
         return TextLine(text, dimsUnmarked: !row.matches.isEmpty)
     }
@@ -188,7 +187,8 @@ final class ResultsView: NSView {
             guard frame.intersects(dirtyRect) else { continue }
             if i == selection {
                 QuicklyStyle.selected.setFill()
-                NSBezierPath(roundedRect: frame.insetBy(dx: 8, dy: 1), xRadius: 10, yRadius: 10).fill()
+                let radius = (ThemeStore.shared.style.radius * 0.45).rounded()
+                NSBezierPath(roundedRect: frame.insetBy(dx: 8, dy: 1), xRadius: radius, yRadius: radius).fill()
             }
 
             let iconRect = NSRect(x: 20, y: frame.midY - 14, width: 28, height: 28)
