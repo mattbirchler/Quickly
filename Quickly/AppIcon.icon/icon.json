@@ -1,0 +1,80 @@
+{
+  "fill" : {
+    "linear-gradient" : [
+      "extended-srgb:0.31373,0.41569,1.00000,1.00000",
+      "extended-srgb:0.13725,0.07059,0.59216,1.00000"
+    ]
+  },
+  "groups" : [
+    {
+      "layers" : [
+        {
+          "fill" : {
+            "linear-gradient" : [
+              "extended-srgb:0.80784,1.00000,0.26275,1.00000",
+              "extended-srgb:0.01961,1.00000,0.80784,1.00000"
+            ]
+          },
+          "glass" : true,
+          "image-name" : "Launch.svg",
+          "name" : "Launch",
+          "opacity" : 1
+        }
+      ],
+      "name" : "Launch",
+      "shadow" : {
+        "kind" : "neutral",
+        "opacity" : 0.78
+      },
+      "specular" : true,
+      "translucency" : {
+        "enabled" : true,
+        "value" : 0.3
+      }
+    },
+    {
+      "layers" : [
+        {
+          "fill-specializations" : [
+            {
+              "value" : {
+                "linear-gradient" : [
+                  "extended-srgb:1.00000,1.00000,1.00000,1.00000",
+                  "extended-srgb:0.82353,0.92549,1.00000,1.00000"
+                ]
+              }
+            },
+            {
+              "appearance" : "dark",
+              "value" : {
+                "linear-gradient" : [
+                  "extended-srgb:0.53333,0.80000,1.00000,1.00000",
+                  "extended-srgb:0.32157,0.25098,1.00000,1.00000"
+                ]
+              }
+            }
+          ],
+          "glass" : true,
+          "image-name" : "Search.svg",
+          "name" : "Search",
+          "opacity" : 1
+        }
+      ],
+      "name" : "Search",
+      "shadow" : {
+        "kind" : "neutral",
+        "opacity" : 0.65
+      },
+      "specular" : true,
+      "translucency" : {
+        "enabled" : true,
+        "value" : 0.3
+      }
+    }
+  ],
+  "supported-platforms" : {
+    "squares" : [
+      "macOS"
+    ]
+  }
+}
