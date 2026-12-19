@@ -427,12 +427,6 @@ public enum DurationParser {
         (["w", "wk", "week", "weeks"], 604_800),
     ]
 
-    private static let words: [String: Double] = [
-        "a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
-        "eleven": 11, "twelve": 12, "fifteen": 15, "twenty": 20, "thirty": 30, "forty": 40, "forty-five": 45, "fifty": 50, "sixty": 60,
-        "ninety": 90, "half": 0.5, "couple": 2, "few": 3,
-    ]
-
     /// "40 minutes", "1h30m", "90s", "1:30", "an hour and a half", "half an hour".
     /// A bare number has no unit and isn't a duration.
     public static func seconds(from text: String) -> Int? {
@@ -464,12 +458,15 @@ public enum DurationParser {
         var lastUnit: Double?
         var matchedUnit = false
         for token in tokens {
-            if let number = Double(token) ?? words[token] {
+            if token == "a" || token == "an" {
+                // "an hour" is one hour; in "half an hour" the "an" adds nothing.
+                if amount == nil { amount = 1 }
+            } else if let number = Double(token) ?? NumberWords.value(of: token) {
                 if token == "half" {
                     amount = (amount ?? 0) + 0.5
-                } else if (token == "a" || token == "an"), amount != nil {
-                    // "half an hour": the "an" adds nothing.
-                    continue
+                } else if let tens = amount, tens >= 20, tens.truncatingRemainder(dividingBy: 10) == 0, number < 10, Double(token) == nil {
+                    // "forty five".
+                    amount = tens + number
                 } else {
                     amount = number
                 }

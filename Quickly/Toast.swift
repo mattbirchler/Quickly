@@ -12,6 +12,12 @@ struct Toast {
     var onClick: (() -> Void)?
     /// What Command-Return does while the toast is showing.
     var action: Action?
+    /// Shows the seconds left, for a trusted skill about to run.
+    var countsDown = false
+    /// Orange, for something risky that's about to happen by itself.
+    var isWarning = false
+    /// Called when the time runs out without a click, a shortcut or a dismissal.
+    var onExpire: (() -> Void)?
 
     struct Action {
         var label: String
@@ -111,6 +117,15 @@ final class ToastPanel: NSPanel {
     private var timer: Timer?
     private var remaining: TimeInterval
     private var timerStarted = Date()
+    private var hintLabel: NSTextField?
+    private var ticker: Timer?
+
+    private func updateCountdown() {
+        guard toast.countsDown, let action = toast.action else { return }
+        let running = timer?.isValid == true
+        let left = running ? remaining - Date().timeIntervalSince(timerStarted) : remaining
+        hintLabel?.stringValue = "⌘↩ " + action.label + "  " + String(max(0, Int(left.rounded(.up))))
+    }
 
     init(_ toast: Toast) {
         self.toast = toast
@@ -138,8 +153,9 @@ final class ToastPanel: NSPanel {
         }
 
         let hint = toast.action.map { action -> NSTextField in
-            let label = NSTextField(labelWithString: "⌘↩ " + action.label)
-            label.font = NSFont.systemFont(ofSize: 12, weight: .medium)
+            // Measured at its widest, so the card doesn't change size as the seconds tick.
+            let label = NSTextField(labelWithString: "⌘↩ " + action.label + (toast.countsDown ? "  00" : ""))
+            label.font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
             label.textColor = .secondaryLabelColor
             return label
         }
@@ -210,7 +226,10 @@ final class ToastPanel: NSPanel {
             hint.frame = NSRect(x: cardSize.width - padding.width - ceil(hintSize.width) - 4, y: ((cardSize.height - hintSize.height) / 2).rounded(),
                                 width: ceil(hintSize.width) + 6, height: ceil(hintSize.height))
             card.addSubview(hint)
+            hintLabel = hint
         }
+        card.isWarning = toast.isWarning
+        updateCountdown()
         setAccessibilityLabel([toast.title, toast.message].compactMap { $0 }.joined(separator: ". "))
     }
 
@@ -246,6 +265,7 @@ final class ToastPanel: NSPanel {
 
     func leave() {
         timer?.invalidate()
+        ticker?.invalidate()
         ignoresMouseEvents = true
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.18
@@ -260,6 +280,7 @@ final class ToastPanel: NSPanel {
     private func pause() {
         guard let timer, timer.isValid else { return }
         timer.invalidate()
+        ticker?.invalidate()
         remaining = max(1, remaining - Date().timeIntervalSince(timerStarted))
     }
 
@@ -267,7 +288,16 @@ final class ToastPanel: NSPanel {
         timer?.invalidate()
         timerStarted = Date()
         timer = Timer.scheduledTimer(withTimeInterval: remaining, repeats: false) { [weak self] _ in
-            MainActor.assumeIsolated { self?.onDone?() }
+            MainActor.assumeIsolated {
+                self?.toast.onExpire?()
+                self?.onDone?()
+            }
+        }
+        if toast.countsDown {
+            ticker?.invalidate()
+            ticker = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { self?.updateCountdown() }
+            }
         }
     }
 }
@@ -276,6 +306,7 @@ private final class ToastCard: NSView {
     var onHover: ((Bool) -> Void)?
     var onClick: (() -> Void)?
     var cornerRadius: CGFloat = 18
+    var isWarning = false
 
     override var isFlipped: Bool { true }
 
@@ -284,7 +315,12 @@ private final class ToastCard: NSView {
     /// sits over anything, and has to read at a glance.
     override func draw(_ dirtyRect: NSRect) {
         NSColor.windowBackgroundColor.withAlphaComponent(0.62).setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: cornerRadius, yRadius: cornerRadius).fill()
+        let shape = NSBezierPath(roundedRect: bounds, xRadius: cornerRadius, yRadius: cornerRadius)
+        shape.fill()
+        if isWarning {
+            NSColor.systemOrange.withAlphaComponent(0.30).setFill()
+            shape.fill()
+        }
     }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 

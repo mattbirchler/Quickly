@@ -8,9 +8,12 @@ let package = Package(
     platforms: [.macOS("26.0")],
     products: [
         .library(name: "QuicklyKit", targets: ["QuicklyKit"]),
+        .executable(name: "quickly-eval", targets: ["quickly-eval"]),
     ],
     targets: [
         .target(name: "QuicklyKit"),
+        // Measures a router model against a set of requests with known answers.
+        .executableTarget(name: "quickly-eval", dependencies: ["QuicklyKit"]),
         .testTarget(name: "QuicklyKitTests", dependencies: ["QuicklyKit"]),
     ]
 )

@@ -14,6 +14,8 @@ struct LauncherRow {
         case spotlight(String)
         /// Hand the request to Claude to build a skill.
         case ask(String)
+        /// Skip the matching and build a new skill.
+        case build(String)
         /// Open a saved skill's card.
         case skill(String)
         /// Open the review card of a finished build.

@@ -11,6 +11,8 @@ public struct SkillOutcome: Equatable, Sendable {
         case timeout, cancelled, failed
     }
 
+    public static let genericFailure = "It didn’t work."
+
     public var succeeded: Bool
     public var message: String
     public var code: Code?
@@ -332,7 +334,7 @@ public final class SkillRun: @unchecked Sendable {
             let error = report["error"] as? [String: Any]
             func text(_ value: Any?) -> String? { (value as? String).flatMap { $0.isEmpty ? nil : $0 } }
             let ok = report["status"] as? String == "ok"
-            outcome = SkillOutcome(succeeded: ok && exitCode == 0, message: text(report["message"]) ?? (ok ? "Done" : "It didn't work."),
+            outcome = SkillOutcome(succeeded: ok && exitCode == 0, message: text(report["message"]) ?? (ok ? "Done" : SkillOutcome.genericFailure),
                                    code: ok ? nil : SkillOutcome.Code(rawValue: text(error?["code"]) ?? "") ?? .failed,
                                    detail: text(error?["detail"]), fixableBy: text(error?["fixableBy"]), hint: text(error?["hint"]),
                                    exitCode: exitCode, log: log)
@@ -351,7 +353,7 @@ public final class SkillRun: @unchecked Sendable {
             case 130: .cancelled
             default: .failed
             }
-            outcome = SkillOutcome(succeeded: false, message: "It didn't work.", code: code,
+            outcome = SkillOutcome(succeeded: false, message: SkillOutcome.genericFailure, code: code,
                                    detail: errorText.isEmpty ? "Exit status \(exitCode)." : errorText, exitCode: exitCode, log: log)
         }
         // Errors osascript is known for, said in plain words.

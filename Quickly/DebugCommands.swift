@@ -47,7 +47,7 @@ enum DebugCommands {
         // The build loop, for checking it without a keyboard.
         listen("ask") {
             let text = (try? String(contentsOf: folder.appendingPathComponent("type.txt"), encoding: .utf8)) ?? ""
-            SkillCenter.shared.ask(text.trimmingCharacters(in: .whitespacesAndNewlines))
+            SkillCenter.shared.build(text.trimmingCharacters(in: .whitespacesAndNewlines))
         }
         // Runs a harmless stand-in skill from the debug folder, with the
         // minutes in type.txt, to check countdowns, Cancel and results.
@@ -65,6 +65,33 @@ enum DebugCommands {
         }
         listen("readytoast") {
             if let job = SkillCenter.shared.waiting.first { SkillCenter.shared.announceReady(job.id, title: job.title ?? job.request) }
+        }
+        // Routes the text in type.txt and logs what the router decided, without acting on it.
+        listen("route") {
+            let text = ((try? String(contentsOf: folder.appendingPathComponent("type.txt"), encoding: .utf8)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            Task {
+                let started = Date()
+                let routed = await SkillCenter.shared.route(text)
+                log(String(format: "route: “%@” -> %@ in %.2f s", text, String(describing: routed), Date().timeIntervalSince(started)))
+            }
+        }
+        listen("reviewwindow") {
+            try? String(ReviewWindowController.shared.windowNumber).write(to: folder.appendingPathComponent("window.txt"), atomically: true, encoding: .utf8)
+        }
+        listen("toastdismiss") { ToastCenter.shared.dismissNewest() }
+        // Trusts the stand-in skill and starts its countdown, as a confident match would.
+        listen("trusttest") {
+            if case .success(let skill) = SkillStore.read(folder.appendingPathComponent("test-skill.quicklyskill")) {
+                SkillCenter.shared.setTrusted(true, skill)
+                let started = SkillCenter.shared.runAfterCountdown(skill, arguments: ["minutes": .integer(10)], confidence: 0.95)
+                log("trusttest: countdown started \(started), trusted \(SkillCenter.shared.isTrusted(skill))")
+            }
+        }
+        // Runs the saved skill named in type.txt with its defaults. Only for harmless test skills.
+        listen("runskill") {
+            let id = ((try? String(contentsOf: folder.appendingPathComponent("type.txt"), encoding: .utf8)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            SkillCenter.shared.reloadSkills()
+            if id.hasPrefix("test-"), let skill = SkillCenter.shared.skills.first(where: { $0.id == id }) { SkillCenter.shared.run(skill, arguments: [:]) }
         }
         listen("toastaction") { ToastCenter.shared.performAction() }
         listen("review") {

@@ -78,3 +78,65 @@ import Testing
         print("SUMMARY", draft.skill.manifest.summary(for: draft.arguments), "RISK", draft.risk)
     }
 }
+
+@Suite struct SkillRouterTests {
+    private let power = SkillManifest(
+        id: "power-after-delay", title: "Power action after a delay", description: "Shut down, restart or sleep this Mac after a number of minutes.",
+        parameters: [
+            SkillParameter(name: "action", type: .choice, default: .string("shutdown"), values: ["shutdown", "restart", "sleep"]),
+            SkillParameter(name: "minutes", type: .integer, default: .integer(10), min: 0, max: 1440),
+        ],
+        summaryTemplate: "{action} in {minutes}", examples: ["turn off my computer in 10 minutes"])
+
+    private func resolve(_ request: String, _ kind: RouterDecision.Kind, _ arguments: [String: String] = [:], confidence: Double = 0.95,
+                         skill: String = "power-after-delay") -> Routed {
+        SkillRouter.resolve(RouterDecision(decision: kind, skillID: skill, arguments: arguments, confidence: confidence),
+                            request: request, candidates: [power])
+    }
+
+    @Test func reusesWithTypedArguments() {
+        #expect(resolve("shut down in forty minutes", .reuse, ["action": "shutdown", "minutes": "forty minutes"])
+            == .reuse(skillID: "power-after-delay", arguments: ["action": .string("shutdown"), "minutes": .integer(40)], missing: [], confidence: 0.95))
+        #expect(resolve("restart in an hour and a half", .reuse, ["action": "restart", "minutes": "an hour and a half"])
+            == .reuse(skillID: "power-after-delay", arguments: ["action": .string("restart"), "minutes": .integer(90)], missing: [], confidence: 0.95))
+    }
+
+    @Test func aValueTheRequestDoesNotGiveIsMissing() {
+        #expect(resolve("shut down later", .reuse, ["action": "shutdown"])
+            == .reuse(skillID: "power-after-delay", arguments: ["action": .string("shutdown")], missing: ["minutes"], confidence: 0.95))
+    }
+
+    @Test func aMadeUpNumberNeverReachesTheCard() {
+        // The model did the arithmetic: the request's own words are used instead.
+        #expect(resolve("power down in half an hour", .reuse, ["action": "shutdown", "minutes": "30"])
+            == .reuse(skillID: "power-after-delay", arguments: ["action": .string("shutdown"), "minutes": .integer(30)], missing: [], confidence: 0.95))
+        // The model invented a number for a clock time: the skill can't do this as it is.
+        #expect(resolve("restart tomorrow morning at 7", .reuse, ["action": "restart", "minutes": "40"]) == .extend(skillID: "power-after-delay"))
+        #expect(resolve("shut down at 11 pm", .reuse, ["action": "shutdown", "minutes": "11 pm"]) == .extend(skillID: "power-after-delay"))
+    }
+
+    @Test func theRequestWinsOverAWrongChoice() {
+        #expect(resolve("restart in 5 minutes", .reuse, ["action": "sleep", "minutes": "5"])
+            == .reuse(skillID: "power-after-delay", arguments: ["action": .string("restart"), "minutes": .integer(5)], missing: [], confidence: 0.95))
+    }
+
+    @Test func guardsTheDecision() {
+        #expect(resolve("shut down in 5 minutes", .reuse, ["minutes": "5"], skill: "no-such-skill") == .build)
+        #expect(resolve("shut down in 5 minutes", .reuse, ["minutes": "5"], confidence: 0.5) == .choose(["power-after-delay"]))
+        #expect(resolve("how do I shut down a mac", .reuse, [:]) == .answer)
+        #expect(resolve("eject all drives", .answer) == .build)
+        #expect(resolve("why is the sky blue", .build) == .answer)
+        #expect(resolve("can you shut down in 5 minutes", .reuse, ["minutes": "5"])
+            == .reuse(skillID: "power-after-delay", arguments: ["minutes": .integer(5)], missing: ["action"], confidence: 0.95))
+    }
+
+    @Test func readsAmountsFromARequest() {
+        #expect(ArgumentReader.amounts(in: "power down the mac in half an hour") == ["half an hour"])
+        #expect(ArgumentReader.amounts(in: "timer 1h30m") == ["1h30m"])
+        #expect(ArgumentReader.amounts(in: "timer until 3:30 pm").isEmpty)
+        #expect(ArgumentReader.amounts(in: "shut down at 11 pm").isEmpty)
+        #expect(NumberWords.value(of: "forty five") == 45)
+        #expect(NumberWords.value(of: "a hundred and ten") == 110)
+        #expect(NumberWords.value(of: "a") == nil)
+    }
+}

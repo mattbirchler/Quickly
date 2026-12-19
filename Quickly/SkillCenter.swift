@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import QuicklyKit
 
 /// A request that went to Claude Code to become a skill.
@@ -7,10 +8,18 @@ struct BuildJob: Codable, Identifiable {
         case queued, building, ready, failed, cancelled, saved, discarded
     }
 
+    enum Kind: String, Codable {
+        case build, extend, fix
+    }
+
     var id: String
     var request: String
     var created: Date
     var state: State
+    /// A new skill, a saved one taught something more, or a repair.
+    var kind: Kind?
+    /// The saved skill an extend or a fix starts from.
+    var skillID: String?
     /// What Claude is doing now: "Searching the web".
     var progress = ""
     var sessionID: String?
@@ -35,6 +44,9 @@ struct RunRecord: Codable {
     var code: String?
     var detail: String?
     var logTail: [String]
+    /// True when a trusted skill started after its countdown, with no press of Run.
+    var startedByItself: Bool?
+    var exitCode: Int32?
 }
 
 /// A skill that's running now.
@@ -43,6 +55,7 @@ final class ActiveRun {
     let summary: String
     /// When a waiting skill will act, for the countdown.
     var endsAt: Date?
+    var startedByItself = false
 
     init(run: SkillRun, summary: String) {
         self.run = run
@@ -167,12 +180,52 @@ final class SkillCenter {
 
     /// Hands a request to Claude Code to build, and returns at once.
     @discardableResult
-    func ask(_ request: String) -> BuildJob {
-        let stamp = Date().formatted(.iso8601.year().month().day().time(includingFractionalSeconds: false).timeSeparator(.omitted).dateSeparator(.omitted))
-        let job = BuildJob(id: stamp + "-" + UUID().uuidString.prefix(6).lowercased(), request: request, created: Date(), state: .queued)
-        jobs.insert(job, at: 0)
+    func build(_ request: String) -> BuildJob {
         let version = ProcessInfo.processInfo.operatingSystemVersion
-        pendingPrompts[job.id] = (SkillBuilder.prompt(for: request, macOS: "\(version.majorVersion).\(version.minorVersion)"), nil)
+        return startJob(request: request, kind: .build, skillID: nil,
+                        prompt: SkillBuilder.prompt(for: request, macOS: "\(version.majorVersion).\(version.minorVersion)"))
+    }
+
+    /// Teaches a saved skill something it can't do yet. The build starts
+    /// from a copy of the skill's files; saving makes the next version and
+    /// keeps the old one.
+    @discardableResult
+    func extend(_ skill: Skill, for request: String) -> BuildJob {
+        startJob(request: request, kind: .extend, skillID: skill.id, copying: skill,
+                 prompt: SkillBuilder.extendPrompt(request: request, skill: skill.manifest))
+    }
+
+    /// Asks Claude to repair a skill after a failed run.
+    @discardableResult
+    func fix(_ record: RunRecord) -> BuildJob? {
+        guard let skill = skills.first(where: { $0.id == record.skillID }) else { return nil }
+        let version = ProcessInfo.processInfo.operatingSystemVersionString
+        let earlier = jobs.filter { $0.kind == .fix && $0.skillID == skill.id && $0.state == .saved }.compactMap { $0.report?.notes }
+        let failure = SkillBuilder.FailureReport(
+            arguments: record.arguments.mapValues(\.text), message: record.message, code: record.code ?? "failed",
+            detail: record.detail ?? "", exitCode: record.exitCode ?? 1, log: record.logTail, macOS: version, earlierFixes: earlier)
+        return startJob(request: "Fix: " + skill.manifest.title, kind: .fix, skillID: skill.id, copying: skill,
+                        prompt: SkillBuilder.fixPrompt(failure: failure), extraFile: ("failure.json", failure.json))
+    }
+
+    private func startJob(request: String, kind: BuildJob.Kind, skillID: String?, copying skill: Skill? = nil, prompt: String,
+                          extraFile: (name: String, data: Data)? = nil) -> BuildJob {
+        let stamp = Date().formatted(.iso8601.year().month().day().time(includingFractionalSeconds: false).timeSeparator(.omitted).dateSeparator(.omitted))
+        var job = BuildJob(id: stamp + "-" + UUID().uuidString.prefix(6).lowercased(), request: request, created: Date(), state: .queued)
+        job.kind = kind
+        job.skillID = skillID
+        jobs.insert(job, at: 0)
+        let folder = folder(for: job)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        if let skill {
+            // The job works on a copy. The saved skill isn't touched until the result is reviewed and saved.
+            for name in [SkillStore.manifestName, skill.manifest.entry, "README.md"] {
+                try? FileManager.default.copyItem(at: skill.folder.appendingPathComponent(name), to: folder.appendingPathComponent(name))
+            }
+            try? FileManager.default.copyItem(at: skill.entryURL, to: folder.appendingPathComponent("previous-" + skill.manifest.entry))
+        }
+        if let extraFile { try? extraFile.data.write(to: folder.appendingPathComponent(extraFile.name)) }
+        pendingPrompts[job.id] = (prompt, nil)
         update(job.id) { _ in }
         startQueued()
         return job
@@ -284,14 +337,16 @@ final class SkillCenter {
             $0.progress = ""
         }
         let request = job(id)?.request ?? ""
-        ToastCenter.shared.show(Toast(symbol: "exclamationmark.triangle.fill", title: "Couldn’t build “\(request.shortened(to: 40))”",
+        ToastCenter.shared.show(Toast(symbol: "exclamationmark.triangle.fill", title: "Couldn’t finish “\(request.shortened(to: 40))”",
                                       message: message.firstLine, duration: 10))
         startQueued()
     }
 
     func announceReady(_ id: String, title: String) {
+        let kind = job(id)?.kind ?? .build
+        let heading = kind == .fix ? "Fix ready: \(title)" : kind == .extend ? "Updated: \(title)" : "Ready: \(title)"
         ToastCenter.shared.show(Toast(
-            symbol: "sparkles", title: "Ready: \(title)", message: "Review it before it runs.", duration: 12,
+            symbol: kind == .fix ? "wrench.and.screwdriver.fill" : "sparkles", title: heading, message: "Review it before it runs.", duration: 12,
             onClick: { [weak self] in self?.review(id) },
             action: .init(label: "Review") { [weak self] in self?.review(id) }))
     }
@@ -331,16 +386,19 @@ final class SkillCenter {
 
     // MARK: Running
 
-    /// Runs a skill. Called only when Run is pressed on the review card,
-    /// with arguments that passed the manifest's checks.
-    func run(_ skill: Skill, arguments: [String: SkillValue]) {
+    /// Runs a skill. Called when Run is pressed on the review card, or when
+    /// a trusted skill's countdown ends, with arguments that passed the
+    /// manifest's checks.
+    func run(_ skill: Skill, arguments: [String: SkillValue], startedByItself: Bool = false) {
         guard case .success(let checked) = skill.manifest.validate(arguments) else { return }
         let id = UUID().uuidString.lowercased()
         let run = SkillRun(
             id: id, skill: skill, arguments: checked, helpers: helpers, scratch: scratch,
             onEvent: { event in Task { @MainActor in SkillCenter.shared.handle(event, forRun: id) } },
             completion: { outcome in Task { @MainActor in SkillCenter.shared.finish(run: id, outcome: outcome) } })
-        running.append(ActiveRun(run: run, summary: skill.manifest.summary(for: checked)))
+        let active = ActiveRun(run: run, summary: skill.manifest.summary(for: checked))
+        active.startedByItself = startedByItself
+        running.append(active)
         changed()
     }
 
@@ -360,10 +418,11 @@ final class SkillCenter {
         guard let index = running.firstIndex(where: { $0.id == id }) else { return }
         let active = running.remove(at: index)
         let title = active.run.skill.manifest.title
-        history.insert(RunRecord(id: id, skillID: active.run.skill.id, summary: active.summary, arguments: active.run.arguments,
-                                 started: active.run.started, seconds: outcome.seconds, succeeded: outcome.succeeded,
-                                 message: outcome.message, code: outcome.code?.rawValue, detail: outcome.detail,
-                                 logTail: Array(outcome.log.suffix(200))), at: 0)
+        let record = RunRecord(id: id, skillID: active.run.skill.id, summary: active.summary, arguments: active.run.arguments,
+                               started: active.run.started, seconds: outcome.seconds, succeeded: outcome.succeeded,
+                               message: outcome.message, code: outcome.code?.rawValue, detail: outcome.detail,
+                               logTail: Array(outcome.log.suffix(200)), startedByItself: active.startedByItself, exitCode: outcome.exitCode)
+        history.insert(record, at: 0)
         history = Array(history.prefix(50))
         try? JSONEncoder.withDates.encode(history).write(to: historyFile, options: .atomic)
         if outcome.succeeded {
@@ -371,11 +430,141 @@ final class SkillCenter {
         } else if outcome.code == .cancelled {
             ToastCenter.shared.show(Toast(symbol: "xmark.circle.fill", title: "Cancelled", message: active.summary))
         } else {
-            let message = [outcome.message, outcome.hint].compactMap { $0 }.joined(separator: " ")
-            ToastCenter.shared.show(Toast(symbol: "exclamationmark.triangle.fill", title: "\(title) didn’t work",
-                                          message: message, duration: 10))
+            // With no report from the script, its last complaint says more than "It didn't work."
+            let said = outcome.message == SkillOutcome.genericFailure ? (outcome.detail?.split(separator: "\n").last.map(String.init) ?? outcome.message) : outcome.message
+            let message = [said, outcome.hint].compactMap { $0 }.joined(separator: " ")
+            var toast = Toast(symbol: "exclamationmark.triangle.fill", title: "\(title) didn’t work", message: message, duration: 10)
+            if outcome.fixableBy == "user" {
+                // Something only the user can change, such as a permission.
+                if outcome.code == .permissionDenied {
+                    toast.action = .init(label: "Open Settings") { SkillCenter.openPrivacySettings(for: outcome) }
+                    toast.onClick = { SkillCenter.openPrivacySettings(for: outcome) }
+                }
+            } else if canOfferFix(for: record) {
+                toast.action = .init(label: "Fix it") { [weak self] in self?.startFix(record) }
+                toast.onClick = { [weak self] in self?.startFix(record) }
+            } else {
+                toast.message = message + " Two fixes didn’t help. Try editing the skill yourself."
+            }
+            ToastCenter.shared.show(toast)
         }
         changed()
+    }
+
+    /// After two repairs that end in the same error, stop offering a third.
+    private func canOfferFix(for record: RunRecord) -> Bool {
+        let fixes = jobs.filter { $0.kind == .fix && $0.skillID == record.skillID && $0.state == .saved }.count
+        let sameFailures = history.filter { $0.skillID == record.skillID && !$0.succeeded && $0.code == record.code && $0.message == record.message }.count
+        return !(fixes >= 2 && sameFailures >= 3)
+    }
+
+    private func startFix(_ record: RunRecord) {
+        guard fix(record) != nil else { return }
+        ToastCenter.shared.show(Toast(symbol: "wrench.and.screwdriver.fill", title: "Working on a fix", message: "I’ll let you know when it’s ready."))
+    }
+
+    static func openPrivacySettings(for outcome: SkillOutcome) {
+        let text = ((outcome.hint ?? "") + (outcome.detail ?? "")).lowercased()
+        let pane = text.contains("accessibility") ? "Privacy_Accessibility" : "Privacy_Automation"
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?" + pane) { NSWorkspace.shared.open(url) }
+    }
+
+    // MARK: Routing
+
+    static let fallbackKey = "routerFallback"
+
+    var usesClaudeFallback: Bool {
+        UserDefaults.standard.object(forKey: Self.fallbackKey) as? Bool ?? true
+    }
+
+    /// Decides what a request is: a saved skill to reuse, one to extend, or
+    /// something new. Apple's on-device model goes first; when it doesn't
+    /// find a skill to reuse and the fallback is on, Claude gets a look
+    /// before a build is started.
+    func route(_ request: String) async -> Routed {
+        let manifests = skills.map(\.manifest)
+        guard !manifests.isEmpty else { return SkillRouter.isQuestion(request) ? .answer : .build }
+        let candidates = SkillRouter.candidates(for: request, in: manifests)
+        var routed: Routed?
+        if AppleRouterModel.unavailableReason == nil {
+            if let decision = try? await AppleRouterModel().route(request: request, candidates: candidates) {
+                routed = SkillRouter.resolve(decision, request: request, candidates: candidates)
+            }
+        }
+        if case .reuse = routed { return routed! }
+        if usesClaudeFallback, case .success(let path) = await ClaudeService.shared.locate() {
+            let cli = ClaudeCLI(executable: path, workingDirectory: AppDelegate.supportFolder.appendingPathComponent("claude"))
+            if let decision = try? await ClaudeRouterModel(claude: cli).route(request: request, candidates: candidates) {
+                routed = SkillRouter.resolve(decision, request: request, candidates: candidates)
+            }
+        }
+        return routed ?? (SkillRouter.isQuestion(request) ? .answer : .build)
+    }
+
+    /// Before a trusted skill runs by itself on the on-device model's word,
+    /// Claude is asked the same question. Only when both say the same skill
+    /// with the same arguments does the countdown start. Offline (fallback
+    /// off) the on-device answer stands, after the app's own checks.
+    func isConfirmed(_ request: String, skillID: String, arguments: [String: SkillValue]) async -> Bool {
+        guard usesClaudeFallback else { return true }
+        guard case .success(let path) = await ClaudeService.shared.locate() else { return false }
+        let candidates = SkillRouter.candidates(for: request, in: skills.map(\.manifest))
+        let cli = ClaudeCLI(executable: path, workingDirectory: AppDelegate.supportFolder.appendingPathComponent("claude"))
+        guard let decision = try? await ClaudeRouterModel(claude: cli).route(request: request, candidates: candidates),
+              case .reuse(let id, let second, _, _) = SkillRouter.resolve(decision, request: request, candidates: candidates) else { return false }
+        return id == skillID && second == arguments
+    }
+
+    // MARK: Trust
+
+    private var trustFile: URL { AppDelegate.supportFolder.appendingPathComponent("trusted.json") }
+    private(set) lazy var trusted: [String: String] = (try? JSONDecoder().decode([String: String].self, from: Data(contentsOf: trustFile))) ?? [:]
+
+    /// Trust belongs to one exact version of a skill: any change to the
+    /// manifest or the script changes the fingerprint, and the skill goes
+    /// back to asking first.
+    func isTrusted(_ skill: Skill) -> Bool {
+        trusted[skill.id] == Self.fingerprint(of: skill)
+    }
+
+    func setTrusted(_ isTrusted: Bool, _ skill: Skill) {
+        trusted[skill.id] = isTrusted ? Self.fingerprint(of: skill) : nil
+        saveTrust()
+    }
+
+    func untrustAll() {
+        trusted = [:]
+        saveTrust()
+    }
+
+    private func saveTrust() {
+        try? JSONEncoder().encode(trusted).write(to: trustFile, options: .atomic)
+        changed()
+    }
+
+    static func fingerprint(of skill: Skill) -> String {
+        var hasher = SHA256()
+        hasher.update(data: (try? Data(contentsOf: skill.folder.appendingPathComponent(SkillStore.manifestName))) ?? Data())
+        hasher.update(data: Data(skill.script.utf8))
+        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// A trusted skill runs after a short countdown that can be stopped.
+    /// Returns false when this run has to go through the card instead: the
+    /// skill isn't trusted, the match isn't sure, or an argument is off.
+    func runAfterCountdown(_ skill: Skill, arguments: [String: SkillValue], confidence: Double) -> Bool {
+        guard isTrusted(skill), confidence >= 0.9, case .success(let checked) = skill.manifest.validate(arguments),
+              skill.manifest.parameters.allSatisfy({ $0.required != true || checked[$0.name] != nil }) else { return false }
+        let risky = SkillValidator.scan(skill).level == .high
+        let summary = skill.manifest.summary(for: checked)
+        ToastCenter.shared.show(Toast(
+            symbol: risky ? "exclamationmark.triangle.fill" : "bolt.fill", title: summary, message: skill.manifest.title,
+            duration: risky ? 10 : 3,
+            onClick: { ReviewWindowController.shared.show(skill: skill, arguments: checked) },
+            action: .init(label: "Run now") { [weak self] in self?.run(skill, arguments: checked, startedByItself: true) },
+            countsDown: true, isWarning: risky,
+            onExpire: { [weak self] in self?.run(skill, arguments: checked, startedByItself: true) }))
+        return true
     }
 
     /// Quitting ends every running skill and build. Nothing keeps going

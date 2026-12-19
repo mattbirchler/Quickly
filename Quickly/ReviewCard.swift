@@ -15,18 +15,42 @@ final class ReviewModel {
     /// Every argument as the text in its field.
     var texts: [String: String]
     var feedback = ""
+    var trust = false
+    /// Parameters the request didn't give. Their fields start empty.
+    let missing: [String]
+    let kind: BuildJob.Kind?
+    /// For a fix: the script as it was when it failed.
+    let previousScript: String?
 
-    init(skill: Skill, arguments: [String: SkillValue], jobID: String? = nil, notes: String = "", denials: [BuildDenial] = []) {
+    init(skill: Skill, arguments: [String: SkillValue], missing: [String] = [], jobID: String? = nil, kind: BuildJob.Kind? = nil,
+         notes: String = "", denials: [BuildDenial] = [], previousScript: String? = nil) {
         self.skill = skill
         self.jobID = jobID
+        self.kind = kind
         self.notes = notes
         self.denials = denials
+        self.missing = missing
+        self.previousScript = previousScript
         risk = SkillValidator.scan(skill)
         var texts: [String: String] = [:]
         for parameter in skill.manifest.parameters {
-            texts[parameter.name] = (arguments[parameter.name] ?? parameter.default)?.text ?? ""
+            let isMissing = missing.contains(parameter.name) && parameter.type != .choice && parameter.type != .boolean
+            texts[parameter.name] = isMissing ? "" : (arguments[parameter.name] ?? parameter.default)?.text ?? ""
         }
         self.texts = texts
+        trust = jobID == nil && SkillCenter.shared.isTrusted(skill)
+    }
+
+    /// Lines the fix added and removed, for a quick look at what changed.
+    var changes: [(sign: String, line: String)] {
+        guard let previousScript else { return [] }
+        let old = previousScript.components(separatedBy: "\n"), new = skill.script.components(separatedBy: "\n")
+        return new.difference(from: old).map { change in
+            switch change {
+            case .insert(_, let line, _): ("+", line)
+            case .remove(_, let line, _): ("-", line)
+            }
+        }
     }
 
     var isDraft: Bool { jobID != nil }
@@ -66,12 +90,16 @@ final class ReviewWindowController: NSObject, NSWindowDelegate {
                                           message: "Its files have changed or are missing.", duration: 10))
             return
         }
-        show(ReviewModel(skill: draft.skill, arguments: draft.arguments, jobID: job.id, notes: draft.notes, denials: job.denials))
+        let folder = SkillCenter.shared.folder(for: job)
+        let previous = job.kind == .fix ? try? String(contentsOf: folder.appendingPathComponent("previous-" + draft.skill.manifest.entry), encoding: .utf8) : nil
+        show(ReviewModel(skill: draft.skill, arguments: draft.arguments, jobID: job.id, kind: job.kind, notes: draft.notes,
+                         denials: job.denials, previousScript: previous))
     }
 
-    /// Opens the card for a saved skill, with its default arguments.
-    func show(skill: Skill) {
-        show(ReviewModel(skill: skill, arguments: [:]))
+    /// Opens the card for a saved skill. `missing` are the parameters the
+    /// request didn't give; their fields start empty, with the first one focused.
+    func show(skill: Skill, arguments: [String: SkillValue] = [:], missing: [String] = []) {
+        show(ReviewModel(skill: skill, arguments: arguments, missing: missing))
     }
 
     private func show(_ model: ReviewModel) {
@@ -119,6 +147,8 @@ final class ReviewWindowController: NSObject, NSWindowDelegate {
             skill = saved
         }
         close()
+        // Trust goes with the exact version that was just read and run.
+        if model.trust != SkillCenter.shared.isTrusted(skill) { SkillCenter.shared.setTrusted(model.trust, skill) }
         SkillCenter.shared.run(skill, arguments: arguments)
     }
 
@@ -160,6 +190,7 @@ private struct ReviewView: View {
     let actions: ReviewWindowController
     @State private var showsScript = true
     @FocusState private var feedbackFocused: Bool
+    @FocusState private var focusedParameter: String?
 
     private var manifest: SkillManifest { model.skill.manifest }
 
@@ -169,6 +200,7 @@ private struct ReviewView: View {
                 header
                 if !manifest.parameters.isEmpty { arguments }
                 facts
+                if !model.changes.isEmpty { diff }
                 script
                 if model.isDraft { changes }
             }
@@ -181,12 +213,18 @@ private struct ReviewView: View {
                 .padding(.vertical, 14)
         }
         .frame(width: 580)
-        .onAppear { showsScript = model.isDraft }
+        .onAppear {
+            showsScript = model.isDraft
+            focusedParameter = model.missing.first { name in
+                manifest.parameter(named: name).map { $0.type != .choice && $0.type != .boolean } ?? false
+            }
+        }
     }
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(model.isDraft ? "New skill: \(manifest.title)" : manifest.title)
+            Text(model.kind == .fix ? "Fix for \(manifest.title)" : model.kind == .extend ? "Updated skill: \(manifest.title)"
+                 : model.isDraft ? "New skill: \(manifest.title)" : manifest.title)
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(.secondary)
             Text(model.summary)
@@ -240,15 +278,17 @@ private struct ReviewView: View {
                 .labelsHidden()
                 .accessibilityLabel(parameter.displayLabel)
         case .integer, .number:
-            TextField("", text: text)
+            TextField(parameter.default?.text ?? "", text: text)
                 .textFieldStyle(.roundedBorder)
                 .frame(width: 90)
                 .monospacedDigit()
+                .focused($focusedParameter, equals: parameter.name)
                 .accessibilityLabel(parameter.displayLabel)
         default:
-            TextField(parameter.type == .duration ? "40 minutes" : "", text: text)
+            TextField(parameter.default.map(parameter.describe) ?? (parameter.type == .duration ? "40 minutes" : ""), text: text)
                 .textFieldStyle(.roundedBorder)
                 .frame(maxWidth: 320)
+                .focused($focusedParameter, equals: parameter.name)
                 .accessibilityLabel(parameter.displayLabel)
         }
     }
@@ -331,6 +371,27 @@ private struct ReviewView: View {
         }
     }
 
+    private var diff: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("What changed")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.secondary)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 1) {
+                    ForEach(Array(model.changes.enumerated()), id: \.offset) { _, change in
+                        Text(change.sign + " " + change.line)
+                            .font(.system(size: 11.5, design: .monospaced))
+                            .foregroundStyle(change.sign == "+" ? Color.green : Color.red)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                .padding(10)
+            }
+            .frame(height: min(130, CGFloat(model.changes.count) * 16 + 22))
+            .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
+        }
+    }
+
     private var changes: some View {
         HStack(spacing: 8) {
             TextField("Want something different? Tell Claude what to change.", text: $model.feedback)
@@ -353,9 +414,12 @@ private struct ReviewView: View {
             if model.isDraft {
                 Button("Discard", role: .destructive) { actions.discard() }
             }
+            Toggle("Trust this skill", isOn: $model.trust)
+                .toggleStyle(.checkbox)
+                .help("A trusted skill runs after a short countdown, without this card. Any change to the skill turns trust off again.")
             Spacer()
             if model.isDraft {
-                Button("Save Without Running") { actions.save() }
+                Button(model.kind == .fix ? "Save Fix" : "Save Without Running") { actions.save() }
             } else {
                 Button("Cancel") { actions.cancel() }
                     .keyboardShortcut(.cancelAction)
@@ -363,7 +427,7 @@ private struct ReviewView: View {
             Button {
                 actions.run()
             } label: {
-                Text("Run  ⌘↩")
+                Text(model.kind == .fix ? "Run Again  ⌘↩" : "Run  ⌘↩")
             }
             .keyboardShortcut(.return, modifiers: .command)
             .buttonStyle(.borderedProminent)

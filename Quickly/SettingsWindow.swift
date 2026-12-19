@@ -1,5 +1,6 @@
 import AppKit
 import ServiceManagement
+import QuicklyKit
 import SwiftUI
 
 /// The Settings window. SwiftUI is fine here: nothing in it is on the
@@ -49,6 +50,9 @@ private struct SettingsView: View {
     @State private var claudeStatus = "Looking for Claude Code…"
     @State private var checkResult: (title: String, message: String)?
     @State private var isChecking = false
+    @AppStorage(SkillCenter.modelKey) private var buildModel = "sonnet"
+    @AppStorage(SkillCenter.fallbackKey) private var usesFallback = true
+    @State private var trustedSkills: [Skill] = []
 
     init(hotkeys: HotkeyCenter, emojiHotkeys: HotkeyCenter, emoji: EmojiStore) {
         self.hotkeys = hotkeys
@@ -150,11 +154,43 @@ private struct SettingsView: View {
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
+            Section("Skills") {
+                Picker("Build skills with", selection: $buildModel) {
+                    Text("Sonnet").tag("sonnet")
+                    Text("Opus").tag("opus")
+                    Text("Haiku").tag("haiku")
+                }
+                LabeledContent("Matching", value: AppleRouterModel.unavailableReason ?? "Apple’s on-device model")
+                Toggle("Check with Claude when unsure", isOn: $usesFallback)
+                Text("Apple’s model matches what you type to a saved skill, on this Mac. When it doesn’t find one, Claude takes a second look before a new skill is built. Turn this off to match fully offline.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                if trustedSkills.isEmpty {
+                    LabeledContent("Trusted skills", value: "None")
+                } else {
+                    ForEach(trustedSkills, id: \.id) { skill in
+                        LabeledContent(skill.manifest.title) {
+                            Button("Stop Trusting") {
+                                SkillCenter.shared.setTrusted(false, skill)
+                                loadTrusted()
+                            }
+                        }
+                    }
+                    Button("Stop Trusting All") {
+                        SkillCenter.shared.untrustAll()
+                        loadTrusted()
+                    }
+                }
+                Text("A trusted skill runs after a short countdown instead of asking first. Any change to the skill turns trust off.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
         }
         .formStyle(.grouped)
         .frame(width: 480)
         .fixedSize(horizontal: false, vertical: true)
         .task { await refreshStatus() }
+        .onAppear { loadTrusted() }
         .task {
             // The permission changes in System Settings, not here, so look again now and then.
             while !Task.isCancelled {
@@ -172,6 +208,10 @@ private struct SettingsView: View {
             loginNote = "Couldn't change this: \(error.localizedDescription)"
             opensAtLogin = SMAppService.mainApp.status == .enabled
         }
+    }
+
+    private func loadTrusted() {
+        trustedSkills = SkillCenter.shared.skills.filter { SkillCenter.shared.isTrusted($0) }
     }
 
     private func savePath() {

@@ -42,6 +42,8 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
     private let results = ResultsView()
     private let footer = NSTextField(labelWithString: "")
     private var hideGeneration = 0
+    private var noteGeneration = 0
+    private var lastRouterWarm: CFTimeInterval = -1000
     private var showStarted: TimeInterval = 0
     private var frameLink: CADisplayLink?
     private(set) var isVisible = false
@@ -379,6 +381,12 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             let words = trimmed.split(separator: " ").count
             if !isAnswered, words >= 3 || (hits.isEmpty && saved.isEmpty) {
                 selected = saved.isEmpty ? rows.count - 1 : hits.count
+                // A request is being typed: have the on-device model loaded
+                // by the time Return is pressed.
+                if !skills.skills.isEmpty, CACurrentMediaTime() - lastRouterWarm > 60 {
+                    lastRouterWarm = CACurrentMediaTime()
+                    DispatchQueue.global(qos: .utility).async { AppleRouterModel.prewarm() }
+                }
             }
         }
         results.show(rows, selecting: selected)
@@ -450,7 +458,10 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         case .spotlight(let text):
             NSWorkspace.shared.showSearchResults(forQueryString: text)
         case .ask(let request):
-            SkillCenter.shared.ask(request)
+            ask(for: request)
+            return
+        case .build(let request):
+            SkillCenter.shared.build(request)
             showNote("I haven’t done this before. I’ll figure it out and let you know.")
             return
         case .skill(let id):
@@ -471,15 +482,70 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         hide()
     }
 
+    /// Works out what a request is, then acts on it: a saved skill's card, a
+    /// choice between two, or a build in the background.
+    private func ask(for request: String) {
+        let center = SkillCenter.shared
+        guard !center.skills.isEmpty, !SkillRouter.isQuestion(request) else {
+            if SkillRouter.isQuestion(request) {
+                hide()
+                AnswerWindowController.shared.ask(request)
+            } else {
+                center.build(request)
+                showNote("I haven’t done this before. I’ll figure it out and let you know.")
+            }
+            return
+        }
+        showNote("Looking for a skill…", staysFor: 30)
+        Task {
+            let routed = await center.route(request)
+            // The panel may be closed, or showing something else, by now.
+            let stillHere = panel.isVisible && field.stringValue.isEmpty
+            switch routed {
+            case .reuse(let id, let arguments, let missing, let confidence):
+                guard let skill = center.skills.first(where: { $0.id == id }) else { break }
+                if stillHere { hideNow() }
+                // A trusted skill may run by itself, but only on a match that holds up twice.
+                var runsByItself = false
+                if center.isTrusted(skill), missing.isEmpty, await center.isConfirmed(request, skillID: id, arguments: arguments) {
+                    runsByItself = center.runAfterCountdown(skill, arguments: arguments, confidence: confidence)
+                }
+                if !runsByItself {
+                    ReviewWindowController.shared.show(skill: skill, arguments: arguments, missing: missing)
+                }
+            case .choose(let ids):
+                let choices = ids.compactMap { id in center.skills.first { $0.id == id } }
+                var rows = choices.map { LauncherRow(icon: .symbol("bolt.fill"), title: $0.manifest.title, detail: "Skill", action: .skill($0.id)) }
+                rows.append(LauncherRow(icon: .symbol("sparkles"), title: "Build a new skill for this", action: .build(request)))
+                if !stillHere { show(.launcher) }
+                field.stringValue = ""
+                results.show(rows)
+                layoutContent(listHeight: ResultsView.height(for: rows.count))
+            case .extend(let id):
+                guard let skill = center.skills.first(where: { $0.id == id }) else { break }
+                center.extend(skill, for: request)
+                if stillHere { showNote("\(skill.manifest.title) can’t do that yet. I’ll teach it and let you know.") }
+            case .build:
+                center.build(request)
+                if stillHere { showNote("I haven’t done this before. I’ll figure it out and let you know.") }
+            case .answer:
+                if stillHere { hide() }
+                AnswerWindowController.shared.ask(request)
+            }
+        }
+    }
+
     /// Replaces the list with one line, and gets out of the way soon after.
     /// The panel is free at once: typing starts a new search.
-    private func showNote(_ text: String) {
+    private func showNote(_ text: String, staysFor seconds: Double = 2.8) {
         field.stringValue = ""
         results.show([LauncherRow(icon: .symbol("sparkles"), title: text, action: .note)])
         layoutContent(listHeight: ResultsView.height(for: 1))
-        let generation = hideGeneration
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.8) { [weak self] in
-            guard let self, hideGeneration == generation, field.stringValue.isEmpty, panel.isVisible else { return }
+        noteGeneration += 1
+        let generation = noteGeneration
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
+            guard let self, noteGeneration == generation, field.stringValue.isEmpty, panel.isVisible,
+                  results.rows.count == 1, case .note = results.rows[0].action else { return }
             hide()
         }
     }
