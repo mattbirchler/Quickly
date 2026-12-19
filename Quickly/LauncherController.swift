@@ -67,6 +67,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         }
         panel.onResignKey = { [weak self] in self?.hide() }
         panel.onQuickPick = { [weak self] in self?.activate(row: $0) }
+        panel.onAsk = { [weak self] in self?.ask() }
         results.onActivate = { [weak self] in self?.activate(row: $0) }
         IconCache.shared.onUpdate = { [weak self] in
             guard let self, isVisible else { return }
@@ -291,10 +292,15 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
         if showsGrid { return gridCommand(selector) }
         switch selector {
-        case #selector(NSResponder.moveDown(_:)), #selector(NSResponder.insertTab(_:)):
+        case #selector(NSResponder.moveDown(_:)):
             results.moveSelection(by: 1)
-        case #selector(NSResponder.moveUp(_:)), #selector(NSResponder.insertBacktab(_:)):
+        case #selector(NSResponder.moveUp(_:)):
             results.moveSelection(by: -1)
+        // Tab jumps to Ask Claude, wherever the selection is.
+        case #selector(NSResponder.insertTab(_:)):
+            if let ask = askRow { results.select(ask) } else { results.moveSelection(by: 1) }
+        case #selector(NSResponder.insertBacktab(_:)):
+            if askRow != nil { results.select(0) } else { results.moveSelection(by: -1) }
         case #selector(NSResponder.insertNewline(_:)), #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)):
             activate(row: results.selection)
         case #selector(NSResponder.cancelOperation(_:)):
@@ -336,22 +342,57 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             grid.isHidden = true
             results.isHidden = false
         }
-        if !trimmed.isEmpty {
+        var selected = 0
+        let skills = SkillCenter.shared
+        if trimmed.isEmpty {
+            // Nothing typed: what's waiting for a look, and what's running.
+            for job in skills.waiting.prefix(4) {
+                rows.append(LauncherRow(icon: .symbol("sparkles"), title: "Review: " + (job.title ?? job.request),
+                                        detail: "Waiting for you", action: .review(job.id)))
+            }
+            for run in skills.running.prefix(3) {
+                rows.append(LauncherRow(icon: .symbol("timer"), title: run.summary,
+                                        detail: (run.countdown.map { $0 + " left, " } ?? "Running, ") + "↩ cancels", action: .cancelRun(run.id)))
+            }
+        } else {
+            var isAnswered = false
             if let answer = Calculator.answer(for: trimmed) {
+                isAnswered = true
                 rows.append(LauncherRow(icon: .symbol("equal.circle.fill"), title: answer.display,
                                         detail: "Copy", action: .copy(answer.copyable)))
             }
-            for hit in catalog.search(trimmed, limit: Self.maxRows - rows.count - 1) {
+            let saved = skills.skills(matching: trimmed, limit: 2)
+            let hits = catalog.search(trimmed, limit: Self.maxRows - rows.count - 2 - saved.count)
+            for hit in hits {
                 rows.append(LauncherRow(icon: hit.item.iconPath.map { .file($0) } ?? .symbol("app.dashed"),
                                         title: hit.item.title, matches: hit.titleMatches,
                                         detail: hit.item.kind == .settingsPane ? "Settings" : "",
                                         isRunning: catalog.isRunning(hit.item), action: .open(hit.item)))
             }
+            for skill in saved {
+                rows.append(LauncherRow(icon: .symbol("bolt.fill"), title: skill.manifest.title, detail: "Skill", action: .skill(skill.id)))
+            }
             rows.append(LauncherRow(icon: .symbol("magnifyingglass"), title: "Search with Spotlight",
                                     detail: "Files", action: .spotlight(trimmed)))
+            rows.append(LauncherRow(icon: .symbol("sparkles"), title: "Ask Claude", detail: "⌘↩", action: .ask(trimmed)))
+            // A sentence is a request, not an app's name. So is anything no app matches.
+            let words = trimmed.split(separator: " ").count
+            if !isAnswered, words >= 3 || (hits.isEmpty && saved.isEmpty) {
+                selected = saved.isEmpty ? rows.count - 1 : hits.count
+            }
         }
-        results.show(rows)
+        results.show(rows, selecting: selected)
         layoutContent(listHeight: ResultsView.height(for: rows.count))
+    }
+
+    private var askRow: Int? {
+        results.rows.firstIndex { if case .ask = $0.action { true } else { false } }
+    }
+
+    /// Hands what's typed to Claude, from any row.
+    private func ask() {
+        guard !showsGrid, let row = askRow else { return }
+        activate(row: row)
     }
 
     private func showEmoji(matching words: String) {
@@ -366,7 +407,6 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         layoutContent(listHeight: EmojiGridView.height)
     }
 
-    /// - Parameter listHeight: how tall the list or grid under the field is. 0 for the bare field.
     private func layoutContent(listHeight: CGFloat) {
         let hasList = listHeight > 0
         let height = Self.fieldHeight + listHeight + (hasList ? Self.footerHeight : 0)
@@ -409,8 +449,39 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             NSPasteboard.general.setString(text, forType: .string)
         case .spotlight(let text):
             NSWorkspace.shared.showSearchResults(forQueryString: text)
+        case .ask(let request):
+            SkillCenter.shared.ask(request)
+            showNote("I haven’t done this before. I’ll figure it out and let you know.")
+            return
+        case .skill(let id):
+            if let skill = SkillCenter.shared.skills.first(where: { $0.id == id }) {
+                hideNow()
+                ReviewWindowController.shared.show(skill: skill)
+                return
+            }
+        case .review(let id):
+            hideNow()
+            SkillCenter.shared.review(id)
+            return
+        case .cancelRun(let id):
+            SkillCenter.shared.cancelRun(id)
+        case .note:
+            break
         }
         hide()
+    }
+
+    /// Replaces the list with one line, and gets out of the way soon after.
+    /// The panel is free at once: typing starts a new search.
+    private func showNote(_ text: String) {
+        field.stringValue = ""
+        results.show([LauncherRow(icon: .symbol("sparkles"), title: text, action: .note)])
+        layoutContent(listHeight: ResultsView.height(for: 1))
+        let generation = hideGeneration
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.8) { [weak self] in
+            guard let self, hideGeneration == generation, field.stringValue.isEmpty, panel.isVisible else { return }
+            hide()
+        }
     }
 
     // MARK: Emoji

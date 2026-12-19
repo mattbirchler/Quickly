@@ -1,0 +1,374 @@
+import AppKit
+import Observation
+import QuicklyKit
+import SwiftUI
+
+/// What the review card shows and edits: one skill and the arguments for one run.
+@Observable
+final class ReviewModel {
+    let skill: Skill
+    /// Set when this is a draft from a build that isn't in the library yet.
+    let jobID: String?
+    let notes: String
+    let risk: RiskReport
+    let denials: [BuildDenial]
+    /// Every argument as the text in its field.
+    var texts: [String: String]
+    var feedback = ""
+
+    init(skill: Skill, arguments: [String: SkillValue], jobID: String? = nil, notes: String = "", denials: [BuildDenial] = []) {
+        self.skill = skill
+        self.jobID = jobID
+        self.notes = notes
+        self.denials = denials
+        risk = SkillValidator.scan(skill)
+        var texts: [String: String] = [:]
+        for parameter in skill.manifest.parameters {
+            texts[parameter.name] = (arguments[parameter.name] ?? parameter.default)?.text ?? ""
+        }
+        self.texts = texts
+    }
+
+    var isDraft: Bool { jobID != nil }
+
+    /// The arguments, checked the same way the runner checks them.
+    var checked: Result<[String: SkillValue], ArgumentProblems> {
+        skill.manifest.validate(texts.mapValues { .string($0) })
+    }
+
+    var summary: String {
+        var known: [String: SkillValue] = [:]
+        for parameter in skill.manifest.parameters {
+            if let text = texts[parameter.name], case .success(let value) = parameter.check(.string(text)) { known[parameter.name] = value }
+        }
+        return skill.manifest.summary(for: known)
+    }
+
+    func problem(for parameter: SkillParameter) -> String? {
+        guard case .failure(let problems) = checked else { return nil }
+        return problems.problems.first { $0.parameter == parameter.name }.map { parameter.displayLabel + " " + $0.message + "." }
+    }
+}
+
+/// The card where a skill is read and approved. Run is the only way a
+/// skill that isn't trusted starts.
+final class ReviewWindowController: NSObject, NSWindowDelegate {
+    static let shared = ReviewWindowController()
+    private var window: NSWindow?
+    private(set) var model: ReviewModel?
+
+    var windowNumber: Int { window?.windowNumber ?? 0 }
+
+    /// Opens the card for a finished build.
+    func show(job: BuildJob) {
+        guard let draft = SkillCenter.shared.draft(for: job) else {
+            ToastCenter.shared.show(Toast(symbol: "exclamationmark.triangle.fill", title: "Couldn’t open the skill",
+                                          message: "Its files have changed or are missing.", duration: 10))
+            return
+        }
+        show(ReviewModel(skill: draft.skill, arguments: draft.arguments, jobID: job.id, notes: draft.notes, denials: job.denials))
+    }
+
+    /// Opens the card for a saved skill, with its default arguments.
+    func show(skill: Skill) {
+        show(ReviewModel(skill: skill, arguments: [:]))
+    }
+
+    private func show(_ model: ReviewModel) {
+        window?.close()
+        self.model = model
+        let host = NSHostingController(rootView: ReviewView(model: model, actions: self))
+        host.sizingOptions = [.preferredContentSize]
+        let window = NSWindow(contentViewController: host)
+        window.styleMask = [.titled, .closable, .fullSizeContentView]
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        window.title = model.skill.manifest.title
+        window.isMovableByWindowBackground = true
+        window.isReleasedWhenClosed = false
+        window.level = .floating
+        window.delegate = self
+        window.layoutIfNeeded()
+        if let screen = NSScreen.main {
+            let size = window.frame.size
+            let visible = screen.visibleFrame
+            window.setFrameOrigin(NSPoint(x: (visible.midX - size.width / 2).rounded(),
+                                          y: (visible.minY + (visible.height - size.height) * 0.62).rounded()))
+        }
+        self.window = window
+        NSApp.activate()
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        window = nil
+        model = nil
+    }
+
+    private func close() {
+        window?.close()
+    }
+
+    // MARK: The buttons
+
+    func run() {
+        guard let model, case .success(let arguments) = model.checked else { return }
+        var skill = model.skill
+        if let jobID = model.jobID {
+            guard let saved = SkillCenter.shared.save(jobID) else { return saveFailed() }
+            skill = saved
+        }
+        close()
+        SkillCenter.shared.run(skill, arguments: arguments)
+    }
+
+    func save() {
+        guard let model, let jobID = model.jobID else { return }
+        guard let saved = SkillCenter.shared.save(jobID) else { return saveFailed() }
+        close()
+        ToastCenter.shared.show(Toast(symbol: "tray.and.arrow.down.fill", title: "Saved: \(saved.manifest.title)",
+                                      message: "Type its name in Quickly to run it."))
+    }
+
+    func sendFeedback() {
+        guard let model, let jobID = model.jobID else { return }
+        let feedback = model.feedback.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !feedback.isEmpty else { return }
+        close()
+        SkillCenter.shared.askForChanges(jobID, feedback: feedback)
+        ToastCenter.shared.show(Toast(symbol: "sparkles", title: "Working on your changes", message: "I’ll let you know when it’s ready."))
+    }
+
+    func discard() {
+        guard let model, let jobID = model.jobID else { return close() }
+        close()
+        SkillCenter.shared.discard(jobID)
+    }
+
+    func cancel() {
+        close()
+    }
+
+    private func saveFailed() {
+        ToastCenter.shared.show(Toast(symbol: "exclamationmark.triangle.fill", title: "Couldn’t save the skill",
+                                      message: "The skills folder couldn’t be written.", duration: 10))
+    }
+}
+
+private struct ReviewView: View {
+    @Bindable var model: ReviewModel
+    let actions: ReviewWindowController
+    @State private var showsScript = true
+    @FocusState private var feedbackFocused: Bool
+
+    private var manifest: SkillManifest { model.skill.manifest }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 16) {
+                header
+                if !manifest.parameters.isEmpty { arguments }
+                facts
+                script
+                if model.isDraft { changes }
+            }
+            .padding(.horizontal, 24)
+            .padding(.top, 10)
+            .padding(.bottom, 18)
+            Divider()
+            buttons
+                .padding(.horizontal, 24)
+                .padding(.vertical, 14)
+        }
+        .frame(width: 580)
+        .onAppear { showsScript = model.isDraft }
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(model.isDraft ? "New skill: \(manifest.title)" : manifest.title)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.secondary)
+            Text(model.summary)
+                .font(.system(size: 22, weight: .semibold))
+                .fixedSize(horizontal: false, vertical: true)
+            if !model.notes.isEmpty {
+                Text(model.notes)
+                    .font(.system(size: 13))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private var arguments: some View {
+        Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 8) {
+            ForEach(manifest.parameters, id: \.name) { parameter in
+                GridRow {
+                    Text(parameter.displayLabel)
+                        .foregroundStyle(.secondary)
+                        .gridColumnAlignment(.trailing)
+                    VStack(alignment: .leading, spacing: 3) {
+                        control(for: parameter)
+                        if let problem = model.problem(for: parameter) {
+                            Text(problem)
+                                .font(.system(size: 11))
+                                .foregroundStyle(.red)
+                        }
+                    }
+                }
+            }
+        }
+        .font(.system(size: 13))
+    }
+
+    @ViewBuilder
+    private func control(for parameter: SkillParameter) -> some View {
+        let text = Binding(get: { model.texts[parameter.name] ?? "" }, set: { model.texts[parameter.name] = $0 })
+        switch parameter.type {
+        case .choice:
+            Picker("", selection: text) {
+                ForEach(parameter.values ?? [], id: \.self) { value in
+                    Text(parameter.labels?[value] ?? value).tag(value)
+                }
+            }
+            .labelsHidden()
+            .fixedSize()
+            .accessibilityLabel(parameter.displayLabel)
+        case .boolean:
+            Toggle("", isOn: Binding(get: { text.wrappedValue == "true" }, set: { text.wrappedValue = $0 ? "true" : "false" }))
+                .labelsHidden()
+                .accessibilityLabel(parameter.displayLabel)
+        case .integer, .number:
+            TextField("", text: text)
+                .textFieldStyle(.roundedBorder)
+                .frame(width: 90)
+                .monospacedDigit()
+                .accessibilityLabel(parameter.displayLabel)
+        default:
+            TextField(parameter.type == .duration ? "40 minutes" : "", text: text)
+                .textFieldStyle(.roundedBorder)
+                .frame(maxWidth: 320)
+                .accessibilityLabel(parameter.displayLabel)
+        }
+    }
+
+    private var riskColor: Color {
+        switch model.risk.level {
+        case .low: .green
+        case .medium: .yellow
+        case .high: .orange
+        }
+    }
+
+    private var facts: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(model.risk.level == .high ? "High risk" : model.risk.level == .medium ? "Medium risk" : "Low risk")
+                    .font(.system(size: 11, weight: .semibold))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(riskColor.opacity(0.22), in: Capsule())
+                    .overlay(Capsule().strokeBorder(riskColor.opacity(0.55)))
+                if !model.risk.reasons.isEmpty {
+                    Text(model.risk.reasons.joined(separator: ". ") + ".")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            if !manifest.permissions.isEmpty || manifest.needsAdmin {
+                Label {
+                    Text("macOS may ask you to allow: " + (manifest.permissions + (manifest.needsAdmin ? ["your administrator password"] : [])).joined(separator: ", "))
+                } icon: {
+                    Image(systemName: "lock.shield")
+                }
+                .foregroundStyle(.secondary)
+            }
+            if !model.denials.isEmpty {
+                Label {
+                    Text(model.denials.count == 1 ? "While building this, Claude asked to do 1 thing it isn’t allowed to. It was refused."
+                         : "While building this, Claude asked to do \(model.denials.count) things it isn’t allowed to. They were refused.")
+                } icon: {
+                    Image(systemName: "hand.raised")
+                }
+                .foregroundStyle(.secondary)
+                .help(model.denials.map { $0.tool + ": " + $0.what }.joined(separator: "\n"))
+            }
+        }
+        .font(.system(size: 12))
+    }
+
+    private var script: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button {
+                showsScript.toggle()
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 9, weight: .bold))
+                        .rotationEffect(.degrees(showsScript ? 90 : 0))
+                    Text("Script")
+                        .font(.system(size: 12, weight: .semibold))
+                    Text(manifest.entry)
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(.tertiary)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.secondary)
+            .accessibilityLabel(showsScript ? "Hide the script" : "Show the script")
+            if showsScript {
+                ScrollView {
+                    Text(model.skill.script.trimmingCharacters(in: .newlines))
+                        .font(.system(size: 11.5, design: .monospaced))
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(10)
+                }
+                .frame(maxHeight: 230)
+                .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
+            }
+        }
+    }
+
+    private var changes: some View {
+        HStack(spacing: 8) {
+            TextField("Want something different? Tell Claude what to change.", text: $model.feedback)
+                .textFieldStyle(.roundedBorder)
+                .focused($feedbackFocused)
+                .onSubmit { actions.sendFeedback() }
+            Button("Ask for Changes") { actions.sendFeedback() }
+                .disabled(model.feedback.trimmingCharacters(in: .whitespaces).isEmpty)
+        }
+        .font(.system(size: 13))
+    }
+
+    private var canRun: Bool {
+        if case .success = model.checked { return true }
+        return false
+    }
+
+    private var buttons: some View {
+        HStack(spacing: 10) {
+            if model.isDraft {
+                Button("Discard", role: .destructive) { actions.discard() }
+            }
+            Spacer()
+            if model.isDraft {
+                Button("Save Without Running") { actions.save() }
+            } else {
+                Button("Cancel") { actions.cancel() }
+                    .keyboardShortcut(.cancelAction)
+            }
+            Button {
+                actions.run()
+            } label: {
+                Text("Run  ⌘↩")
+            }
+            .keyboardShortcut(.return, modifiers: .command)
+            .buttonStyle(.borderedProminent)
+            .disabled(!canRun)
+            .accessibilityLabel("Run")
+        }
+    }
+}

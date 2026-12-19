@@ -12,6 +12,15 @@ struct LauncherRow {
         case open(SearchItem)
         case copy(String)
         case spotlight(String)
+        /// Hand the request to Claude to build a skill.
+        case ask(String)
+        /// Open a saved skill's card.
+        case skill(String)
+        /// Open the review card of a finished build.
+        case review(String)
+        case cancelRun(String)
+        /// A line of text; Return closes the panel.
+        case note
     }
 
     var icon: Icon
@@ -53,6 +62,12 @@ final class ResultsView: NSView {
         // The list changed under the pointer; don't let a resting mouse
         // steal the selection until it moves.
         hoverEnabled = false
+        needsDisplay = true
+    }
+
+    func select(_ index: Int) {
+        guard rows.indices.contains(index), selection != index else { return }
+        selection = index
         needsDisplay = true
     }
 

@@ -9,6 +9,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var emojiHotkeys: HotkeyCenter!
     private var settings: SettingsWindowController!
     private var statusItem: NSStatusItem!
+    private var countdownTimer: Timer?
+    private var quitSignal: DispatchSourceSignal?
 
     static let supportFolder: URL = {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -28,8 +30,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return Double(now.tv_sec - start.tv_sec) * 1000 + Double(now.tv_usec - start.tv_usec) / 1000
     }
 
+    func applicationWillTerminate(_ notification: Notification) {
+        SkillCenter.shared.stopEverything()
+    }
+
+    var statusItemFrame: NSRect { statusItem.button?.window?.frame ?? .zero }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
+        // `kill` and logging out end the app with a signal, which skips
+        // applicationWillTerminate. Turn it into a normal quit, so running
+        // skills are stopped on the way out.
+        signal(SIGTERM, SIG_IGN)
+        let source = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+        source.setEventHandler { NSApp.terminate(nil) }
+        source.resume()
+        quitSignal = source
         buildMainMenu()
         catalog = AppCatalog(supportFolder: Self.supportFolder)
         emoji = EmojiStore(supportFolder: Self.supportFolder)
@@ -45,6 +61,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         settings = SettingsWindowController(hotkeys: hotkeys, emojiHotkeys: emojiHotkeys, emoji: emoji)
         buildStatusItem()
+        SkillCenter.shared.showReview = { ReviewWindowController.shared.show(job: $0) }
+        SkillCenter.shared.observe { [weak self] in self?.skillsChanged() }
         // For scripts/shot.sh and the benchmark: `open Quickly.app --args --debug-commands`.
         if CommandLine.arguments.contains("--debug-commands") {
             DebugCommands.install(launcher: launcher)
@@ -80,7 +98,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func buildStatusItem() {
-        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        statusItem.button?.imagePosition = .imageLeading
+        statusItem.button?.font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
         statusItem.button?.image = NSImage(systemSymbolName: "hare.fill", accessibilityDescription: "Quickly")
         let menu = NSMenu()
         menu.delegate = self
@@ -100,6 +120,96 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func openSettings() {
         settings.show()
+    }
+
+    // MARK: Skills in the menu bar
+
+    /// A waiting skill puts its countdown beside the icon. The clock only
+    /// ticks while one is counting; the rest of the time nothing runs.
+    private func skillsChanged() {
+        let counting = SkillCenter.shared.running.contains { $0.endsAt != nil }
+        if counting, countdownTimer == nil {
+            let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { self?.updateCountdown() }
+            }
+            timer.tolerance = 0.1
+            RunLoop.main.add(timer, forMode: .common)
+            countdownTimer = timer
+        } else if !counting {
+            countdownTimer?.invalidate()
+            countdownTimer = nil
+        }
+        updateCountdown()
+    }
+
+    private func updateCountdown() {
+        let next = SkillCenter.shared.running.filter { $0.endsAt != nil }.min { $0.endsAt! < $1.endsAt! }
+        let title = next?.countdown.map { " " + $0 } ?? ""
+        if statusItem.button?.title != title { statusItem.button?.title = title }
+        if let menu = statusItem.menu, countdownTimer != nil { refreshSkillItems(in: menu) }
+    }
+
+    private static let skillItemTag = 100
+
+    /// Rebuilds the menu's top section: running skills with Cancel, builds
+    /// in progress, and finished builds waiting for a look.
+    private func refreshSkillItems(in menu: NSMenu) {
+        for item in menu.items where item.tag == Self.skillItemTag { menu.removeItem(item) }
+        var items: [NSMenuItem] = []
+        func header(_ title: String) {
+            let item = NSMenuItem.sectionHeader(title: title)
+            items.append(item)
+        }
+        func action(_ title: String, _ selector: Selector, id: String, indent: Int = 0) {
+            let item = NSMenuItem(title: title, action: selector, keyEquivalent: "")
+            item.target = self
+            item.representedObject = id
+            item.indentationLevel = indent
+            items.append(item)
+        }
+        func line(_ title: String) {
+            let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            item.isEnabled = false
+            items.append(item)
+        }
+        let center = SkillCenter.shared
+        if !center.running.isEmpty {
+            header("Running")
+            for run in center.running {
+                line(run.summary + (run.countdown.map { "  (\($0) left)" } ?? ""))
+                action("Cancel", #selector(cancelRun(_:)), id: run.id, indent: 1)
+            }
+        }
+        if !center.building.isEmpty {
+            header("Building")
+            for job in center.building {
+                line("“\(job.request.shortened(to: 44))”" + (job.state == .queued ? "  (next in line)" : job.progress.isEmpty ? "" : "  (\(job.progress))"))
+                action("Cancel", #selector(cancelBuild(_:)), id: job.id, indent: 1)
+            }
+        }
+        if !center.waiting.isEmpty {
+            header("Waiting for You")
+            for job in center.waiting {
+                action("Review: " + (job.title ?? job.request.shortened(to: 44)), #selector(reviewJob(_:)), id: job.id)
+            }
+        }
+        if !items.isEmpty { items.append(.separator()) }
+        for (index, item) in items.enumerated() {
+            item.tag = Self.skillItemTag
+            menu.insertItem(item, at: index)
+        }
+    }
+
+    @objc private func cancelRun(_ sender: NSMenuItem) {
+        if let id = sender.representedObject as? String { SkillCenter.shared.cancelRun(id) }
+    }
+
+    @objc private func cancelBuild(_ sender: NSMenuItem) {
+        if let id = sender.representedObject as? String { SkillCenter.shared.cancelBuild(id) }
+    }
+
+    @objc private func reviewJob(_ sender: NSMenuItem) {
+        if let id = sender.representedObject as? String { SkillCenter.shared.review(id) }
     }
 
     func showSettingsForDebug() -> Int {
@@ -132,6 +242,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 extension AppDelegate: NSMenuDelegate {
     /// Shows the current shortcuts beside the two "Open" items.
     func menuNeedsUpdate(_ menu: NSMenu) {
+        refreshSkillItems(in: menu)
         for (tag, title, center) in [(1, "Open Quickly", hotkeys!), (2, "Open Emoji Picker", emojiHotkeys!)] {
             let label = NSMutableAttributedString(string: title)
             label.append(NSAttributedString(string: "    " + center.combo.display, attributes: [.foregroundColor: NSColor.tertiaryLabelColor]))

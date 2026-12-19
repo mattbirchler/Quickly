@@ -224,8 +224,8 @@ public enum SkillBuilder {
     - status: "built" when the files are written and pass the syntax check, "failed" if this can't be done as a script.
     - arguments: the values for the user's request, one entry per parameter, as text ("shutdown", "10"). Copy them from the \
     request; use the parameter's default when the request doesn't say.
-    - notes: two or three plain sentences for the user on what the skill does and anything to know before running it. \
-    If status is "failed", say why.
+    - notes: one or two short, plain sentences for the user: anything worth knowing before running it that the summary \
+    and the script don't already say. No more than 40 words. If status is "failed", say why instead.
     """
 
     // MARK: After the build

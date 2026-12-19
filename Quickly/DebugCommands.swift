@@ -1,4 +1,5 @@
 import AppKit
+import QuicklyKit
 import QuartzCore
 import notify
 
@@ -42,6 +43,44 @@ enum DebugCommands {
         listen("settings") {
             let number = (NSApp.delegate as? AppDelegate)?.showSettingsForDebug() ?? 0
             try? String(number).write(to: folder.appendingPathComponent("window.txt"), atomically: true, encoding: .utf8)
+        }
+        // The build loop, for checking it without a keyboard.
+        listen("ask") {
+            let text = (try? String(contentsOf: folder.appendingPathComponent("type.txt"), encoding: .utf8)) ?? ""
+            SkillCenter.shared.ask(text.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        // Runs a harmless stand-in skill from the debug folder, with the
+        // minutes in type.txt, to check countdowns, Cancel and results.
+        listen("runtest") {
+            let minutes = (try? String(contentsOf: folder.appendingPathComponent("type.txt"), encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "10"
+            if case .success(let skill) = SkillStore.read(folder.appendingPathComponent("test-skill.quicklyskill")) {
+                SkillCenter.shared.run(skill, arguments: ["minutes": .string(minutes)])
+            }
+        }
+        listen("statusframe") {
+            let frame = (NSApp.delegate as? AppDelegate)?.statusItemFrame ?? .zero
+            let height = NSScreen.screens.first?.frame.height ?? 0
+            let text = "\(Int(frame.minX)) \(Int(height - frame.maxY)) \(Int(frame.width)) \(Int(frame.height))"
+            try? text.write(to: folder.appendingPathComponent("status.txt"), atomically: true, encoding: .utf8)
+        }
+        listen("readytoast") {
+            if let job = SkillCenter.shared.waiting.first { SkillCenter.shared.announceReady(job.id, title: job.title ?? job.request) }
+        }
+        listen("toastaction") { ToastCenter.shared.performAction() }
+        listen("review") {
+            if let job = SkillCenter.shared.waiting.first { SkillCenter.shared.review(job.id) }
+            try? String(ReviewWindowController.shared.windowNumber).write(to: folder.appendingPathComponent("window.txt"), atomically: true, encoding: .utf8)
+        }
+        listen("reviewrun") { ReviewWindowController.shared.run() }
+        listen("reviewsave") { ReviewWindowController.shared.save() }
+        listen("reviewclose") { ReviewWindowController.shared.cancel() }
+        listen("cancelruns") { for run in SkillCenter.shared.running { SkillCenter.shared.cancelRun(run.id) } }
+        listen("skills") {
+            let center = SkillCenter.shared
+            log("skills: " + center.skills.map(\.id).joined(separator: ",") + " | jobs: "
+                + center.jobs.prefix(5).map { "\($0.state.rawValue) \($0.progress) denials=\($0.denials.count) cost=\($0.costUSD) \($0.failure ?? "")" }.joined(separator: "; ")
+                + " | running: " + center.running.map { "\($0.summary) \($0.countdown ?? "-")" }.joined(separator: "; ")
+                + " | history: " + center.history.prefix(3).map { "\($0.succeeded) \($0.message) \($0.code ?? "")" }.joined(separator: "; "))
         }
         listen("access") {
             log("access: post events \(CGPreflightPostEventAccess()), accessibility \(AXIsProcessTrusted()), listen \(CGPreflightListenEventAccess())")

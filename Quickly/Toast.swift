@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import QuartzCore
 
 /// A short message at the top of the screen.
@@ -9,6 +10,13 @@ struct Toast {
     var message: String?
     var duration: TimeInterval = 4
     var onClick: (() -> Void)?
+    /// What Command-Return does while the toast is showing.
+    var action: Action?
+
+    struct Action {
+        var label: String
+        var handler: () -> Void
+    }
 }
 
 /// Shows toasts just under the menu bar, newest on top, without taking
@@ -19,6 +27,8 @@ final class ToastCenter {
     private static let gap: CGFloat = 8
 
     private var showing: [ToastPanel] = []
+    private var actionKey: Hotkey?
+    private var dismissKey: Hotkey?
 
     func show(_ toast: Toast) {
         let panel = ToastPanel(toast)
@@ -30,6 +40,34 @@ final class ToastCenter {
         for old in showing.dropFirst(Self.maxShowing) { remove(old) }
         layout(entering: panel)
         panel.arrive()
+        updateShortcuts()
+    }
+
+    /// Command-Return and Command-Escape belong to Quickly only while a
+    /// toast with an action is on screen. The rest of the time other apps
+    /// get them as usual.
+    private func updateShortcuts() {
+        let hasAction = showing.contains { $0.toast.action != nil }
+        guard hasAction != (actionKey != nil) else { return }
+        if hasAction {
+            actionKey = Hotkey(KeyCombo(keyCode: UInt32(kVK_Return), modifiers: UInt32(cmdKey))) { [weak self] _ in self?.performAction() }
+            dismissKey = Hotkey(KeyCombo(keyCode: UInt32(kVK_Escape), modifiers: UInt32(cmdKey))) { [weak self] _ in self?.dismissNewest() }
+        } else {
+            actionKey = nil
+            dismissKey = nil
+        }
+    }
+
+    /// Does what the newest toast with an action offers.
+    func performAction() {
+        guard let panel = showing.first(where: { $0.toast.action != nil }) else { return }
+        let action = panel.toast.action
+        remove(panel)
+        action?.handler()
+    }
+
+    func dismissNewest() {
+        if let panel = showing.first { remove(panel) }
     }
 
     var windowNumbers: [Int] { showing.map(\.windowNumber) }
@@ -39,6 +77,7 @@ final class ToastCenter {
         showing.remove(at: position)
         panel.leave()
         layout(entering: nil)
+        updateShortcuts()
     }
 
     private func layout(entering: ToastPanel?) {
@@ -68,7 +107,7 @@ final class ToastPanel: NSPanel {
 
     let cardSize: NSSize
     var onDone: (() -> Void)?
-    private let toast: Toast
+    let toast: Toast
     private var timer: Timer?
     private var remaining: TimeInterval
     private var timerStarted = Date()
@@ -98,6 +137,15 @@ final class ToastPanel: NSPanel {
             return view
         }
 
+        let hint = toast.action.map { action -> NSTextField in
+            let label = NSTextField(labelWithString: "⌘↩ " + action.label)
+            label.font = NSFont.systemFont(ofSize: 12, weight: .medium)
+            label.textColor = .secondaryLabelColor
+            return label
+        }
+        let hintSize = hint?.intrinsicContentSize ?? .zero
+        let hintWidth: CGFloat = hint == nil ? 0 : ceil(hintSize.width) + 6 + 16
+
         let maxText: CGFloat = 380
         let titleSize = title.intrinsicContentSize
         let messageSize = message?.intrinsicContentSize ?? .zero
@@ -106,7 +154,7 @@ final class ToastPanel: NSPanel {
         let textHeight = ceil(titleSize.height) + (message == nil ? 0 : ceil(messageSize.height) + 1)
         let iconWidth: CGFloat = icon == nil ? 0 : 24 + 8
         let padding = NSSize(width: 18, height: 11)
-        cardSize = NSSize(width: max(140, textWidth + iconWidth + padding.width * 2), height: textHeight + padding.height * 2)
+        cardSize = NSSize(width: max(140, textWidth + iconWidth + hintWidth + padding.width * 2), height: textHeight + padding.height * 2)
 
         let size = NSSize(width: cardSize.width + Self.margin * 2, height: cardSize.height + Self.margin * 2)
         super.init(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless, .nonactivatingPanel],
@@ -157,6 +205,11 @@ final class ToastPanel: NSPanel {
         if let message {
             message.frame = NSRect(x: x, y: title.frame.maxY + 1, width: textWidth, height: ceil(messageSize.height))
             card.addSubview(message)
+        }
+        if let hint {
+            hint.frame = NSRect(x: cardSize.width - padding.width - ceil(hintSize.width) - 4, y: ((cardSize.height - hintSize.height) / 2).rounded(),
+                                width: ceil(hintSize.width) + 6, height: ceil(hintSize.height))
+            card.addSubview(hint)
         }
         setAccessibilityLabel([toast.title, toast.message].compactMap { $0 }.joined(separator: ". "))
     }

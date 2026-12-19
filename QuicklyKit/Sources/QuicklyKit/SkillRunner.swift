@@ -141,10 +141,10 @@ public final class SkillRun: @unchecked Sendable {
     /// Starts the skill. `arguments` must already have passed
     /// `SkillManifest.validate`; they reach the script only as environment
     /// variables (zsh) or argv (AppleScript), never as script text.
-    public init(skill: Skill, arguments: [String: SkillValue], helpers: URL, scratch: URL,
+    public init(id: String = UUID().uuidString.lowercased(), skill: Skill, arguments: [String: SkillValue], helpers: URL, scratch: URL,
                 onEvent: @escaping @Sendable (SkillEvent) -> Void,
                 completion: @escaping @Sendable (SkillOutcome) -> Void) {
-        id = UUID().uuidString.lowercased()
+        self.id = id
         self.skill = skill
         self.arguments = arguments
         self.onEvent = onEvent
@@ -233,6 +233,17 @@ public final class SkillRun: @unchecked Sendable {
     /// Ends the skill and everything it started.
     public func cancel() {
         queue.async { self.stop(because: .cancelled) }
+    }
+
+    /// Ends the skill before this call returns, for when the app is quitting:
+    /// a skill left behind would carry on with nobody able to cancel it.
+    public func cancelNow() {
+        queue.sync {
+            guard !exited else { return }
+            stopReason = stopReason ?? .cancelled
+            let root = process.processIdentifier
+            for pid in Self.descendants(of: root) + [root] { kill(pid, SIGKILL) }
+        }
     }
 
     private func stop(because reason: SkillOutcome.Code) {

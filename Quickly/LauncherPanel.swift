@@ -7,6 +7,8 @@ final class LauncherPanel: NSPanel {
     var onResignKey: (() -> Void)?
     /// Command-1 through Command-9.
     var onQuickPick: ((Int) -> Void)?
+    /// Command-Return.
+    var onAsk: (() -> Void)?
     /// When the last key press happened, for timing.
     private(set) var lastKeyDown: TimeInterval = 0
 
@@ -40,6 +42,10 @@ final class LauncherPanel: NSPanel {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         if flags == .command, let digit = event.charactersIgnoringModifiers.flatMap(Int.init), (1...9).contains(digit) {
             onQuickPick?(digit - 1)
+            return true
+        }
+        if flags == .command, event.keyCode == 36 {
+            onAsk?()
             return true
         }
         return super.performKeyEquivalent(with: event)
