@@ -18,7 +18,7 @@ public enum AppScanner {
 
     /// CoreServices holds a hundred background helpers. These are the ones
     /// a person opens by name.
-    static let coreServicesApps = ["Finder.app", "Siri.app"]
+    static let coreServicesApps = ["Finder.app"]
 
     public static func scan() -> [SearchItem] {
         var seen = Set<String>()

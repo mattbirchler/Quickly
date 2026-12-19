@@ -3,7 +3,7 @@ SCHEME = Quickly
 DERIVED = build
 XCODEBUILD = xcodebuild -project $(PROJECT) -scheme $(SCHEME) -derivedDataPath $(DERIVED) CLANG_COVERAGE_MAPPING=NO ENABLE_CODE_COVERAGE=NO
 
-.PHONY: generate build test bench run install clean
+.PHONY: generate build test release bench run install clean
 
 generate:
 	xcodegen generate --quiet
@@ -21,8 +21,24 @@ test:
 	cd QuicklyKit && swift test 2>&1 | grep -E "error|warning: unre|✘|failed|passed|Test run" | tail -30
 
 run: build
+	@pkill -x Quickly && sleep 0.5 || true
+	open $(DERIVED)/Build/Products/Debug/Quickly.app --args --debug-commands
+
+# An optimized build with the benchmark hooks on, for measuring.
+release: generate
+	@mkdir -p $(DERIVED)
+	@$(XCODEBUILD) -configuration Release build > $(DERIVED)/last-release.log 2>&1; status=$$?; \
+	grep -E "error:|BUILD (SUCCEEDED|FAILED)" $(DERIVED)/last-release.log | sort -u; \
+	exit $$status
+
+bench: release
+	@pkill -x Quickly && sleep 0.5 || true
+	@open $(DERIVED)/Build/Products/Release/Quickly.app --args --debug-commands
+	@sleep 3
+	@notifyutil -p me.birchtree.Quickly.debug.bench
+	@sleep 14
+	@cat "$$HOME/Library/Application Support/Quickly/debug/bench.txt"
 	@pkill -x Quickly || true
-	open $(DERIVED)/Build/Products/Debug/Quickly.app
 
 # Release build copied into /Applications. This is the one to live on.
 install: generate

@@ -1,0 +1,141 @@
+import AppKit
+import QuartzCore
+import notify
+
+/// Lets a script drive a development build:
+///
+///     open Quickly.app --args --debug-commands
+///     notifyutil -p me.birchtree.Quickly.debug.toggle
+///
+/// Text for `type` is read from a file, since these notifications carry
+/// no payload.
+enum DebugCommands {
+    private static var tokens: [Int32] = []
+    static let folder = AppDelegate.supportFolder.appendingPathComponent("debug", isDirectory: true)
+
+    private(set) static var isInstalled = false
+
+    static func install(launcher: LauncherController) {
+        isInstalled = true
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        listen("toggle") { launcher.toggle() }
+        listen("show") { launcher.show() }
+        listen("hide") { launcher.hide() }
+        listen("type") {
+            let text = (try? String(contentsOf: folder.appendingPathComponent("type.txt"), encoding: .utf8)) ?? ""
+            launcher.simulateTyping(text.trimmingCharacters(in: .newlines))
+        }
+        listen("window") {
+            try? String(launcher.windowNumber).write(to: folder.appendingPathComponent("window.txt"), atomically: true, encoding: .utf8)
+        }
+        listen("stage") { Stage.toggle() }
+        listen("bench") { Benchmark.run(launcher: launcher) }
+    }
+
+    static func log(_ line: String) {
+        let url = folder.appendingPathComponent("perf.log")
+        let data = Data((line + "\n").utf8)
+        if let handle = try? FileHandle(forWritingTo: url) {
+            handle.seekToEndOfFile()
+            handle.write(data)
+            try? handle.close()
+        } else {
+            try? data.write(to: url)
+        }
+    }
+
+    private static func listen(_ name: String, _ action: @escaping @MainActor () -> Void) {
+        var token: Int32 = 0
+        notify_register_dispatch("me.birchtree.Quickly.debug." + name, &token, .main) { _ in
+            MainActor.assumeIsolated(action)
+        }
+        tokens.append(token)
+    }
+}
+
+/// Opens and closes the launcher and types a set of queries, then writes the
+/// timings to debug/bench.txt.
+enum Benchmark {
+    static let queries = ["s", "sa", "saf", "safari", "vsc", "term", "sys set", "blue", "displ", "xc", "mes", "42*1.08",
+                          "5 km in mi", "shut down my computer in 40 minutes", "zzzz"]
+
+    static func run(launcher: LauncherController) {
+        Perf.shared.reset()
+        var round = 0
+        func next() {
+            guard round < 30 else { return finish(launcher: launcher) }
+            round += 1
+            launcher.show(at: CACurrentMediaTime())
+            // Let the frame land, type, then close and go again.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+                for query in queries { launcher.simulateTyping(query) }
+                launcher.hide()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.2, execute: next)
+            }
+        }
+        next()
+    }
+
+    private static func finish(launcher: LauncherController) {
+        let show = Perf.shared.showSamples, search = Perf.shared.searchSamples
+        let report = String(format: """
+        show (hotkey handler to first frame on the display), %d runs
+          median %.1f ms   p95 %.1f ms   max %.1f ms
+        search (query to rows drawn), %d runs
+          median %.3f ms   p95 %.3f ms   max %.3f ms
+
+        """, show.count, Perf.percentile(show, 0.5), Perf.percentile(show, 0.95), show.max() ?? 0,
+        search.count, Perf.percentile(search, 0.5), Perf.percentile(search, 0.95), search.max() ?? 0)
+        try? report.write(to: DebugCommands.folder.appendingPathComponent("bench.txt"), atomically: true, encoding: .utf8)
+    }
+}
+
+/// A piece of the desktop picture shown behind the launcher, so screenshots
+/// show the launcher over the wallpaper and nothing else that's on screen.
+/// Its frame goes to debug/stage.txt as "x y width height" in screen pixels
+/// from the top left, ready for cropping.
+enum Stage {
+    private static var window: NSWindow?
+
+    static func toggle() {
+        if let window {
+            window.orderOut(nil)
+            self.window = nil
+            return
+        }
+        guard let screen = NSScreen.main else { return }
+        let size = NSSize(width: 920, height: 600)
+        let top = screen.frame.maxY - screen.frame.height * 0.4 + 150
+        let frame = NSRect(x: (screen.frame.midX - size.width / 2).rounded(), y: (top - size.height).rounded(),
+                           width: size.width, height: size.height)
+        let stage = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+        stage.level = .floating
+        stage.isReleasedWhenClosed = false
+        stage.ignoresMouseEvents = true
+        // A stand-in desktop: a gradient with a few shapes on it, so the
+        // glass has something to blur.
+        let picture = NSImageView(frame: NSRect(origin: .zero, size: size))
+        picture.image = NSImage(size: size, flipped: false) { rect in
+            NSGradient(colors: [NSColor(srgbRed: 0.16, green: 0.20, blue: 0.42, alpha: 1),
+                                NSColor(srgbRed: 0.45, green: 0.33, blue: 0.62, alpha: 1),
+                                NSColor(srgbRed: 0.93, green: 0.58, blue: 0.45, alpha: 1)])?.draw(in: rect, angle: -35)
+            let shapes: [(NSRect, NSColor)] = [
+                (NSRect(x: 90, y: 300, width: 260, height: 260), NSColor(srgbRed: 0.98, green: 0.78, blue: 0.42, alpha: 0.85)),
+                (NSRect(x: 560, y: 60, width: 320, height: 320), NSColor(srgbRed: 0.30, green: 0.72, blue: 0.78, alpha: 0.8)),
+                (NSRect(x: 380, y: 380, width: 150, height: 150), NSColor(srgbRed: 0.96, green: 0.42, blue: 0.52, alpha: 0.85)),
+            ]
+            for (frame, color) in shapes {
+                color.setFill()
+                NSBezierPath(ovalIn: frame).fill()
+            }
+            return true
+        }
+        stage.contentView = picture
+        stage.orderFrontRegardless()
+        window = stage
+        let scale = screen.backingScaleFactor
+        let text = [frame.minX - screen.frame.minX, screen.frame.maxY - frame.maxY, frame.width, frame.height]
+            .map { String(Int($0 * scale)) }.joined(separator: " ")
+        try? text.write(to: DebugCommands.folder.appendingPathComponent("stage.txt"), atomically: true, encoding: .utf8)
+    }
+}

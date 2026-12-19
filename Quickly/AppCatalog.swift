@@ -1,0 +1,118 @@
+import AppKit
+import QuicklyKit
+
+/// Everything the launcher can open, kept current without polling: installed
+/// apps (file events), running apps (workspace notifications), settings
+/// panes, and what gets picked most.
+final class AppCatalog {
+    let index = SearchIndex()
+    private(set) var running: [String: NSRunningApplication] = [:]
+    private var frecency = Frecency()
+    private let frecencyFile: FrecencyFile
+    private var stream: FSEventStreamRef?
+    private var rescan: DispatchWorkItem?
+    private var panes: [SearchItem] = []
+
+    init(supportFolder: URL) {
+        frecencyFile = FrecencyFile(url: supportFolder.appendingPathComponent("frecency.json"))
+        frecency = frecencyFile.load()
+        observeRunningApps()
+        reload(includingPanes: true)
+        watchAppFolders()
+    }
+
+    // MARK: Searching
+
+    func search(_ query: String, limit: Int) -> [SearchHit] {
+        let boost = frecency.booster(query: query)
+        let running = running
+        return index.search(query, limit: limit) { item in
+            // Switching to something already open is the common case.
+            boost(item.id) + (item.bundleID.map { running[$0] != nil } == true ? 6 : 0)
+        }
+    }
+
+    func isRunning(_ item: SearchItem) -> Bool {
+        item.bundleID.map { running[$0] != nil } ?? false
+    }
+
+    // MARK: Opening
+
+    func open(_ item: SearchItem, query: String) {
+        switch item.kind {
+        case .app:
+            // Bring it forward right away if it's running. Then ask Launch
+            // Services to open it as well, which does what a click in the
+            // Dock does: launches it, or gives it a window if it has none.
+            if let id = item.bundleID, let app = running[id] {
+                app.activate(options: [.activateAllWindows])
+            }
+            let configuration = NSWorkspace.OpenConfiguration()
+            configuration.activates = true
+            NSWorkspace.shared.openApplication(at: item.url, configuration: configuration)
+        case .settingsPane:
+            NSWorkspace.shared.open(item.url)
+        }
+        frecency.recordPick(item.id, query: query)
+        frecencyFile.save(frecency)
+    }
+
+    // MARK: Installed apps
+
+    private func reload(includingPanes: Bool) {
+        let knownPanes = panes
+        DispatchQueue.global(qos: .userInitiated).async {
+            let apps = AppScanner.scan()
+            let panes = includingPanes ? SettingsPanes.scan() : knownPanes
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.panes = panes
+                let items = apps + panes
+                if items != self.index.items { self.index.replace(with: items) }
+                IconCache.shared.warm(items.compactMap(\.iconPath))
+            }
+        }
+    }
+
+    private func watchAppFolders() {
+        let folders = AppScanner.appFolders.map(\.path).filter { FileManager.default.fileExists(atPath: $0) }
+        var context = FSEventStreamContext(version: 0, info: Unmanaged.passUnretained(self).toOpaque(),
+                                           retain: nil, release: nil, copyDescription: nil)
+        guard let stream = FSEventStreamCreate(nil, { _, info, _, _, _, _ in
+            guard let info else { return }
+            let catalog = Unmanaged<AppCatalog>.fromOpaque(info).takeUnretainedValue()
+            MainActor.assumeIsolated { catalog.appFoldersChanged() }
+        }, &context, folders as CFArray, FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 1.0,
+           FSEventStreamCreateFlags(kFSEventStreamCreateFlagNone)) else { return }
+        FSEventStreamSetDispatchQueue(stream, .main)
+        FSEventStreamStart(stream)
+        self.stream = stream
+    }
+
+    private func appFoldersChanged() {
+        // Installs touch many files; wait for them to settle.
+        rescan?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.reload(includingPanes: false) }
+        rescan = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: work)
+    }
+
+    // MARK: Running apps
+
+    private func observeRunningApps() {
+        for app in NSWorkspace.shared.runningApplications where app.activationPolicy == .regular {
+            if let id = app.bundleIdentifier { running[id] = app }
+        }
+        let center = NSWorkspace.shared.notificationCenter
+        center.addObserver(forName: NSWorkspace.didLaunchApplicationNotification, object: nil, queue: .main) { [weak self] note in
+            guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+                  let id = app.bundleIdentifier else { return }
+            MainActor.assumeIsolated { self?.running[id] = app }
+        }
+        center.addObserver(forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main) { [weak self] note in
+            guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+                  let id = app.bundleIdentifier else { return }
+            MainActor.assumeIsolated { self?.running[id] = nil }
+        }
+    }
+}
