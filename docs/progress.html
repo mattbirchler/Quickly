@@ -103,7 +103,7 @@ dd { margin: 2px 0 0; color: var(--muted); max-width: 68ch; }
 
 <script>
 // Status: "done", "doing", "todo". Edit these arrays to update the page.
-const NOW = "The emoji picker (Phase 1b) is built. Two of its checks need your hands: pressing Control-Command-Space in a few apps, and allowing Accessibility so picks paste straight in. Next is the build loop with Claude (Phase 2).";
+const NOW = "The build loop (Phase 2) works end to end: type a request, Claude Code builds a skill in the background, a toast offers the review, and Run starts it with a countdown in the menu bar. One thing needs you: macOS is asking whether Quickly may control System Events. Allow it and the shutdown skill can finish its run. Next is reuse (Phase 3).";
 const UPDATED = "Dec 19, 2026";
 
 const PHASES = [
@@ -127,15 +127,19 @@ const PHASES = [
     ["done", "Control-Command-Space picker with keyword search", "1,914 emoji with Unicode's names and keywords. party finds 🎉 first, then 🥳. us finds the flag"],
     ["done", "Most used first, skin tones, and :name search in the launcher", "Option-Return picks a tone for one emoji and remembers it. Settings has the default tone"],
     ["done", "Paste into the app in front and restore the clipboard", "Without Accessibility permission the emoji is copied and a toast says so. The clipboard half is tested; the key press is not (next line)"],
-    ["todo", "Needs you: allow Quickly under Accessibility, then pick an emoji", "I can't grant that permission or press keys from here, so the Command-V into the app in front has never run"],
+    ["done", "Paste checked for real", "With the permission you granted, picking 🎉 put it into a scratch TextEdit document and the clipboard went back to what it held"],
     ["todo", "Needs you: press Control-Command-Space in Safari, Messages, Slack and a text editor", "The shortcut registered with macOS. Whether it beats the system's emoji viewer everywhere needs real key presses"],
   ]},
   { id: "Phase 2", name: "The build loop and the shutdown demo", tasks: [
-    ["todo", "Ask Claude row and the router call"],
-    ["todo", "Background build jobs with a locked-down Claude Code session"],
-    ["doing", "Toasts at the top of the screen", "The toast itself is built (the emoji picker uses it). The action shortcut and the Waiting for you list come with the build loop"],
-    ["todo", "Review sheet, executor, and skill saving"],
-    ["todo", "Menu bar countdown with Cancel"],
+    ["done", "Skill format, argument checks and risk scan", "A skill is a folder with skill.json and a script. Arguments are checked against their types before anything runs, and the app scans every script for things like sudo, deleting folders or shutting down"],
+    ["done", "Skill runner", "Arguments reach a script only as environment variables, never as script text. Scripts report back with quickly-result and quickly-event. Cancel ends the script and everything it started"],
+    ["done", "Locked-down Claude Code build session", "It can read docs, search the web and write in its job folder. In a test it was refused osascript, open, reading my home folder and writing to the Desktop. Your own Claude Code settings and plugins stay out of it"],
+    ["done", "Ask Claude row", "Always last in the list, picked by default for a sentence or when no app matches. Tab jumps to it, Command-Return asks from any row"],
+    ["done", "Ready toast with Command-Return, and the Waiting for you list", "The shortcut belongs to Quickly only while the toast is up. A missed toast leaves the skill in the empty launcher and in the menu bar"],
+    ["done", "Review card", "Summary, editable arguments, risk and why, permissions, the full script. Run, Save Without Running, Ask for Changes, Discard"],
+    ["done", "Menu bar countdown with Cancel", "Checked with a stand-in skill: 10 minute countdown beside the icon, Cancel ended it and its sleep, and quitting Quickly ends a running skill too"],
+    ["done", "The real build", "turn off my computer in 10 minutes became Power action after a delay (action and minutes) in 14 to 25 seconds for about 7 cents, with no refused calls"],
+    ["todo", "Needs you: allow Quickly to control System Events, then run the skill", "The run stopped at macOS's permission prompt, which is yours to answer. I cancelled it there. I have not let a shutdown countdown reach zero, and won't"],
   ]},
   { id: "Phase 3", name: "Reuse", tasks: [
     ["todo", "Local router on Apple's on-device model"],
@@ -161,6 +165,12 @@ const PHASES = [
 
 // [file, title, caption]. Files sit in shots/ beside this page.
 const SHOTS = [
+  ["ask.png", "Ask Claude.", "A sentence isn't an app name, so the Ask Claude row is already selected. Return hands it over."],
+  ["ask-note.png", "Handed off.", "The panel is free at once and closes by itself a moment later. The build carries on in the background."],
+  ["ready-toast.png", "Ready toast.", "Slides in when the skill is built. Command-Return or a click opens the review. Nothing runs from the toast."],
+  ["review.png", "Review card.", "What Claude built for the shutdown request: the sentence for this run, the arguments it pulled out, the risk, and every line of the script."],
+  ["waiting.png", "Waiting for you.", "Miss the toast and the skill waits in the empty launcher."],
+  ["countdown.png", "Menu bar countdown.", "A waiting skill counts down beside the icon. The menu has Cancel."],
   ["emoji.png", "Emoji picker.", "Control-Command-Space. Twelve to a row, arrow keys or the mouse to move, and the line underneath names the selected one."],
   ["emoji-search.png", "Emoji search.", "party finds the popper first. Results change on every keystroke, in about a millisecond."],
   ["emoji-tone.png", "Skin tones.", "Option-Return on any emoji that has them. Typing : in the launcher gets the same grid, as here with :waving."],
@@ -184,6 +194,9 @@ const SPEED = [
 ];
 
 const DECISIONS = [
+  ["A build may only run commands spelled out exactly", "Claude Code's Bash rules match text, so a pattern like zsh -n * would also allow zsh -n +n run.zsh, which runs the script. The build gets a short list of exact commands (the syntax checks, sw_vers) and a few read-only ones, and nobody is there to approve anything else."],
+  ["Claude writes files, not a blob of JSON", "The skill comes back as real files in the job folder, which the app then reads and checks itself: manifest, syntax, risk. If a check fails, Claude gets one more try with what was wrong."],
+  ["Quitting Quickly ends running skills", "A shutdown timer that outlives the app would have no Cancel. Quit, kill and log out all stop skills first. A crash is the one case that can't, and is still open."],
   ["The keystroke numbers went up because the measurement got stricter", "Earlier figures stopped when the rows were drawn. AppKit only records drawing at that point and does the real work when the frame is sent to the window server, so the benchmark now waits for that too. App results went from 1.5 to 1.9 ms median on paper. Nothing got slower."],
   ["Emoji are layers pointing into one shared picture sheet", "Drawing 72 emoji as text cost about 25 ms a keystroke, because the emoji font decodes a compressed picture for every glyph every time. Now every emoji is drawn once at launch, in the background, onto one sheet the window server holds, and each cell is a layer showing one square of it. A keystroke costs about 1 ms. The price is 25 MB of memory, which is where idle went from 42 to 71 MB."],
   ["A hand-kept list of common emoji breaks ties", "Unicode's keywords alone put heart with arrow ahead of the red heart for heart. About 160 commonly used emoji get a small head start, so the usual one comes first. Your own picks outweigh it after one use."],
