@@ -4,7 +4,8 @@ import QuicklyKit
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var catalog: AppCatalog!
     private var launcher: LauncherController!
-    private var hotkey: Hotkey?
+    private var hotkeys: HotkeyCenter!
+    private var settings: SettingsWindowController!
     private var statusItem: NSStatusItem!
 
     static let supportFolder: URL = {
@@ -19,17 +20,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         buildMainMenu()
         catalog = AppCatalog(supportFolder: Self.supportFolder)
         launcher = LauncherController(catalog: catalog)
-        registerHotkey()
+        hotkeys = HotkeyCenter { [weak self] time in
+            self?.launcher.toggle(at: time)
+        }
+        settings = SettingsWindowController(hotkeys: hotkeys)
         buildStatusItem()
         // For scripts/shot.sh and the benchmark: `open Quickly.app --args --debug-commands`.
         if CommandLine.arguments.contains("--debug-commands") {
             DebugCommands.install(launcher: launcher)
-        }
-    }
-
-    private func registerHotkey() {
-        hotkey = Hotkey(.optionSpace) { [weak self] time in
-            self?.launcher.toggle(at: time)
         }
     }
 
@@ -39,6 +37,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let main = NSMenu()
         let app = NSMenuItem()
         app.submenu = NSMenu()
+        app.submenu?.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",").target = self
+        app.submenu?.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         app.submenu?.addItem(withTitle: "Quit Quickly", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         main.addItem(app)
         let edit = NSMenuItem()
@@ -59,15 +59,51 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         statusItem.button?.image = NSImage(systemSymbolName: "hare.fill", accessibilityDescription: "Quickly")
         let menu = NSMenu()
-        let open = menu.addItem(withTitle: "Open Quickly", action: #selector(openLauncher), keyEquivalent: " ")
-        open.keyEquivalentModifierMask = [.option]
+        menu.delegate = self
+        let open = menu.addItem(withTitle: "Open Quickly", action: #selector(openLauncher), keyEquivalent: "")
         open.target = self
+        open.tag = 1
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Check Claude Code", action: #selector(checkClaude), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",").target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Quickly", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         statusItem.menu = menu
     }
 
+    @objc private func openSettings() {
+        settings.show()
+    }
+
+    func showSettingsForDebug() -> Int {
+        settings.show()
+        return settings.windowNumber
+    }
+
+    /// Phase 0 of the plan: one structured call to Claude Code, with a clear
+    /// message for each way it can fail.
+    @objc private func checkClaude() {
+        Task {
+            let outcome = ClaudeService.describe(await ClaudeService.shared.check())
+            let alert = NSAlert()
+            alert.messageText = outcome.title
+            alert.informativeText = outcome.message
+            NSApp.activate()
+            alert.runModal()
+        }
+    }
+
     @objc private func openLauncher() {
         launcher.show()
+    }
+}
+
+extension AppDelegate: NSMenuDelegate {
+    /// Shows the current shortcut beside "Open Quickly".
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        let item = menu.item(withTag: 1)
+        let label = NSMutableAttributedString(string: "Open Quickly")
+        label.append(NSAttributedString(string: "    " + hotkeys.combo.display, attributes: [.foregroundColor: NSColor.tertiaryLabelColor]))
+        item?.attributedTitle = label
     }
 }

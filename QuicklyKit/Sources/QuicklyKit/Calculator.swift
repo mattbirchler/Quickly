@@ -54,8 +54,10 @@ public enum Calculator {
                 if let amount = parser.parseAll(), amount.isFinite {
                     let value = target.fromBase(source.toBase(amount))
                     guard value.isFinite else { return nil }
-                    return Answer(display: format(value, grouping: true) + " " + target.symbol,
-                                  copyable: format(value, grouping: false))
+                    // Six significant digits is plenty for a conversion,
+                    // and "22.2222 °C" reads better than ten.
+                    return Answer(display: format(value, grouping: true, significant: 6) + " " + target.symbol,
+                                  copyable: format(value, grouping: false, significant: 6))
                 }
             }
             index = left.index(after: index)
@@ -65,15 +67,16 @@ public enum Calculator {
 
     // MARK: Formatting
 
-    static func format(_ value: Double, grouping: Bool) -> String {
+    static func format(_ value: Double, grouping: Bool, significant: Int = 10) -> String {
         if value == 0 { return "0" }
         let magnitude = abs(value)
         if magnitude >= 1e15 || magnitude < 1e-7 {
             return String(format: "%.6g", value)
         }
-        // Ten significant digits hides binary noise like 0.30000000000000004.
+        // Rounding to ten significant digits hides binary noise like
+        // 0.30000000000000004.
         let digitsBefore = max(0, Int(floor(log10(magnitude))) + 1)
-        let fractionDigits = min(8, max(0, 10 - digitsBefore))
+        let fractionDigits = min(8, max(0, significant - digitsBefore))
         let formatter = NumberFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.numberStyle = .decimal

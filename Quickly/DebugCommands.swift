@@ -28,6 +28,16 @@ enum DebugCommands {
         listen("window") {
             try? String(launcher.windowNumber).write(to: folder.appendingPathComponent("window.txt"), atomically: true, encoding: .utf8)
         }
+        listen("settings") {
+            let number = (NSApp.delegate as? AppDelegate)?.showSettingsForDebug() ?? 0
+            try? String(number).write(to: folder.appendingPathComponent("window.txt"), atomically: true, encoding: .utf8)
+        }
+        listen("check") {
+            Task {
+                let outcome = ClaudeService.describe(await ClaudeService.shared.check())
+                log("check: " + outcome.title + " | " + outcome.message.replacingOccurrences(of: "\n", with: " "))
+            }
+        }
         listen("stage") { Stage.toggle() }
         listen("bench") { Benchmark.run(launcher: launcher) }
     }

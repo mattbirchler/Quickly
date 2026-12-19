@@ -44,16 +44,16 @@ import Testing
     }
 
     @Test func unitConversion() {
-        #expect(shown("5 km in mi") == "3.10685596 mi")
-        #expect(shown("72 f in c") == "22.22222222 °C")
+        #expect(shown("5 km in mi") == "3.10686 mi")
+        #expect(shown("72 f in c") == "22.2222 °C")
         #expect(shown("100 c to f") == "212 °F")
         #expect(shown("5km in m") == "5,000 m")
         #expect(shown("5 in in cm") == "12.7 cm")
         #expect(shown("1 gb in mb") == "1,000 MB")
         #expect(shown("90 min in hours") == "1.5 hr")
         #expect(shown("2 weeks in days") == "14 days")
-        #expect(shown("(2+3) lb in kg") == "2.26796185 kg")
-        #expect(shown("60 mph in km/h") == "96.56064 km/h")
+        #expect(shown("(2+3) lb in kg") == "2.26796 kg")
+        #expect(shown("60 mph in km/h") == "96.5606 km/h")
     }
 
     @Test func refusesToMixKindsOfUnit() {
