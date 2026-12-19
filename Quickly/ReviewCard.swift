@@ -109,6 +109,7 @@ final class ReviewWindowController: NSObject, NSWindowDelegate {
     private func show(_ model: ReviewModel) {
         window?.close()
         self.model = model
+        if let front = NSWorkspace.shared.frontmostApplication, front != .current { previousApp = front }
         let host = NSHostingController(rootView: ReviewView(model: model, actions: self))
         host.sizingOptions = [.preferredContentSize]
         let window = NSWindow(contentViewController: host)
@@ -142,8 +143,12 @@ final class ReviewWindowController: NSObject, NSWindowDelegate {
     private func close() {
         window?.close()
         // With the card gone, give the keyboard back to the app that had it, unless another Quickly window is up.
-        if !NSApp.windows.contains(where: { $0.isVisible && $0.canBecomeMain }) { NSApp.deactivate() }
+        if !NSApp.windows.contains(where: { $0.isVisible && $0.canBecomeMain }) { previousApp?.activate() }
+        previousApp = nil
     }
+
+    /// The app that was in front when the card opened.
+    private var previousApp: NSRunningApplication?
 
     /// Shows a shared skill in full before anything is added.
     func show(importing file: URL) {
