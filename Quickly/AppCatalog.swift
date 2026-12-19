@@ -1,4 +1,5 @@
 import AppKit
+import QuartzCore
 import QuicklyKit
 
 /// Everything the launcher can open, kept current without polling: installed
@@ -12,6 +13,7 @@ final class AppCatalog {
     private var stream: FSEventStreamRef?
     private var rescan: DispatchWorkItem?
     private var panes: [SearchItem] = []
+    private var activationObserver: NSObjectProtocol?
 
     init(supportFolder: URL) {
         frecencyFile = FrecencyFile(url: supportFolder.appendingPathComponent("frecency.json"))
@@ -41,6 +43,7 @@ final class AppCatalog {
     func open(_ item: SearchItem, query: String) {
         switch item.kind {
         case .app:
+            if DebugCommands.isInstalled { timeActivation(of: item) }
             // Bring it forward right away if it's running. Then ask Launch
             // Services to open it as well, which does what a click in the
             // Dock does: launches it, or gives it a window if it has none.
@@ -55,6 +58,24 @@ final class AppCatalog {
         }
         frecency.recordPick(item.id, query: query)
         frecencyFile.save(frecency)
+    }
+
+    /// Logs how long the app takes to come to the front after being picked.
+    private func timeActivation(of item: SearchItem) {
+        let started = CACurrentMediaTime()
+        let wasRunning = isRunning(item)
+        let title = item.title, bundleID = item.bundleID
+        activationObserver.map(NSWorkspace.shared.notificationCenter.removeObserver)
+        activationObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+        ) { note in
+            let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            guard app?.bundleIdentifier == bundleID else { return }
+            let ms = (CACurrentMediaTime() - started) * 1000
+            MainActor.assumeIsolated {
+                DebugCommands.log(String(format: "activate %@ (%@): in front after %.1f ms", title, wasRunning ? "running" : "launched", ms))
+            }
+        }
     }
 
     // MARK: Installed apps

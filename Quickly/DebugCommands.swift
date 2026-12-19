@@ -38,6 +38,7 @@ enum DebugCommands {
                 log("check: " + outcome.title + " | " + outcome.message.replacingOccurrences(of: "\n", with: " "))
             }
         }
+        listen("pick") { launcher.pickSelection() }
         listen("stage") { Stage.toggle() }
         listen("bench") { Benchmark.run(launcher: launcher) }
     }

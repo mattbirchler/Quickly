@@ -308,6 +308,8 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         DebugCommands.log(String(format: "%@: update %.2f ms, draw %.2f ms", text, (updated - start) * 1000, (drawn - updated) * 1000))
     }
 
+    func pickSelection() { activate(row: results.selection) }
+
     var rowTitles: [String] { results.rows.map(\.title) }
     var windowNumber: Int { panel.windowNumber }
 }

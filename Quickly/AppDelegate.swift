@@ -15,6 +15,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return folder
     }()
 
+    private static func millisecondsSinceProcessStart() -> Double {
+        var info = kinfo_proc()
+        var size = MemoryLayout<kinfo_proc>.stride
+        var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]
+        guard sysctl(&mib, 4, &info, &size, nil, 0) == 0 else { return 0 }
+        let start = info.kp_proc.p_starttime
+        var now = timeval()
+        gettimeofday(&now, nil)
+        return Double(now.tv_sec - start.tv_sec) * 1000 + Double(now.tv_usec - start.tv_usec) / 1000
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
         buildMainMenu()
@@ -28,6 +39,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // For scripts/shot.sh and the benchmark: `open Quickly.app --args --debug-commands`.
         if CommandLine.arguments.contains("--debug-commands") {
             DebugCommands.install(launcher: launcher)
+            DebugCommands.log(String(format: "launch: ready %.0f ms after the process started", Self.millisecondsSinceProcessStart()))
         }
     }
 
