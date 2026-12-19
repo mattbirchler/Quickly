@@ -7,9 +7,13 @@ import SwiftUI
 final class SettingsWindowController {
     private var window: NSWindow?
     private let hotkeys: HotkeyCenter
+    private let emojiHotkeys: HotkeyCenter
+    private let emoji: EmojiStore
 
-    init(hotkeys: HotkeyCenter) {
+    init(hotkeys: HotkeyCenter, emojiHotkeys: HotkeyCenter, emoji: EmojiStore) {
         self.hotkeys = hotkeys
+        self.emojiHotkeys = emojiHotkeys
+        self.emoji = emoji
     }
 
     var windowNumber: Int { window?.windowNumber ?? 0 }
@@ -20,7 +24,7 @@ final class SettingsWindowController {
                                   styleMask: [.titled, .closable], backing: .buffered, defer: false)
             window.title = "Quickly Settings"
             window.isReleasedWhenClosed = false
-            window.contentViewController = NSHostingController(rootView: SettingsView(hotkeys: hotkeys))
+            window.contentViewController = NSHostingController(rootView: SettingsView(hotkeys: hotkeys, emojiHotkeys: emojiHotkeys, emoji: emoji))
             window.center()
             self.window = window
         }
@@ -31,8 +35,14 @@ final class SettingsWindowController {
 
 private struct SettingsView: View {
     let hotkeys: HotkeyCenter
+    let emojiHotkeys: HotkeyCenter
+    let emoji: EmojiStore
     @State private var combo: KeyCombo
     @State private var hotkeyNote = ""
+    @State private var emojiCombo: KeyCombo
+    @State private var emojiHotkeyNote = ""
+    @State private var tone: Int
+    @State private var canPaste = Paster.isAllowed
     @State private var opensAtLogin = SMAppService.mainApp.status == .enabled
     @State private var loginNote = ""
     @State private var claudePath = ClaudeService.shared.pathOverride
@@ -40,22 +50,41 @@ private struct SettingsView: View {
     @State private var checkResult: (title: String, message: String)?
     @State private var isChecking = false
 
-    init(hotkeys: HotkeyCenter) {
+    init(hotkeys: HotkeyCenter, emojiHotkeys: HotkeyCenter, emoji: EmojiStore) {
         self.hotkeys = hotkeys
+        self.emojiHotkeys = emojiHotkeys
+        self.emoji = emoji
         _combo = State(initialValue: hotkeys.combo)
+        _emojiCombo = State(initialValue: emojiHotkeys.combo)
+        _tone = State(initialValue: emoji.defaultTone)
+    }
+
+    /// Both shortcuts stand down while one is being recorded, so pressing
+    /// the other's keys records them instead of opening the launcher.
+    private func suspendShortcuts() {
+        hotkeys.suspend()
+        emojiHotkeys.suspend()
+    }
+
+    private func resumeShortcuts() {
+        hotkeys.resume()
+        emojiHotkeys.resume()
+    }
+
+    /// - Returns: a note to show when the shortcut couldn't be used, or "".
+    private func record(_ new: KeyCombo, for center: HotkeyCenter, other: HotkeyCenter, otherName: String) -> String {
+        defer { resumeShortcuts() }
+        if new == other.combo { return "\(new.display) already opens \(otherName)." }
+        return center.change(to: new) ? "" : "\(new.display) is in use by another app."
     }
 
     var body: some View {
         Form {
             Section("Launcher") {
                 LabeledContent("Open Quickly") {
-                    ShortcutRecorder(combo: combo, onStart: { hotkeys.suspend() }, onCancel: { hotkeys.resume() }) { new in
-                        if hotkeys.change(to: new) {
-                            combo = new
-                            hotkeyNote = ""
-                        } else {
-                            hotkeyNote = "\(new.display) is in use by another app."
-                        }
+                    ShortcutRecorder(combo: combo, onStart: suspendShortcuts, onCancel: resumeShortcuts) { new in
+                        hotkeyNote = record(new, for: hotkeys, other: emojiHotkeys, otherName: "the emoji picker")
+                        combo = hotkeys.combo
                     }
                 }
                 if !hotkeyNote.isEmpty {
@@ -67,6 +96,37 @@ private struct SettingsView: View {
                     Text(loginNote).font(.callout).foregroundStyle(.secondary)
                 }
                 Text("Spotlight keeps Command-Space. To free that shortcut, turn it off in System Settings > Keyboard > Keyboard Shortcuts > Spotlight.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section("Emoji") {
+                LabeledContent("Open the emoji picker") {
+                    ShortcutRecorder(combo: emojiCombo, onStart: suspendShortcuts, onCancel: resumeShortcuts) { new in
+                        emojiHotkeyNote = record(new, for: emojiHotkeys, other: hotkeys, otherName: "Quickly")
+                        emojiCombo = emojiHotkeys.combo
+                    }
+                }
+                if !emojiHotkeyNote.isEmpty {
+                    Text(emojiHotkeyNote).font(.callout).foregroundStyle(.red)
+                }
+                Picker("Skin tone", selection: $tone) {
+                    ForEach(Array(["👋", "👋🏻", "👋🏼", "👋🏽", "👋🏾", "👋🏿"].enumerated()), id: \.offset) { index, hand in
+                        Text(hand).tag(index)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .onChange(of: tone) { _, new in emoji.defaultTone = new }
+                LabeledContent("Paste into apps") {
+                    if canPaste {
+                        Text("Allowed")
+                    } else {
+                        Button("Open Accessibility Settings") { Paster.openAccessibilitySettings() }
+                    }
+                }
+                Text(canPaste
+                     ? "Picking an emoji pastes it into the app in front and puts your clipboard back. Option-Return picks a skin tone for one emoji."
+                     : "Until Quickly is allowed under Accessibility, picking an emoji copies it and you paste it yourself.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
@@ -95,6 +155,13 @@ private struct SettingsView: View {
         .frame(width: 480)
         .fixedSize(horizontal: false, vertical: true)
         .task { await refreshStatus() }
+        .task {
+            // The permission changes in System Settings, not here, so look again now and then.
+            while !Task.isCancelled {
+                canPaste = Paster.isAllowed
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
     }
 
     private func setOpensAtLogin(_ wanted: Bool) {

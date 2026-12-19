@@ -1,9 +1,9 @@
 import AppKit
 
-/// Owns the launcher's shortcut: remembers it, registers it, and lets
+/// Owns one system-wide shortcut: remembers it, registers it, and lets
 /// Settings change it.
 final class HotkeyCenter {
-    private static let key = "launcherHotkey"
+    private let key: String
     private var hotkey: Hotkey?
     private let handler: Hotkey.Handler
 
@@ -11,12 +11,14 @@ final class HotkeyCenter {
     /// False when another app holds the shortcut.
     private(set) var isRegistered = false
 
-    init(handler: @escaping Hotkey.Handler) {
+    /// - Parameter key: where the shortcut is kept in the app's defaults.
+    init(key: String, default fallback: KeyCombo, handler: @escaping Hotkey.Handler) {
+        self.key = key
         self.handler = handler
-        if let data = UserDefaults.standard.data(forKey: Self.key), let saved = try? JSONDecoder().decode(KeyCombo.self, from: data) {
+        if let data = UserDefaults.standard.data(forKey: key), let saved = try? JSONDecoder().decode(KeyCombo.self, from: data) {
             combo = saved
         } else {
-            combo = .optionSpace
+            combo = fallback
         }
         register()
     }
@@ -33,7 +35,7 @@ final class HotkeyCenter {
             register()
             return false
         }
-        UserDefaults.standard.set(try? JSONEncoder().encode(new), forKey: Self.key)
+        UserDefaults.standard.set(try? JSONEncoder().encode(new), forKey: key)
         return true
     }
 

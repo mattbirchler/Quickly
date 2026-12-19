@@ -12,6 +12,7 @@ final class Perf {
     private(set) var lastSearch: Double?
     private(set) var showSamples: [Double] = []
     private(set) var searchSamples: [Double] = []
+    private(set) var emojiSamples: [Double] = []
     var onChange: (() -> Void)?
 
     func recordShow(_ ms: Double) {
@@ -26,9 +27,16 @@ final class Perf {
         onChange?()
     }
 
+    func recordEmoji(_ ms: Double) {
+        lastSearch = ms
+        emojiSamples.append(ms)
+        onChange?()
+    }
+
     func reset() {
         showSamples = []
         searchSamples = []
+        emojiSamples = []
     }
 
     var summary: String {

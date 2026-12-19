@@ -36,7 +36,7 @@ bench: release
 	@open $(DERIVED)/Build/Products/Release/Quickly.app --args --debug-commands
 	@sleep 3
 	@notifyutil -p me.birchtree.Quickly.debug.bench
-	@sleep 14
+	@sleep 18
 	@cat "$$HOME/Library/Application Support/Quickly/debug/bench.txt"
 	@pkill -x Quickly || true
 

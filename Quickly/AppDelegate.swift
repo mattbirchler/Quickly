@@ -4,7 +4,9 @@ import QuicklyKit
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var catalog: AppCatalog!
     private var launcher: LauncherController!
+    private var emoji: EmojiStore!
     private var hotkeys: HotkeyCenter!
+    private var emojiHotkeys: HotkeyCenter!
     private var settings: SettingsWindowController!
     private var statusItem: NSStatusItem!
 
@@ -30,18 +32,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(.accessory)
         buildMainMenu()
         catalog = AppCatalog(supportFolder: Self.supportFolder)
-        launcher = LauncherController(catalog: catalog)
-        hotkeys = HotkeyCenter { [weak self] time in
-            self?.launcher.toggle(at: time)
+        emoji = EmojiStore(supportFolder: Self.supportFolder)
+        launcher = LauncherController(catalog: catalog, emoji: emoji)
+        hotkeys = HotkeyCenter(key: "launcherHotkey", default: .optionSpace) { [weak self] time in
+            self?.launcher.toggle(.launcher, at: time)
         }
-        settings = SettingsWindowController(hotkeys: hotkeys)
+        // The same keys macOS uses for its Emoji & Symbols viewer. A
+        // system-wide shortcut is handled before any app's menus, so this
+        // picker opens instead.
+        emojiHotkeys = HotkeyCenter(key: "emojiHotkey", default: .controlCommandSpace) { [weak self] time in
+            self?.launcher.toggle(.emoji, at: time)
+        }
+        settings = SettingsWindowController(hotkeys: hotkeys, emojiHotkeys: emojiHotkeys, emoji: emoji)
         buildStatusItem()
         // For scripts/shot.sh and the benchmark: `open Quickly.app --args --debug-commands`.
         if CommandLine.arguments.contains("--debug-commands") {
             DebugCommands.install(launcher: launcher)
-            DebugCommands.log(String(format: "launch: ready %.0f ms after the process started, hotkey %@ %@",
+            DebugCommands.log(String(format: "launch: ready %.0f ms after the process started, hotkey %@ %@, emoji hotkey %@ %@",
                                      Self.millisecondsSinceProcessStart(), hotkeys.combo.display,
-                                     hotkeys.isRegistered ? "registered" : "NOT registered"))
+                                     hotkeys.isRegistered ? "registered" : "NOT registered", emojiHotkeys.combo.display,
+                                     emojiHotkeys.isRegistered ? "registered" : "NOT registered"))
         }
     }
 
@@ -77,6 +87,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let open = menu.addItem(withTitle: "Open Quickly", action: #selector(openLauncher), keyEquivalent: "")
         open.target = self
         open.tag = 1
+        let openEmoji = menu.addItem(withTitle: "Open Emoji Picker", action: #selector(openEmojiPicker), keyEquivalent: "")
+        openEmoji.target = self
+        openEmoji.tag = 2
         menu.addItem(.separator())
         menu.addItem(withTitle: "Check Claude Code", action: #selector(checkClaude), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",").target = self
@@ -108,16 +121,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func openLauncher() {
-        launcher.show()
+        launcher.show(.launcher)
+    }
+
+    @objc private func openEmojiPicker() {
+        launcher.show(.emoji)
     }
 }
 
 extension AppDelegate: NSMenuDelegate {
-    /// Shows the current shortcut beside "Open Quickly".
+    /// Shows the current shortcuts beside the two "Open" items.
     func menuNeedsUpdate(_ menu: NSMenu) {
-        let item = menu.item(withTag: 1)
-        let label = NSMutableAttributedString(string: "Open Quickly")
-        label.append(NSAttributedString(string: "    " + hotkeys.combo.display, attributes: [.foregroundColor: NSColor.tertiaryLabelColor]))
-        item?.attributedTitle = label
+        for (tag, title, center) in [(1, "Open Quickly", hotkeys!), (2, "Open Emoji Picker", emojiHotkeys!)] {
+            let label = NSMutableAttributedString(string: title)
+            label.append(NSAttributedString(string: "    " + center.combo.display, attributes: [.foregroundColor: NSColor.tertiaryLabelColor]))
+            menu.item(withTag: tag)?.attributedTitle = label
+        }
     }
 }

@@ -8,6 +8,7 @@ struct KeyCombo: Equatable, Codable {
     var modifiers: UInt32
 
     static let optionSpace = KeyCombo(keyCode: UInt32(kVK_Space), modifiers: UInt32(optionKey))
+    static let controlCommandSpace = KeyCombo(keyCode: UInt32(kVK_Space), modifiers: UInt32(controlKey | cmdKey))
 
     init(keyCode: UInt32, modifiers: UInt32) {
         self.keyCode = keyCode

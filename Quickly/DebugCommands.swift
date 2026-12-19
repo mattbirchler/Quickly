@@ -20,6 +20,17 @@ enum DebugCommands {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         listen("toggle") { launcher.toggle() }
         listen("show") { launcher.show() }
+        listen("emoji") { launcher.show(.emoji) }
+        listen("tone") { launcher.chooseTone() }
+        listen("right") { launcher.moveInGrid(dx: 1, dy: 0) }
+        listen("down") { launcher.moveInGrid(dx: 0, dy: 1) }
+        listen("toast") {
+            ToastCenter.shared.show(Toast(title: "Copied 🎉", message: "Press ⌘V to paste it.", duration: 3))
+        }
+        listen("pastetest") { Paster.paste("🎉", evenIfNotAllowed: true) }
+        listen("clipboard") {
+            log("clipboard: " + (NSPasteboard.general.string(forType: .string) ?? "(no text)"))
+        }
         listen("hide") { launcher.hide() }
         listen("type") {
             let text = (try? String(contentsOf: folder.appendingPathComponent("type.txt"), encoding: .utf8)) ?? ""
@@ -40,6 +51,7 @@ enum DebugCommands {
         }
         listen("pick") { launcher.pickSelection() }
         listen("stage") { Stage.toggle() }
+        listen("stagetop") { Stage.toggle(atTop: true) }
         listen("bench") { Benchmark.run(launcher: launcher) }
     }
 
@@ -70,16 +82,20 @@ enum Benchmark {
     static let queries = ["s", "sa", "saf", "safari", "vsc", "term", "sys set", "blue", "displ", "xc", "mes", "42*1.08",
                           "5 km in mi", "shut down my computer in 40 minutes", "zzzz"]
 
+    static let emojiQueries = ["p", "pa", "par", "part", "party", "heart", "smile", "flag", "thumbs up", "s", "", "zzzz"]
+
     static func run(launcher: LauncherController) {
         Perf.shared.reset()
         var round = 0
         func next() {
-            guard round < 30 else { return finish(launcher: launcher) }
+            guard round < 40 else { return finish(launcher: launcher) }
             round += 1
-            launcher.show(at: CACurrentMediaTime())
+            // Thirty rounds as the launcher, then ten as the emoji picker.
+            let asEmoji = round > 30
+            launcher.show(asEmoji ? .emoji : .launcher, at: CACurrentMediaTime())
             // Let the frame land, type, then close and go again.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
-                for query in queries { launcher.simulateTyping(query) }
+                for query in asEmoji ? emojiQueries : queries { launcher.simulateTyping(query) }
                 launcher.hide()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.2, execute: next)
             }
@@ -88,15 +104,18 @@ enum Benchmark {
     }
 
     private static func finish(launcher: LauncherController) {
-        let show = Perf.shared.showSamples, search = Perf.shared.searchSamples
+        let show = Perf.shared.showSamples, search = Perf.shared.searchSamples, emoji = Perf.shared.emojiSamples
         let report = String(format: """
         show (hotkey handler to first frame on the display), %d runs
           median %.1f ms   p95 %.1f ms   max %.1f ms
         search (query to rows drawn), %d runs
           median %.3f ms   p95 %.3f ms   max %.3f ms
+        emoji (query to grid drawn), %d runs
+          median %.3f ms   p95 %.3f ms   max %.3f ms
 
         """, show.count, Perf.percentile(show, 0.5), Perf.percentile(show, 0.95), show.max() ?? 0,
-        search.count, Perf.percentile(search, 0.5), Perf.percentile(search, 0.95), search.max() ?? 0)
+        search.count, Perf.percentile(search, 0.5), Perf.percentile(search, 0.95), search.max() ?? 0,
+        emoji.count, Perf.percentile(emoji, 0.5), Perf.percentile(emoji, 0.95), emoji.max() ?? 0)
         try? report.write(to: DebugCommands.folder.appendingPathComponent("bench.txt"), atomically: true, encoding: .utf8)
     }
 }
@@ -108,15 +127,17 @@ enum Benchmark {
 enum Stage {
     private static var window: NSWindow?
 
-    static func toggle() {
+    /// - Parameter atTop: under the menu bar, where toasts appear, instead
+    ///   of behind the launcher.
+    static func toggle(atTop: Bool = false) {
         if let window {
             window.orderOut(nil)
             self.window = nil
             return
         }
         guard let screen = NSScreen.main else { return }
-        let size = NSSize(width: 920, height: 600)
-        let top = screen.frame.maxY - screen.frame.height * 0.4 + 150
+        let size = atTop ? NSSize(width: 920, height: 260) : NSSize(width: 920, height: 600)
+        let top = atTop ? screen.visibleFrame.maxY : screen.frame.maxY - screen.frame.height * 0.4 + 150
         let frame = NSRect(x: (screen.frame.midX - size.width / 2).rounded(), y: (top - size.height).rounded(),
                            width: size.width, height: size.height)
         let stage = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
@@ -131,9 +152,9 @@ enum Stage {
                                 NSColor(srgbRed: 0.45, green: 0.33, blue: 0.62, alpha: 1),
                                 NSColor(srgbRed: 0.93, green: 0.58, blue: 0.45, alpha: 1)])?.draw(in: rect, angle: -35)
             let shapes: [(NSRect, NSColor)] = [
-                (NSRect(x: 90, y: 300, width: 260, height: 260), NSColor(srgbRed: 0.98, green: 0.78, blue: 0.42, alpha: 0.85)),
-                (NSRect(x: 560, y: 60, width: 320, height: 320), NSColor(srgbRed: 0.30, green: 0.72, blue: 0.78, alpha: 0.8)),
-                (NSRect(x: 380, y: 380, width: 150, height: 150), NSColor(srgbRed: 0.96, green: 0.42, blue: 0.52, alpha: 0.85)),
+                (NSRect(x: 90, y: rect.height - 300, width: 260, height: 260), NSColor(srgbRed: 0.98, green: 0.78, blue: 0.42, alpha: 0.85)),
+                (NSRect(x: 560, y: rect.height - 540, width: 320, height: 320), NSColor(srgbRed: 0.30, green: 0.72, blue: 0.78, alpha: 0.8)),
+                (NSRect(x: 380, y: rect.height - 220, width: 150, height: 150), NSColor(srgbRed: 0.96, green: 0.42, blue: 0.52, alpha: 0.85)),
             ]
             for (frame, color) in shapes {
                 color.setFill()

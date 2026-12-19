@@ -22,7 +22,18 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
     static let footerHeight: CGFloat = 0
     #endif
 
+    /// What the panel opened as. Typing ":" in the launcher shows the emoji
+    /// grid too, without changing this.
+    enum Mode {
+        case launcher
+        case emoji
+    }
+
     private let catalog: AppCatalog
+    private let emoji: EmojiStore
+    private var mode = Mode.launcher
+    private var showsGrid = false
+    private let grid: EmojiGridView
     private let panel = LauncherPanel()
     private let glass = NSGlassEffectView()
     private let content = FlippedView()
@@ -36,11 +47,24 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
     private(set) var isVisible = false
     /// Milliseconds the last show spent in our own code.
     private var showWork = 0.0
+    private var isPrewarming = false
 
-    init(catalog: AppCatalog) {
+    init(catalog: AppCatalog, emoji: EmojiStore) {
         self.catalog = catalog
+        self.emoji = emoji
+        grid = EmojiGridView(store: emoji)
         super.init()
         buildViews()
+        grid.onPick = { [weak self] in self?.pickEmoji(at: $0, choosingTone: $1) }
+        grid.onPickTone = { [weak self] in self?.pickEmoji(at: $0, tone: $1) }
+        emoji.onLoad = { [weak self] in
+            guard let self else { return }
+            if isVisible {
+                if showsGrid { update(query: field.stringValue) }
+            } else if !isPrewarming {
+                prewarmGrid()
+            }
+        }
         panel.onResignKey = { [weak self] in self?.hide() }
         panel.onQuickPick = { [weak self] in self?.activate(row: $0) }
         results.onActivate = { [weak self] in self?.activate(row: $0) }
@@ -78,8 +102,10 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         content.addSubview(field)
         content.addSubview(divider)
         content.addSubview(results)
+        grid.isHidden = true
+        content.addSubview(grid)
         content.addSubview(footer)
-        layoutContent(rows: 0)
+        layoutContent(listHeight: 0)
     }
 
     /// Puts the window on screen once, invisibly, with a full list in it, so
@@ -87,6 +113,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
     /// the glyphs, or the matcher's buffers. It stays up for a few frames so
     /// the render server really draws it.
     private func prewarm() {
+        isPrewarming = true
         panel.alphaValue = 0
         panel.ignoresMouseEvents = true
         position()
@@ -95,29 +122,55 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         update(query: "s")
         panel.displayIfNeeded()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [self] in
-            guard !isVisible else {
-                panel.ignoresMouseEvents = false
-                return
-            }
-            update(query: "")
-            panel.orderOut(nil)
-            panel.alphaValue = 1
-            panel.ignoresMouseEvents = false
+            guard !isVisible else { return endPrewarm() }
+            if emoji.isLoaded { prewarmGrid() } else { endPrewarm() }
         }
+    }
+
+    /// The same for the emoji grid, once the table is read: its first page
+    /// drawn where nobody can see it, so the emoji font's pictures are
+    /// decoded before the picker first opens.
+    private func prewarmGrid() {
+        isPrewarming = true
+        panel.alphaValue = 0
+        panel.ignoresMouseEvents = true
+        position()
+        panel.orderFrontRegardless()
+        showEmoji(matching: "")
+        panel.displayIfNeeded()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [self] in endPrewarm() }
+    }
+
+    private func endPrewarm() {
+        isPrewarming = false
+        panel.ignoresMouseEvents = false
+        guard !isVisible else { return }
+        update(query: "")
+        panel.orderOut(nil)
+        panel.alphaValue = 1
     }
 
     // MARK: Showing and hiding
 
-    func toggle(at time: TimeInterval = CACurrentMediaTime()) {
-        if isVisible { hide() } else { show(at: time) }
+    /// The shortcut for a mode opens it, closes it if it's the one showing,
+    /// and switches to it if the other one is.
+    func toggle(_ mode: Mode = .launcher, at time: TimeInterval = CACurrentMediaTime()) {
+        if isVisible, self.mode == mode { hide() } else { show(mode, at: time) }
     }
 
-    func show(at time: TimeInterval = CACurrentMediaTime()) {
+    func show(_ mode: Mode = .launcher, at time: TimeInterval = CACurrentMediaTime()) {
         showStarted = time
         hideGeneration += 1
+        let wasVisible = isVisible
         isVisible = true
+        if mode != self.mode {
+            self.mode = mode
+            field.placeholderAttributedString = QueryField.placeholder(mode == .emoji ? "Search emoji" : "Search or calculate")
+        }
+        if mode == .emoji { grid.pickLabel = Paster.isAllowed ? "Paste" : "Copy" }
         field.stringValue = ""
         update(query: "")
+        guard !wasVisible else { return }
         position()
         panel.alphaValue = 1
         panel.ignoresMouseEvents = false
@@ -125,7 +178,23 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         if panel.firstResponder !== field.currentEditor() { panel.makeFirstResponder(field) }
         animateIn()
         measureFirstFrame()
+        // Draw now, inside this event, not when the run loop next gets to it.
+        panel.displayIfNeeded()
         showWork = (CACurrentMediaTime() - time) * 1000
+        if DebugCommands.isInstalled {
+            let before = CACurrentMediaTime()
+            CATransaction.flush()
+            DebugCommands.log(String(format: "flush %.2f ms (%@)", (CACurrentMediaTime() - before) * 1000, mode == .emoji ? "emoji" : "launcher"))
+        }
+    }
+
+    /// Off screen at once, with no fade, so the app in front has the
+    /// keyboard back before a paste is sent to it.
+    private func hideNow() {
+        guard isVisible else { return }
+        isVisible = false
+        hideGeneration += 1
+        panel.orderOut(nil)
     }
 
     func hide() {
@@ -206,19 +275,20 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
 
     func controlTextDidChange(_ notification: Notification) {
         update(query: field.stringValue)
-        results.displayIfNeeded()
+        (showsGrid ? grid : results).displayIfNeeded()
         if panel.lastKeyDown > 0 {
             Perf.shared.recordSearch((CACurrentMediaTime() - panel.lastKeyDown) * 1000)
         }
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        if showsGrid { return gridCommand(selector) }
         switch selector {
         case #selector(NSResponder.moveDown(_:)), #selector(NSResponder.insertTab(_:)):
             results.moveSelection(by: 1)
         case #selector(NSResponder.moveUp(_:)), #selector(NSResponder.insertBacktab(_:)):
             results.moveSelection(by: -1)
-        case #selector(NSResponder.insertNewline(_:)):
+        case #selector(NSResponder.insertNewline(_:)), #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)):
             activate(row: results.selection)
         case #selector(NSResponder.cancelOperation(_:)):
             hide()
@@ -228,9 +298,37 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         return true
     }
 
+    /// The grid takes all four arrow keys, so the caret stays at the end of
+    /// what's typed.
+    private func gridCommand(_ selector: Selector) -> Bool {
+        switch selector {
+        case #selector(NSResponder.moveDown(_:)): grid.move(dx: 0, dy: 1)
+        case #selector(NSResponder.moveUp(_:)): grid.move(dx: 0, dy: -1)
+        case #selector(NSResponder.moveRight(_:)), #selector(NSResponder.insertTab(_:)): grid.move(dx: 1, dy: 0)
+        case #selector(NSResponder.moveLeft(_:)), #selector(NSResponder.insertBacktab(_:)): grid.move(dx: -1, dy: 0)
+        case #selector(NSResponder.insertNewline(_:)): grid.activate(choosingTone: false)
+        // Option-Return.
+        case #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)): grid.activate(choosingTone: true)
+        case #selector(NSResponder.cancelOperation(_:)):
+            if grid.isChoosingTone { grid.closeTones() } else { hide() }
+        default:
+            return false
+        }
+        return true
+    }
+
     private func update(query: String) {
         var rows: [LauncherRow] = []
         let trimmed = query.trimmingCharacters(in: .whitespaces)
+        if mode == .emoji || trimmed.hasPrefix(":") {
+            showEmoji(matching: mode == .emoji ? trimmed : String(trimmed.dropFirst()))
+            return
+        }
+        if showsGrid {
+            showsGrid = false
+            grid.isHidden = true
+            results.isHidden = false
+        }
         if !trimmed.isEmpty {
             if let answer = Calculator.answer(for: trimmed) {
                 rows.append(LauncherRow(icon: .symbol("equal.circle.fill"), title: answer.display,
@@ -246,12 +344,25 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
                                     detail: "Files", action: .spotlight(trimmed)))
         }
         results.show(rows)
-        layoutContent(rows: rows.count)
+        layoutContent(listHeight: ResultsView.height(for: rows.count))
     }
 
-    private func layoutContent(rows: Int) {
-        let listHeight = ResultsView.height(for: rows)
-        let height = Self.fieldHeight + listHeight + (rows > 0 ? Self.footerHeight : 0)
+    private func showEmoji(matching words: String) {
+        grid.show(emoji.search(words), query: words)
+        if !showsGrid {
+            showsGrid = true
+            results.show([])
+            results.isHidden = true
+            grid.isHidden = false
+            grid.pickLabel = Paster.isAllowed ? "Paste" : "Copy"
+        }
+        layoutContent(listHeight: EmojiGridView.height)
+    }
+
+    /// - Parameter listHeight: how tall the list or grid under the field is. 0 for the bare field.
+    private func layoutContent(listHeight: CGFloat) {
+        let hasList = listHeight > 0
+        let height = Self.fieldHeight + listHeight + (hasList ? Self.footerHeight : 0)
         // The window is always as tall as the longest list, and only the
         // glass inside it changes size. Resizing the window itself costs
         // about 10 ms; moving a view costs almost nothing.
@@ -263,15 +374,18 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         let lineHeight = ceil(QueryField.textFont.ascender - QueryField.textFont.descender + QueryField.textFont.leading)
         field.frame = NSRect(x: 22, y: ((Self.fieldHeight - lineHeight) / 2).rounded(), width: Self.width - 44, height: lineHeight)
         divider.frame = NSRect(x: 0, y: Self.fieldHeight - 1, width: Self.width, height: 1)
-        divider.isHidden = rows == 0
+        divider.isHidden = !hasList
         // Always full height (the glass clips it), so its backing store is
         // made once instead of every time the row count changes.
         let fullHeight = ResultsView.height(for: Self.maxRows)
         if results.frame.height != fullHeight {
             results.frame = NSRect(x: 0, y: Self.fieldHeight, width: Self.width, height: fullHeight)
         }
+        if grid.frame.height != EmojiGridView.height {
+            grid.frame = NSRect(x: 0, y: Self.fieldHeight, width: Self.width, height: EmojiGridView.height)
+        }
         footer.frame = NSRect(x: 16, y: Self.fieldHeight + listHeight, width: Self.width - 38, height: Self.footerHeight - 6)
-        footer.isHidden = rows == 0 || Self.footerHeight == 0
+        footer.isHidden = !hasList || Self.footerHeight == 0
     }
 
     // MARK: Picking
@@ -292,6 +406,37 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         hide()
     }
 
+    // MARK: Emoji
+
+    private func pickEmoji(at position: Int, choosingTone: Bool) {
+        guard grid.items.indices.contains(position) else { return }
+        if choosingTone {
+            // Option-Return on an emoji with no skin tones does nothing.
+            grid.showTones()
+            return
+        }
+        insert(emoji.index.all[grid.items[position]])
+    }
+
+    /// A tone picked in the chooser is remembered for that emoji.
+    private func pickEmoji(at position: Int, tone: Int) {
+        guard grid.items.indices.contains(position) else { return }
+        let picked = emoji.index.all[grid.items[position]]
+        emoji.setTone(tone, for: picked)
+        insert(picked)
+    }
+
+    private func insert(_ picked: Emoji) {
+        let text = emoji.shown(picked)
+        let typed = field.stringValue.trimmingCharacters(in: .whitespaces)
+        emoji.recordPick(picked, query: mode == .emoji ? typed : String(typed.dropFirst()))
+        hideNow()
+        if !Paster.paste(text) {
+            ToastCenter.shared.show(Toast(title: "Copied \(text)", message: "Press ⌘V to paste it.", duration: 3))
+            Paster.askOnce()
+        }
+    }
+
     // MARK: Development
 
     /// Types into the field as if from the keyboard. Used by the benchmark.
@@ -301,14 +446,23 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         let start = CACurrentMediaTime()
         update(query: text)
         let updated = CACurrentMediaTime()
-        results.displayIfNeeded()
+        (showsGrid ? grid : results).displayIfNeeded()
         let drawn = CACurrentMediaTime()
-        Perf.shared.recordSearch((drawn - start) * 1000)
+        // Sending the frame to the window server is part of the cost too.
+        CATransaction.flush()
+        let sent = CACurrentMediaTime()
+        if showsGrid { Perf.shared.recordEmoji((sent - start) * 1000) } else { Perf.shared.recordSearch((sent - start) * 1000) }
         guard DebugCommands.isInstalled else { return }
-        DebugCommands.log(String(format: "%@: update %.2f ms, draw %.2f ms", text, (updated - start) * 1000, (drawn - updated) * 1000))
+        DebugCommands.log(String(format: "%@: update %.2f ms, draw %.2f ms, commit %.2f ms", text, (updated - start) * 1000,
+                                 (drawn - updated) * 1000, (sent - drawn) * 1000))
     }
 
-    func pickSelection() { activate(row: results.selection) }
+    func pickSelection() {
+        if showsGrid { grid.activate(choosingTone: false) } else { activate(row: results.selection) }
+    }
+
+    func chooseTone() { grid.activate(choosingTone: true) }
+    func moveInGrid(dx: Int, dy: Int) { grid.move(dx: dx, dy: dy) }
 
     var rowTitles: [String] { results.rows.map(\.title) }
     var windowNumber: Int { panel.windowNumber }
@@ -326,6 +480,16 @@ final class ShadowView: NSView {
     private let shadowLayer = CALayer()
     private let cutout = CAShapeLayer()
     var onClickOutside: (() -> Void)?
+    var cornerRadius: CGFloat = 22
+    var shadowOpacity: Float = 0.30 {
+        didSet { shadowLayer.shadowOpacity = shadowOpacity }
+    }
+    var shadowRadius: CGFloat = 26 {
+        didSet { shadowLayer.shadowRadius = shadowRadius }
+    }
+    var shadowOffset = CGSize(width: 0, height: -12) {
+        didSet { shadowLayer.shadowOffset = shadowOffset }
+    }
 
     /// The rounded rectangle casting the shadow, in this view's coordinates.
     var shape: NSRect = .zero {
@@ -336,9 +500,9 @@ final class ShadowView: NSView {
         super.init(frame: frame)
         wantsLayer = true
         shadowLayer.shadowColor = NSColor.black.cgColor
-        shadowLayer.shadowOpacity = 0.30
-        shadowLayer.shadowRadius = 26
-        shadowLayer.shadowOffset = CGSize(width: 0, height: -12)
+        shadowLayer.shadowOpacity = shadowOpacity
+        shadowLayer.shadowRadius = shadowRadius
+        shadowLayer.shadowOffset = shadowOffset
         // Only the part outside the glass, so it doesn't darken the glass.
         cutout.fillRule = .evenOdd
         shadowLayer.mask = cutout
@@ -352,7 +516,7 @@ final class ShadowView: NSView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         shadowLayer.frame = bounds
-        let rounded = CGPath(roundedRect: shape, cornerWidth: 22, cornerHeight: 22, transform: nil)
+        let rounded = CGPath(roundedRect: shape, cornerWidth: cornerRadius, cornerHeight: cornerRadius, transform: nil)
         shadowLayer.shadowPath = rounded
         let outside = CGMutablePath()
         outside.addRect(bounds)

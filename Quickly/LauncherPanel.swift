@@ -68,10 +68,12 @@ final class QueryField: NSTextField {
         lineBreakMode = .byClipping
         cell?.isScrollable = true
         cell?.wraps = false
-        placeholderAttributedString = NSAttributedString(string: "Search or calculate", attributes: [
-            .font: Self.textFont, .foregroundColor: NSColor.tertiaryLabelColor,
-        ])
+        placeholderAttributedString = Self.placeholder("Search or calculate")
         setAccessibilityLabel("Quickly")
+    }
+
+    static func placeholder(_ text: String) -> NSAttributedString {
+        NSAttributedString(string: text, attributes: [.font: textFont, .foregroundColor: NSColor.tertiaryLabelColor])
     }
 
     @available(*, unavailable)
