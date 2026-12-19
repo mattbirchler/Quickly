@@ -99,6 +99,43 @@ enum DebugCommands {
             log("panels: \(panels) frontmost=\(NSWorkspace.shared.frontmostApplication?.localizedName ?? "")")
         }
         listen("panelclose") { PanelHost.shared.closeAll() }
+        // Speak without VoiceOver running, and write what was said to the log.
+        listen("axon") {
+            Spoken.isTesting = true
+            Spoken.log = { log($0) }
+        }
+        // What an assistive app finds in the launcher: each element's role, name, place and state.
+        listen("axdump") {
+            guard let window = NSApp.window(withWindowNumber: launcher.windowNumber) else { return }
+            var lines: [String] = []
+            func walk(_ element: Any, depth: Int) {
+                // A control answers through its cell.
+                let element: Any = (element as? NSControl)?.cell ?? element
+                guard depth < 8, let object = element as? NSObject, let item = object as? NSAccessibilityProtocol else { return }
+                if item.isAccessibilityElement() || object is DrawnElement {
+                    let frame = item.accessibilityFrame()
+                    lines.append(String(repeating: "  ", count: depth) + "\(item.accessibilityRole()?.rawValue ?? "?") “\(item.accessibilityLabel() ?? "")”"
+                        + (item.isAccessibilitySelected() ? " selected" : "") + " \(Int(frame.minX)),\(Int(frame.minY)) \(Int(frame.width))x\(Int(frame.height))")
+                }
+                for child in item.accessibilityChildren() ?? [] { walk(child, depth: depth + 1) }
+            }
+            if let content = window.contentView { walk(content, depth: 0) }
+            let frame = window.frame
+            log("ax: window \(Int(frame.minX)),\(Int(frame.minY)) \(Int(frame.width))x\(Int(frame.height))\n" + lines.joined(separator: "\n"))
+        }
+        // Presses the selected row the way Voice Control or VoiceOver would.
+        listen("axpress") {
+            guard let window = NSApp.window(withWindowNumber: launcher.windowNumber) else { return }
+            func find(_ element: Any, depth: Int) -> DrawnElement? {
+                if let drawn = element as? DrawnElement { return drawn.isAccessibilitySelected() ? drawn : nil }
+                guard depth < 8, let item = element as? NSAccessibilityProtocol else { return nil }
+                for child in item.accessibilityChildren() ?? [] { if let found = find(child, depth: depth + 1) { return found } }
+                return nil
+            }
+            if let content = window.contentView, let element = find(content, depth: 0) {
+                log("ax press: \(element.accessibilityLabel() ?? "") -> \(element.accessibilityPerformPress())")
+            }
+        }
         listen("frontwindow") {
             let ours = NSApp.windows.filter { $0.isVisible && $0.canBecomeMain }.map { "\($0.title) key=\($0.isKeyWindow)" }
             log("windows: \(ours) active=\(NSApp.isActive) frontmost=\(NSWorkspace.shared.frontmostApplication?.localizedName ?? "")")

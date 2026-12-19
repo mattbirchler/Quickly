@@ -91,6 +91,7 @@ final class EmojiGridView: NSView {
         scroll = 0
         toneChoices = []
         refresh()
+        if items.isEmpty { Spoken.say(message.stringValue, in: self, afterTyping: true) } else { speakSelection(afterTyping: true) }
     }
 
     // MARK: Moving
@@ -99,6 +100,7 @@ final class EmojiGridView: NSView {
         if isChoosingTone {
             toneSelection = min(max(toneSelection + dx, 0), toneChoices.count - 1)
             refresh()
+            Spoken.say(Self.toneNames[toneSelection], in: self)
             return
         }
         guard !items.isEmpty else { return }
@@ -118,6 +120,7 @@ final class EmojiGridView: NSView {
         if top < scroll { scroll = top }
         if top + Self.cellHeight > scroll + visible { scroll = top + Self.cellHeight - visible }
         refresh()
+        speakSelection()
     }
 
     // MARK: Picking
@@ -138,6 +141,7 @@ final class EmojiGridView: NSView {
         toneChoices = [emoji.character] + emoji.tones
         toneSelection = store.tone(for: emoji)
         refresh()
+        Spoken.say("Skin tones, \(Self.toneNames[toneSelection])", in: self)
         return true
     }
 
@@ -145,6 +149,66 @@ final class EmojiGridView: NSView {
         toneChoices = []
         refresh()
     }
+
+    // MARK: Accessibility
+
+    /// The six forms in the skin tone chooser, in the order shown.
+    static let toneNames = ["Default", "Light skin tone", "Medium-light skin tone", "Medium skin tone", "Medium-dark skin tone", "Dark skin tone"]
+
+    /// The emoji on screen as elements, made when something asks for them.
+    private var elements: [DrawnElement]?
+
+    private func name(at position: Int) -> String {
+        store.index.all[items[position]].name
+    }
+
+    private func speakSelection(afterTyping: Bool = false) {
+        guard Spoken.isOn, !isHiddenOrHasHiddenAncestor, items.indices.contains(selection) else { return }
+        Spoken.say(name(at: selection), in: self, afterTyping: afterTyping)
+        NSAccessibility.post(element: self, notification: afterTyping ? .layoutChanged : .selectedChildrenChanged)
+    }
+
+    private func screenRect(inGrid rect: NSRect) -> NSRect {
+        screenRect(rect.offsetBy(dx: gridRect.minX, dy: gridRect.minY))
+    }
+
+    private func cellElements() -> [DrawnElement] {
+        if let elements { return elements }
+        var made: [DrawnElement] = []
+        if isChoosingTone, items.indices.contains(selection) {
+            // While the chooser is open it's the only thing that takes a press.
+            let emoji = name(at: selection)
+            made = toneChoices.indices.map { tone in
+                DrawnElement(in: self, label: "\(emoji), \(Self.toneNames[min(tone, Self.toneNames.count - 1)])",
+                             frame: { [weak self] in self.map { $0.screenRect(inGrid: $0.toneRect(tone)) } ?? .zero },
+                             selected: { [weak self] in self?.toneSelection == tone },
+                             press: { [weak self] in
+                                 guard let self else { return }
+                                 self.toneSelection = tone
+                                 self.onPickTone?(self.selection, tone)
+                             })
+            }
+        } else if !items.isEmpty {
+            let firstRow = max(0, Int(scroll / Self.cellHeight))
+            let lastRow = Int((scroll + gridRect.height - 1) / Self.cellHeight)
+            let all = store.index.all
+            for position in (firstRow * Self.columns)..<min(items.count, (lastRow + 1) * Self.columns) {
+                let emoji = all[items[position]]
+                made.append(DrawnElement(in: self, label: emoji.name, help: emoji.hasTones ? "Has skin tones" : nil,
+                                         frame: { [weak self] in self.map { $0.screenRect(inGrid: $0.cellRect(position)) } ?? .zero },
+                                         selected: { [weak self] in self?.selection == position },
+                                         press: { [weak self] in self?.onPick?(position, false) }))
+            }
+        }
+        elements = made
+        return made
+    }
+
+    override func isAccessibilityElement() -> Bool { true }
+    override func accessibilityRole() -> NSAccessibility.Role? { .list }
+    override func accessibilityLabel() -> String? { isChoosingTone ? "Skin tones" : "Emoji" }
+    override func accessibilityChildren() -> [Any]? { cellElements() }
+    override func accessibilitySelectedChildren() -> [Any]? { cellElements().filter { $0.isAccessibilitySelected() } }
 
     // MARK: Layout
 
@@ -179,6 +243,7 @@ final class EmojiGridView: NSView {
 
     /// Puts the current state on the layers and the bar.
     func refresh() {
+        elements = nil
         guard bounds.width > 0 else { return }
         let all = store.index.all
         var shown: [EmojiCellsView.Cell] = []

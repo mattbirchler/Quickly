@@ -69,18 +69,67 @@ final class ResultsView: NSView {
         // steal the selection until it moves.
         hoverEnabled = false
         needsDisplay = true
+        elements = nil
+        if rows.isEmpty { Spoken.forget() } else { speakSelection(afterTyping: true) }
     }
 
     func select(_ index: Int) {
         guard rows.indices.contains(index), selection != index else { return }
         selection = index
         needsDisplay = true
+        speakSelection()
     }
 
     func moveSelection(by delta: Int) {
         guard !rows.isEmpty else { return }
         selection = (selection + delta + rows.count) % rows.count
         needsDisplay = true
+        speakSelection()
+    }
+
+    // MARK: Accessibility
+
+    /// The rows as elements, made the first time something asks for them.
+    private var elements: [DrawnElement]?
+
+    /// What VoiceOver says for a row: its name, what kind of thing it is,
+    /// and whether it's running.
+    static func spokenText(for row: LauncherRow) -> String {
+        // Key hints are drawn as symbols, which don't read well aloud.
+        let detail = [("⇧", "Shift "), ("⌃", "Control "), ("⌥", "Option "), ("⌘", "Command "), ("↩", "Return")]
+            .reduce(row.detail) { $0.replacingOccurrences(of: $1.0, with: $1.1) }
+        return ([row.title, detail] + (row.isRunning ? ["running"] : [])).filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+
+    private func speakSelection(afterTyping: Bool = false) {
+        guard Spoken.isOn, let row = selectedRow else { return }
+        Spoken.say(Self.spokenText(for: row), in: self, afterTyping: afterTyping)
+        NSAccessibility.post(element: self, notification: afterTyping ? .layoutChanged : .selectedChildrenChanged)
+    }
+
+    private func rowFrame(_ index: Int) -> NSRect {
+        NSRect(x: 0, y: Self.padding + CGFloat(index) * Self.rowHeight, width: bounds.width, height: Self.rowHeight)
+    }
+
+    private func rowElements() -> [DrawnElement] {
+        if let elements { return elements }
+        let made = rows.indices.map { index in
+            DrawnElement(in: self, label: Self.spokenText(for: rows[index]),
+                         frame: { [weak self] in self.map { $0.screenRect($0.rowFrame(index)) } ?? .zero },
+                         selected: { [weak self] in self?.selection == index },
+                         press: { [weak self] in self?.onActivate?(index) })
+        }
+        elements = made
+        return made
+    }
+
+    override func isAccessibilityElement() -> Bool { !rows.isEmpty }
+    override func accessibilityRole() -> NSAccessibility.Role? { .list }
+    override func accessibilityLabel() -> String? { "Results" }
+    override func accessibilityChildren() -> [Any]? { rowElements() }
+    override func accessibilitySelectedChildren() -> [Any]? {
+        let all = rowElements()
+        return all.indices.contains(selection) ? [all[selection]] : []
     }
 
     var selectedRow: LauncherRow? {

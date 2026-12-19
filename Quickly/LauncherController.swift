@@ -107,6 +107,10 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         divider.borderWidth = 0
         divider.fillColor = NSColor.labelColor.withAlphaComponent(0.10)
         divider.isHidden = true
+        // Decoration and the development timing line: nothing for VoiceOver to stop on.
+        divider.setAccessibilityElement(false)
+        footer.cell?.setAccessibilityElement(false)
+        setFieldLabel("Search apps, files and skills")
         footer.font = .monospacedDigitSystemFont(ofSize: 10, weight: .regular)
         footer.textColor = .tertiaryLabelColor
         footer.alignment = .right
@@ -177,6 +181,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         if mode != self.mode {
             self.mode = mode
             field.placeholderAttributedString = QueryField.placeholder(mode == .emoji ? "Search emoji" : "Search or calculate")
+            setFieldLabel(mode == .emoji ? "Search emoji" : "Search apps, files and skills")
         }
         if mode == .emoji { grid.pickLabel = Paster.isAllowed ? "Paste" : "Copy" }
         field.stringValue = ""
@@ -648,12 +653,20 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
                                  (drawn - updated) * 1000, (sent - drawn) * 1000))
     }
 
+    /// A text field's cell is what assistive apps ask, so the name goes on both.
+    private func setFieldLabel(_ label: String) {
+        field.setAccessibilityLabel(label)
+        field.cell?.setAccessibilityLabel(label)
+    }
+
     func pickSelection() {
         if showsGrid { grid.activate(choosingTone: false) } else { activate(row: results.selection) }
     }
 
     func chooseTone() { grid.activate(choosingTone: true) }
-    func moveInGrid(dx: Int, dy: Int) { grid.move(dx: dx, dy: dy) }
+    func moveInGrid(dx: Int, dy: Int) {
+        if showsGrid { grid.move(dx: dx, dy: dy) } else if dy != 0 { results.moveSelection(by: dy) }
+    }
 
     var rowTitles: [String] { results.rows.map(\.title) }
     var windowNumber: Int { panel.windowNumber }
