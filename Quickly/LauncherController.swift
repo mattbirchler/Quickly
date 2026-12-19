@@ -35,7 +35,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
     private var showsGrid = false
     private let grid: EmojiGridView
     private let panel = LauncherPanel()
-    private let glass = NSVisualEffectView()
+    private let glass = NSView()
     private let voice = Dictation()
     private let voiceButton = VoiceButton()
     private let content = FlippedView()
@@ -102,9 +102,6 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
     }
 
     private func buildViews() {
-        glass.blendingMode = .behindWindow
-        glass.material = .popover
-        glass.state = .active
         glass.wantsLayer = true
         glass.layer?.cornerRadius = 22
         glass.layer?.masksToBounds = true
@@ -403,7 +400,9 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
                                              attributes: [.font: QueryField.textFont, .foregroundColor: QuicklyStyle.text])
         let start = selection.location + (words.hasPrefix(" ") ? 1 : 0) + stable.utf16.count
         let end = selection.location + words.utf16.count
-        line.addAttribute(.foregroundColor, value: QuicklyStyle.highlight, range: NSRange(location: start, length: end - start))
+        line.addAttributes([.foregroundColor: QuicklyStyle.muted,
+                            .underlineStyle: NSUnderlineStyle.single.union(.patternDot).rawValue],
+                           range: NSRange(location: start, length: end - start))
         preview.attributedStringValue = line
         preview.isHidden = false
         editorContainer.alphaValue = 0
@@ -812,7 +811,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
 final class FlippedView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 21.5, yRadius: 21.5)
-        QuicklyStyle.surface.withAlphaComponent(0.94).setFill()
+        QuicklyStyle.surface.setFill()
         path.fill()
         NSColor.labelColor.withAlphaComponent(0.13).setStroke()
         path.stroke()

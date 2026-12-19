@@ -14,7 +14,7 @@ struct Toast {
     var action: Action?
     /// Shows the seconds left, for a trusted skill about to run.
     var countsDown = false
-    /// Orange, for something risky that's about to happen by itself.
+    /// A strong outline for risky actions that are about to run automatically.
     var isWarning = false
     /// Called when the time runs out without a click, a shortcut or a dismissal.
     var onExpire: (() -> Void)?
@@ -312,12 +312,9 @@ private final class ToastCard: NSView {
         QuicklyStyle.surface.setFill()
         let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: cornerRadius, yRadius: cornerRadius)
         shape.fill()
-        NSColor.labelColor.withAlphaComponent(0.14).setStroke()
+        shape.lineWidth = isWarning ? 2 : 1
+        QuicklyStyle.highlight.withAlphaComponent(isWarning ? 0.9 : 0.14).setStroke()
         shape.stroke()
-        if isWarning {
-            NSColor.systemOrange.withAlphaComponent(0.20).setFill()
-            shape.fill()
-        }
         if !keyFrame.isEmpty {
             NSColor.labelColor.withAlphaComponent(0.08).setFill()
             NSBezierPath(roundedRect: keyFrame, xRadius: 6, yRadius: 6).fill()

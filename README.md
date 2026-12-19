@@ -8,7 +8,7 @@ What works today:
 
 - **Launcher.** Apps, System Settings panes, math, unit conversion, and files by name. Option-Space opens it.
 - **Dictation.** Hold Space after pressing Option-Space, speak, then release Space. If you change your launcher shortcut, hold that shortcut instead. For hands-free dictation, click the microphone or press Command-D in Quickly, then repeat to finish. Escape cancels. A preview appears as you speak. The final text replaces the selection in one edit and waits for you to pick a result.
-- **Appearance.** Settings → General follows the system by default. Light and Dark use palettes inspired by Workbench’s Clean Slate and Northern Lights.
+- **Appearance.** Settings → General follows the system by default. Light and Dark both use grayscale controls. A dotted underline marks words that may change during dictation.
 - **Emoji picker.** Control-Command-Space, or type `:` in the launcher. Picks paste into the app in front.
 - **Skills.** Type a request ("turn off my computer in 10 minutes") and choose Ask Claude. Claude Code writes a small script in a locked-down session that can't run anything. You read it on a review card, then run it. Next time, the same kind of request reuses the skill with new values.
 - **Panel skills.** Requests that want something on screen ("a 4-minute tea timer with big green numbers") become a small floating panel drawn with HTML, in a sandbox with no network and no file access.

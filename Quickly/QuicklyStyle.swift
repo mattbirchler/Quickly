@@ -15,25 +15,20 @@ enum Appearance: String, CaseIterable {
 }
 
 enum QuicklyStyle {
-    // Clean Slate and Northern Lights with a shared green accent. Resolve at draw time
-    // so existing windows change along with the system or the app override.
-    private static func pair(_ light: Int, _ dark: Int) -> NSColor {
+    // Resolve gray levels at draw time so open windows follow appearance changes.
+    private static func gray(_ light: UInt8, _ dark: UInt8) -> NSColor {
         NSColor(name: nil) { appearance in
             let value = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
-            return NSColor(srgbRed: CGFloat(value >> 16) / 255,
-                           green: CGFloat((value >> 8) & 255) / 255,
-                           blue: CGFloat(value & 255) / 255, alpha: 1)
+            let channel = CGFloat(value) / 255
+            return NSColor(srgbRed: channel, green: channel, blue: channel, alpha: 1)
         }
     }
 
-    static let surface = pair(0xFFFFFF, 0x111522)
-    static let text = pair(0x202227, 0xD8E0F0)
-    static let muted = pair(0x505866, 0xB2BED4)
-    static let highlight = pair(0x006446, 0x7CF0C0)
-    static let selected = pair(0xD8F1E6, 0x1B3C38)
-    static let recording = pair(0xA0152D, 0xFFA4B6)
-    static let stringColor = Color(nsColor: pair(0x166C38, 0x7CE0A8))
-    static let variableColor = Color(nsColor: pair(0x6835A9, 0xC8A6FF))
+    static let surface = gray(0xFC, 0x19)
+    static let text = gray(0x20, 0xED)
+    static let muted = gray(0x52, 0xBF)
+    static let highlight = gray(0x14, 0xFA)
+    static let selected = gray(0xDD, 0x3C)
     static let canvas = Color(nsColor: surface)
     static let ink = Color(nsColor: text)
     static let secondary = Color(nsColor: muted)
@@ -86,17 +81,17 @@ struct ActionStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         let primary = kind == .primary
-        let ink: Color = primary ? QuicklyStyle.canvas : configuration.role == .destructive ? Color(nsColor: QuicklyStyle.recording) : QuicklyStyle.ink
+        let ink = primary ? QuicklyStyle.canvas : QuicklyStyle.ink
         let fill: Color = primary ? QuicklyStyle.accent : Color.primary.opacity(kind == .secondary ? 0.065 : 0)
         let shape = RoundedRectangle(cornerRadius: kind == .row ? 9 : 7)
         configuration.label
-            .font(.system(size: 12, weight: .medium))
+            .font(.system(size: 12, weight: configuration.role == .destructive ? .bold : .medium))
             .foregroundStyle(ink)
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
             .background(fill, in: shape)
-            .background(Color.primary.opacity(configuration.isPressed ? 0.13 : hover ? 0.065 : 0), in: shape)
-            .overlay(shape.strokeBorder(QuicklyStyle.line.opacity(kind == .secondary ? 1 : 0)))
+            .background(QuicklyStyle.ink.opacity(configuration.isPressed ? 0.085 : hover ? 0.05 : 0), in: shape)
+            .overlay(shape.strokeBorder(configuration.role == .destructive ? QuicklyStyle.secondary : QuicklyStyle.line.opacity(kind == .secondary ? 1 : 0)))
             .contentShape(shape)
             .opacity(!enabled ? 0.42 : primary && (hover || configuration.isPressed) ? 0.93 : 1)
             .onHover { hover = $0 }

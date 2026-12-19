@@ -94,6 +94,7 @@ final class QueryField: NSTextField {
 /// A local shortcut that stays visible while typing. Clicking it should
 /// leave the insertion point and selected text in the field editor.
 final class VoiceButton: NSButton {
+    private var listening = false
     override var acceptsFirstResponder: Bool { false }
 
     func display(_ phase: Dictation.Phase, progress: String?, held: Bool) {
@@ -108,7 +109,8 @@ final class VoiceButton: NSButton {
         imagePosition = .imageLeading
         imageHugsTitle = true
         image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
-        let ink: NSColor = phase == .listening ? QuicklyStyle.recording : QuicklyStyle.highlight
+        listening = phase == .listening
+        let ink = listening ? QuicklyStyle.surface : QuicklyStyle.highlight
         contentTintColor = ink
         attributedTitle = NSAttributedString(string: " " + caption, attributes: [
             .font: NSFont.systemFont(ofSize: 13, weight: .medium), .foregroundColor: ink
@@ -119,7 +121,8 @@ final class VoiceButton: NSButton {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        (contentTintColor ?? QuicklyStyle.highlight).withAlphaComponent(isHighlighted ? 0.17 : 0.085).setFill()
+        let opacity: CGFloat = listening ? (isHighlighted ? 0.87 : 1) : (isHighlighted ? 0.17 : 0.085)
+        QuicklyStyle.highlight.withAlphaComponent(opacity).setFill()
         NSBezierPath(roundedRect: bounds, xRadius: 9, yRadius: 9).fill()
         super.draw(dirtyRect)
     }

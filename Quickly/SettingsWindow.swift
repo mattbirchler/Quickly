@@ -197,12 +197,12 @@ private struct SettingsView: View {
                     combo = hotkeys.combo
                 }
             }
-            if !hotkeyNote.isEmpty { Text(hotkeyNote).foregroundStyle(.red) }
+            if !hotkeyNote.isEmpty { Label(hotkeyNote, systemImage: "exclamationmark.triangle.fill").fontWeight(.medium) }
             note("To use ⌘Space, first turn off the Spotlight shortcut in System Settings → Keyboard → Keyboard Shortcuts.")
             Divider()
             SettingRow("Appearance") {
                 ChoiceBar(selection: $appearance, items: Appearance.allCases.map { ($0.rawValue, $0) })
-                    .help("Clean Slate in light mode, Northern Lights in dark mode")
+                    .help("System follows your Mac’s light or dark appearance.")
             }
             Divider()
             SettingRow("Open at login") {
@@ -269,7 +269,7 @@ private struct SettingsView: View {
                     emojiCombo = emojiHotkeys.combo
                 }
             }
-            if !emojiHotkeyNote.isEmpty { Text(emojiHotkeyNote).foregroundStyle(.red) }
+            if !emojiHotkeyNote.isEmpty { Label(emojiHotkeyNote, systemImage: "exclamationmark.triangle.fill").fontWeight(.medium) }
             Divider()
             SettingRow("Default skin tone") {
                 ChoiceBar(selection: $tone, items: ["👋", "👋🏻", "👋🏼", "👋🏽", "👋🏾", "👋🏿"].enumerated().map { ($1, $0) })

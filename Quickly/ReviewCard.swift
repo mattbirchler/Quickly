@@ -458,9 +458,8 @@ private struct ReviewView: View {
                     VStack(alignment: .leading, spacing: 3) {
                         control(for: parameter)
                         if let problem = model.problem(for: parameter) {
-                            Text(problem)
-                                .font(.system(size: 11))
-                                .foregroundStyle(.red)
+                            Label(problem, systemImage: "exclamationmark.circle.fill")
+                                .font(.system(size: 11, weight: .medium))
                         }
                     }
                 }
@@ -493,12 +492,20 @@ private struct ReviewView: View {
         }
     }
 
-    private var riskColor: Color {
-        switch model.risk.level {
-        case .low: .green
-        case .medium: .yellow
-        case .high: .orange
+    private var riskBadge: some View {
+        let (title, symbol) = switch model.risk.level {
+        case .low: ("Low risk", "checkmark.shield")
+        case .medium: ("Medium risk", "exclamationmark.triangle")
+        case .high: ("High risk", "exclamationmark.triangle.fill")
         }
+        let high = model.risk.level == .high
+        return Label(title, systemImage: symbol)
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(high ? QuicklyStyle.canvas : QuicklyStyle.ink)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(high ? QuicklyStyle.accent : QuicklyStyle.subtle, in: RoundedRectangle(cornerRadius: 7))
+            .fixedSize()
     }
 
     private func choice(_ parameter: SkillParameter, values: [String], labels: [String: String]?, text: Binding<String>) -> some View {
@@ -519,12 +526,7 @@ private struct ReviewView: View {
     private var facts: some View {
         VStack(alignment: .leading, spacing: 7) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(model.risk.level == .high ? "High risk" : model.risk.level == .medium ? "Medium risk" : "Low risk")
-                    .font(.system(size: 11, weight: .semibold))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(riskColor.opacity(0.22), in: RoundedRectangle(cornerRadius: 7))
-                    .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(riskColor.opacity(0.55)))
+                riskBadge
                 if !model.risk.reasons.isEmpty {
                     Text(model.risk.reasons.joined(separator: ". ") + ".")
                         .foregroundStyle(QuicklyStyle.secondary)
@@ -656,7 +658,8 @@ private struct ReviewView: View {
                     ForEach(Array(model.changes.enumerated()), id: \.offset) { _, change in
                         Text(change.sign + " " + change.line)
                             .font(.system(size: 11.5, design: .monospaced))
-                            .foregroundStyle(change.sign == "+" ? Color.green : Color.red)
+                            .foregroundStyle(change.sign == "+" ? QuicklyStyle.ink : QuicklyStyle.secondary)
+                            .fontWeight(change.sign == "+" ? .semibold : .regular)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }

@@ -73,14 +73,14 @@ final class SkillsBrowserModel {
     }
 
     /// "New", "Edited by you", "Imported", "Broken".
-    func badges(for skill: Skill) -> [(text: String, color: Color)] {
+    func badges(for skill: Skill) -> [String] {
         let center = SkillCenter.shared
-        var badges: [(String, Color)] = []
-        if center.brokenReasons[skill.id] != nil { badges.append(("Broken", .red)) }
-        if center.isEdited(skill) { badges.append(("Edited by you", .blue)) }
-        if center.states[skill.id]?.isImported == true { badges.append(("Imported", .purple)) }
-        if center.states[skill.id]?.lastRun == nil, center.brokenReasons[skill.id] == nil { badges.append(("New", .green)) }
-        if center.isTrusted(skill) { badges.append(("Trusted", .orange)) }
+        var badges: [String] = []
+        if center.brokenReasons[skill.id] != nil { badges.append("Broken") }
+        if center.isEdited(skill) { badges.append("Edited by you") }
+        if center.states[skill.id]?.isImported == true { badges.append("Imported") }
+        if center.states[skill.id]?.lastRun == nil, center.brokenReasons[skill.id] == nil { badges.append("New") }
+        if center.isTrusted(skill) { badges.append("Trusted") }
         return badges
     }
 }
@@ -414,7 +414,7 @@ private struct ActivityDetail: View {
 
 private struct SkillRow: View {
     let skill: Skill
-    let badges: [(text: String, color: Color)]
+    let badges: [String]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
@@ -422,12 +422,12 @@ private struct SkillRow: View {
                 .font(.system(size: 13, weight: .medium))
                 .lineLimit(1)
             HStack(spacing: 4) {
-                ForEach(badges, id: \.text) { badge in
-                    Text(badge.text)
+                ForEach(badges, id: \.self) { badge in
+                    Text(badge)
                         .font(.system(size: 10, weight: .medium))
                         .padding(.horizontal, 5)
                         .padding(.vertical, 1)
-                        .background(badge.color.opacity(0.18), in: Capsule())
+                        .background(QuicklyStyle.ink.opacity(0.09), in: Capsule())
                 }
                 if let last = SkillCenter.shared.states[skill.id]?.lastRun {
                     Text("Ran " + last.formatted(.relative(presentation: .named)))
@@ -500,7 +500,8 @@ private struct SkillDetail: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.red.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+        .plate(radius: 10)
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(QuicklyStyle.secondary))
     }
 
     private var buttons: some View {
@@ -637,7 +638,7 @@ private struct SkillDetail: View {
     }
 }
 
-/// Light coloring for a shell script: comments, strings, variables.
+/// Use contrast and weight to distinguish shell syntax in both appearances.
 enum ScriptColors {
     static func attributed(_ script: String) -> AttributedString {
         var result = AttributedString()
@@ -646,25 +647,27 @@ enum ScriptColors {
             let trimmed = line.drop { $0 == " " || $0 == "\t" }
             if trimmed.hasPrefix("#") || trimmed.hasPrefix("--") {
                 var comment = AttributedString(line)
-                comment.foregroundColor = .secondary
+                comment.foregroundColor = QuicklyStyle.secondary
+                comment.inlinePresentationIntent = .emphasized
                 result += comment
                 continue
             }
             var piece = AttributedString(line)
-            color(&piece, in: line, pattern: #""[^"\n]*"|'[^'\n]*'"#, with: QuicklyStyle.stringColor)
-            color(&piece, in: line, pattern: #"\$\{?[A-Za-z_][A-Za-z0-9_]*\}?"#, with: QuicklyStyle.variableColor)
+            color(&piece, in: line, pattern: #""[^"\n]*"|'[^'\n]*'"#, with: QuicklyStyle.secondary)
+            color(&piece, in: line, pattern: #"\$\{?[A-Za-z_][A-Za-z0-9_]*\}?"#, with: QuicklyStyle.accent, bold: true)
             result += piece
         }
         return result
     }
 
-    private static func color(_ piece: inout AttributedString, in line: String, pattern: String, with color: Color) {
+    private static func color(_ piece: inout AttributedString, in line: String, pattern: String, with color: Color, bold: Bool = false) {
         guard let regex = try? NSRegularExpression(pattern: pattern) else { return }
         for match in regex.matches(in: line, range: NSRange(line.startIndex..., in: line)) {
             guard let range = Range(match.range, in: line),
                   let lower = AttributedString.Index(range.lowerBound, within: piece),
                   let upper = AttributedString.Index(range.upperBound, within: piece) else { continue }
             piece[lower..<upper].foregroundColor = color
+            if bold { piece[lower..<upper].inlinePresentationIntent = .stronglyEmphasized }
         }
     }
 }
