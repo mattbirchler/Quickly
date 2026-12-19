@@ -103,7 +103,7 @@ dd { margin: 2px 0 0; color: var(--muted); max-width: 68ch; }
 
 <script>
 // Status: "done", "doing", "todo". Edit these arrays to update the page.
-const NOW = "The build loop (Phase 2) works end to end: type a request, Claude Code builds a skill in the background, a toast offers the review, and Run starts it with a countdown in the menu bar. One thing needs you: macOS is asking whether Quickly may control System Events. Allow it and the shutdown skill can finish its run. Next is reuse (Phase 3).";
+const NOW = "Reuse (Phase 3) works: a request is matched to a saved skill on this Mac, the card opens with the arguments filled in, trusted skills run after a countdown, and Fix it repairs a failed skill. Two things need you: answer the System Events prompt so the shutdown skill can run, and pick the default matcher (the numbers are under Decisions). Next is the skills browser (Phase 4).";
 const UPDATED = "Dec 19, 2026";
 
 const PHASES = [
@@ -142,11 +142,14 @@ const PHASES = [
     ["todo", "Needs you: allow Quickly to control System Events, then run the skill", "The run stopped at macOS's permission prompt, which is yours to answer. I cancelled it there. I have not let a shutdown countdown reach zero, and won't"],
   ]},
   { id: "Phase 3", name: "Reuse", tasks: [
-    ["todo", "Local router on Apple's on-device model"],
-    ["todo", "Evaluation set and report"],
-    ["todo", "Reuse, missing argument, and extend decisions"],
-    ["todo", "Trusted skills with a countdown"],
-    ["todo", "Fix it for failed skills"],
+    ["done", "Router on Apple's on-device model, behind a model interface", "Apple, Claude and Ollama all plug into the same protocol. The model only picks a skill and copies words out of the request. The app turns forty minutes or an hour and a half into numbers"],
+    ["done", "The app checks the model's work", "A value that isn't in the request is thrown out, a clock time for a minutes field becomes an extend, and a question goes to an answer. This took Apple's model from 79% to 94% right"],
+    ["done", "Evaluation set and report", "104 requests against 15 starter skills. Run it with swift run quickly-eval apple (or claude, or ollama with a model name)"],
+    ["done", "Reuse, missing argument, and extend", "shut down my computer in 40 minutes opens the card with 40. shut down later opens it with Minutes empty and focused. shut down at 11 pm starts an extend that keeps version 1"],
+    ["done", "Trusted skills with a countdown", "3 seconds, or 10 and orange for a risky one. Command-Return runs now, Command-Escape or a click cancels. Trust is tied to the exact script, so any edit turns it off. Checked with a stand-in skill"],
+    ["done", "Fix it", "A broken test skill failed, Fix it sent it to Claude, the card showed the one-line diff, and Run Again worked. The failed version stays in versions/"],
+    ["done", "Short answers for questions", "A question isn't an action, so it gets three sentences from Claude in a small card"],
+    ["todo", "Needs you: choose the default matcher", "Apple's model misses your bar on all four measures and Claude misses it on speed. Today Apple goes first and Claude double-checks. See Decisions"],
   ]},
   { id: "Phase 4", name: "Skills browser, editing, sharing", tasks: [
     ["todo", "Skills browser window"],
@@ -165,6 +168,10 @@ const PHASES = [
 
 // [file, title, caption]. Files sit in shots/ beside this page.
 const SHOTS = [
+  ["reuse.png", "Reuse.", "shut down later matched the saved skill in about two seconds. Minutes wasn't in the request, so the field is empty and focused, with the default showing."],
+  ["trusted-toast.png", "Trusted skill.", "A trusted skill counts down instead of asking. Command-Return runs it now. Command-Escape or a click stops it."],
+  ["fix-toast.png", "A failed run.", "The toast offers Fix it. For a missing permission it offers Open Settings instead."],
+  ["fix-review.png", "Fix it.", "Claude's repair of a skill I broke on purpose: the cause, the line that changed, and Run Again."],
   ["ask.png", "Ask Claude.", "A sentence isn't an app name, so the Ask Claude row is already selected. Return hands it over."],
   ["ask-note.png", "Handed off.", "The panel is free at once and closes by itself a moment later. The build carries on in the background."],
   ["ready-toast.png", "Ready toast.", "Slides in when the skill is built. Command-Return or a click opens the review. Nothing runs from the toast."],
@@ -194,6 +201,7 @@ const SPEED = [
 ];
 
 const DECISIONS = [
+  ["Needs your call: which model matches requests", "On 104 test requests, Apple's on-device model got the right decision 94.2% of the time, the right arguments 89.3%, and wrongly reused a skill once in 29 (3.4%), at 1.3 s median and 1.6 s at the 95th percentile. Claude (haiku) got 97.1%, 97.3% and 0%, at 2.2 s and 3.1 s. Your bar was 95%, 95%, 2% and 1 s, so neither clears it, and Ollama isn't installed to try a stronger local model. For now Apple goes first, so a reuse needs no network, and Claude takes a second look before any build and before a trusted skill runs by itself. Settings has the switch for fully offline."],
   ["A build may only run commands spelled out exactly", "Claude Code's Bash rules match text, so a pattern like zsh -n * would also allow zsh -n +n run.zsh, which runs the script. The build gets a short list of exact commands (the syntax checks, sw_vers) and a few read-only ones, and nobody is there to approve anything else."],
   ["Claude writes files, not a blob of JSON", "The skill comes back as real files in the job folder, which the app then reads and checks itself: manifest, syntax, risk. If a check fails, Claude gets one more try with what was wrong."],
   ["Quitting Quickly ends running skills", "A shutdown timer that outlives the app would have no Cancel. Quit, kill and log out all stop skills first. A crash is the one case that can't, and is still open."],
