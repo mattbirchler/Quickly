@@ -103,14 +103,14 @@ dd { margin: 2px 0 0; color: var(--muted); max-width: 68ch; }
 
 <script>
 // Status: "done", "doing", "todo". Edit these arrays to update the page.
-const NOW = "The launcher opens with Option-Space, finds apps and settings, and switches to them. Next: the calculator, then the menu bar and Settings window.";
+const NOW = "Phase 0 and Phase 1 are built and every speed target is met. Next up is the emoji picker (Phase 1b), then the build loop with Claude (Phase 2).";
 const UPDATED = "Dec 19, 2026";
 
 const PHASES = [
   { id: "Phase 0", name: "Spike: Claude Code from the app", tasks: [
-    ["todo", "Find the claude command from a Mac app", "Known folders first, then the login shell, with a manual override"],
-    ["todo", "One structured call with JSON output and a schema"],
-    ["todo", "Clear messages for not installed, not signed in, and usage limit reached"],
+    ["done", "Find the claude command from a Mac app", "Known folders first, then the login shell, with a manual override"],
+    ["done", "One structured call with JSON output and a schema"],
+    ["done", "Clear messages for not installed, not signed in, and usage limit reached"],
   ]},
   { id: "Phase 1", name: "Launcher core", tasks: [
     ["done", "Project scaffold that builds from the command line", "make build, make test, make run, make bench"],
@@ -118,9 +118,9 @@ const PHASES = [
     ["done", "App index", "Installed and running apps, icons kept warm, new installs picked up without a restart"],
     ["done", "Option-Space hotkey and the launcher panel", "Glass panel, 96% to 100% spring in, quick fade out, Command-1 to 9 to pick a row"],
     ["done", "Switch to or launch an app with Return"],
-    ["doing", "Calculator and unit conversion"],
+    ["done", "Calculator and unit conversion", "Hand-written parser with percent math, and exact unit factors for 12 kinds of unit"],
     ["done", "System Settings panes as results", "43 panes, with their real icons and extra keywords like wifi or dark mode"],
-    ["todo", "Menu bar item and Settings window", "Hotkey recorder and launch at login"],
+    ["done", "Menu bar item and Settings window", "Hotkey recorder and launch at login"],
     ["done", "Timing overlay for development builds", "The small numbers at the bottom right of the panel"],
   ]},
   { id: "Phase 1b", name: "Emoji picker", tasks: [
@@ -159,6 +159,10 @@ const PHASES = [
 
 // [file, title, caption]. Files sit in shots/ beside this page.
 const SHOTS = [
+  ["calc.png", "Calculator.", "Percent math works the way people write it: (1200/12)+15% is 115. Return copies the answer."],
+  ["convert.png", "Unit conversion.", "72 f in c. Lengths, weights, temperatures, volumes, speeds, areas, time, data sizes and a few more."],
+  ["settings.png", "System Settings panes.", "Typing dark finds Appearance through its keywords. Each pane shows its real icon."],
+  ["settings-window.png", "Settings.", "Change the shortcut, open at login, and check that Claude Code is installed and signed in."],
   ["apps.png", "App search.", "Typing saf. Matched letters are bold, the dot marks running apps, and the keys on the right pick a row. The timing line at the bottom only shows in development builds."],
 ];
 
@@ -166,13 +170,15 @@ const SHOTS = [
 const SPEED = [
   ["Hotkey to field visible and taking keystrokes", "50 ms or less", "16 ms median, 24 ms p95"],
   ["Keystroke to updated app results", "16 ms or less", "1.5 ms median, 3.4 ms p95"],
-  ["Return to target app in front (already running)", "100 ms or less", null],
+  ["Return to target app in front (already running)", "100 ms or less", "11 ms"],
   ["Idle CPU", "Near 0%", "0.0%"],
   ["Idle memory", "Under 100 MB", "42 MB"],
-  ["Cold start to ready", "Under 1 second", null],
+  ["Cold start to ready", "Under 1 second", "0.19 seconds"],
 ];
 
 const DECISIONS = [
+  ["Unit conversion doesn't use Foundation's Measurement", "The spec called for it, but Foundation rounds several factors (a pound is 0.453592 kg there, not 0.45359237). The exact definitions are in the app instead."],
+  ["No Ask Claude row yet", "It arrives with Phase 2, when there is something behind it. Until then anything that isn't an app, a setting or math falls through to Search with Spotlight."],
   ["Opening is about as fast as the display allows", "Of the 16 ms from key press to the panel being on screen, about 4 ms is Quickly's own work. The rest is waiting for the next refresh of a 120 Hz display and the frame it takes to get there."],
   ["The window never resizes", "Resizing a window with glass in it took about 10 ms, enough to notice on the first keystroke. The window is always as tall as the longest list, and only the glass inside it changes size."],
   ["The launcher is drawn in AppKit, not SwiftUI", "The spec puts SwiftUI inside the panel. The field and the results list are on the hot path for every keystroke, so they are custom AppKit views that draw themselves. SwiftUI is used for Settings and other windows where a frame or two does not matter."],

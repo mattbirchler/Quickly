@@ -39,7 +39,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // For scripts/shot.sh and the benchmark: `open Quickly.app --args --debug-commands`.
         if CommandLine.arguments.contains("--debug-commands") {
             DebugCommands.install(launcher: launcher)
-            DebugCommands.log(String(format: "launch: ready %.0f ms after the process started", Self.millisecondsSinceProcessStart()))
+            DebugCommands.log(String(format: "launch: ready %.0f ms after the process started, hotkey %@ %@",
+                                     Self.millisecondsSinceProcessStart(), hotkeys.combo.display,
+                                     hotkeys.isRegistered ? "registered" : "NOT registered"))
         }
     }
 
