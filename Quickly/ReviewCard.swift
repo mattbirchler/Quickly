@@ -392,6 +392,7 @@ private struct ReviewView: View {
                 .accessibilityHidden(true)
         }
         .foregroundStyle(QuicklyStyle.ink)
+        .tint(QuicklyStyle.accent)
         .buttonStyle(ActionStyle())
         .toggleStyle(SwitchStyle())
         .frame(width: 600)

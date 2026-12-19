@@ -15,7 +15,7 @@ enum Appearance: String, CaseIterable {
 }
 
 enum QuicklyStyle {
-    // Workbench’s Clean Slate and Northern Lights. Resolve at draw time
+    // Clean Slate and Northern Lights with a shared green accent. Resolve at draw time
     // so existing windows change along with the system or the app override.
     private static func pair(_ light: Int, _ dark: Int) -> NSColor {
         NSColor(name: nil) { appearance in
@@ -28,12 +28,12 @@ enum QuicklyStyle {
 
     static let surface = pair(0xFFFFFF, 0x111522)
     static let text = pair(0x202227, 0xD8E0F0)
-    static let muted = pair(0x606775, 0xA2AEC7)
-    static let highlight = pair(0x2563EB, 0x7CF0C0)
-    static let selected = pair(0xDBE6FB, 0x283050)
-    static let recording = pair(0xBD2135, 0xFF90A6)
+    static let muted = pair(0x505866, 0xB2BED4)
+    static let highlight = pair(0x006446, 0x7CF0C0)
+    static let selected = pair(0xD8F1E6, 0x1B3C38)
+    static let recording = pair(0xA0152D, 0xFFA4B6)
     static let stringColor = Color(nsColor: pair(0x166C38, 0x7CE0A8))
-    static let variableColor = Color(nsColor: pair(0x2563EB, 0x98BAFF))
+    static let variableColor = Color(nsColor: pair(0x6835A9, 0xC8A6FF))
     static let canvas = Color(nsColor: surface)
     static let ink = Color(nsColor: text)
     static let secondary = Color(nsColor: muted)
@@ -98,7 +98,7 @@ struct ActionStyle: ButtonStyle {
             .background(Color.primary.opacity(configuration.isPressed ? 0.13 : hover ? 0.065 : 0), in: shape)
             .overlay(shape.strokeBorder(QuicklyStyle.line.opacity(kind == .secondary ? 1 : 0)))
             .contentShape(shape)
-            .opacity(!enabled ? 0.42 : primary && (hover || configuration.isPressed) ? 0.85 : 1)
+            .opacity(!enabled ? 0.42 : primary && (hover || configuration.isPressed) ? 0.93 : 1)
             .onHover { hover = $0 }
     }
 }

@@ -414,8 +414,11 @@ private final class EmojiCellsView: NSView {
     private func updateColors() {
         effectiveAppearance.performAsCurrentDrawingAppearance {
             let wash = QuicklyStyle.selected.cgColor
-            highlight.backgroundColor = wash
-            toneHighlight.backgroundColor = wash
+            for selection in [highlight, toneHighlight] {
+                selection.backgroundColor = wash
+                selection.borderColor = QuicklyStyle.highlight.cgColor
+                selection.borderWidth = 1.5
+            }
             toneCard.backgroundColor = QuicklyStyle.surface.cgColor
             toneCard.borderColor = NSColor.labelColor.withAlphaComponent(0.10).cgColor
         }

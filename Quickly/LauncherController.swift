@@ -253,7 +253,10 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         panel.ignoresMouseEvents = false
         panel.makeKeyAndOrderFront(nil)
         if panel.firstResponder !== field.currentEditor() { panel.makeFirstResponder(field) }
-        (field.currentEditor() as? NSTextView)?.insertionPointColor = QuicklyStyle.highlight
+        if let editor = field.currentEditor() as? NSTextView {
+            editor.insertionPointColor = QuicklyStyle.highlight
+            editor.selectedTextAttributes = [.backgroundColor: QuicklyStyle.selected, .foregroundColor: QuicklyStyle.text]
+        }
         animateIn()
         measureFirstFrame()
         // Draw now, inside this event, not when the run loop next gets to it.
