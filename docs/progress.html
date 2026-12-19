@@ -103,7 +103,7 @@ dd { margin: 2px 0 0; color: var(--muted); max-width: 68ch; }
 
 <script>
 // Status: "done", "doing", "todo". Edit these arrays to update the page.
-const NOW = "Setting up the project and the matching engine. No interface to show yet.";
+const NOW = "The launcher opens with Option-Space, finds apps and settings, and switches to them. Next: the calculator, then the menu bar and Settings window.";
 const UPDATED = "Dec 19, 2026";
 
 const PHASES = [
@@ -113,15 +113,15 @@ const PHASES = [
     ["todo", "Clear messages for not installed, not signed in, and usage limit reached"],
   ]},
   { id: "Phase 1", name: "Launcher core", tasks: [
-    ["doing", "Project scaffold that builds from the command line"],
-    ["todo", "Fuzzy matching with frecency", "saf finds Safari, vsc finds Visual Studio Code, and picks are remembered per query"],
-    ["todo", "App index", "Installed and running apps, icons kept warm, new installs picked up without a restart"],
-    ["todo", "Option-Space hotkey and the launcher panel"],
-    ["todo", "Switch to or launch an app with Return"],
-    ["todo", "Calculator and unit conversion"],
-    ["todo", "System Settings panes as results"],
+    ["done", "Project scaffold that builds from the command line", "make build, make test, make run, make bench"],
+    ["done", "Fuzzy matching with frecency", "saf finds Safari, vsc finds Visual Studio Code, and picks are remembered per query"],
+    ["done", "App index", "Installed and running apps, icons kept warm, new installs picked up without a restart"],
+    ["done", "Option-Space hotkey and the launcher panel", "Glass panel, 96% to 100% spring in, quick fade out, Command-1 to 9 to pick a row"],
+    ["done", "Switch to or launch an app with Return"],
+    ["doing", "Calculator and unit conversion"],
+    ["done", "System Settings panes as results", "43 panes, with their real icons and extra keywords like wifi or dark mode"],
     ["todo", "Menu bar item and Settings window", "Hotkey recorder and launch at login"],
-    ["todo", "Timing overlay for development builds"],
+    ["done", "Timing overlay for development builds", "The small numbers at the bottom right of the panel"],
   ]},
   { id: "Phase 1b", name: "Emoji picker", tasks: [
     ["todo", "Control-Command-Space picker with keyword search"],
@@ -158,19 +158,23 @@ const PHASES = [
 ];
 
 // [file, title, caption]. Files sit in shots/ beside this page.
-const SHOTS = [];
+const SHOTS = [
+  ["apps.png", "App search.", "Typing saf. Matched letters are bold, the dot marks running apps, and the keys on the right pick a row. The timing line at the bottom only shows in development builds."],
+];
 
 // [measure, target, measured or null]
 const SPEED = [
-  ["Hotkey to field visible and taking keystrokes", "50 ms or less", null],
-  ["Keystroke to updated app results", "16 ms or less", null],
+  ["Hotkey to field visible and taking keystrokes", "50 ms or less", "16 ms median, 24 ms p95"],
+  ["Keystroke to updated app results", "16 ms or less", "1.5 ms median, 3.4 ms p95"],
   ["Return to target app in front (already running)", "100 ms or less", null],
-  ["Idle CPU", "Near 0%", null],
-  ["Idle memory", "Under 100 MB", null],
+  ["Idle CPU", "Near 0%", "0.0%"],
+  ["Idle memory", "Under 100 MB", "42 MB"],
   ["Cold start to ready", "Under 1 second", null],
 ];
 
 const DECISIONS = [
+  ["Opening is about as fast as the display allows", "Of the 16 ms from key press to the panel being on screen, about 4 ms is Quickly's own work. The rest is waiting for the next refresh of a 120 Hz display and the frame it takes to get there."],
+  ["The window never resizes", "Resizing a window with glass in it took about 10 ms, enough to notice on the first keystroke. The window is always as tall as the longest list, and only the glass inside it changes size."],
   ["The launcher is drawn in AppKit, not SwiftUI", "The spec puts SwiftUI inside the panel. The field and the results list are on the hot path for every keystroke, so they are custom AppKit views that draw themselves. SwiftUI is used for Settings and other windows where a frame or two does not matter."],
   ["No KeyboardShortcuts package", "The hotkey registers through the same Carbon call the package wraps, in about a hundred lines. One less dependency to load at launch."],
   ["A plain status item instead of MenuBarExtra", "Same menu, without loading SwiftUI at startup."],
