@@ -70,6 +70,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         panel.onResignKey = { [weak self] in self?.hide() }
         panel.onQuickPick = { [weak self] in self?.activate(row: $0) }
         panel.onAsk = { [weak self] in self?.ask() }
+        files.onResults = { [weak self] in self?.filesArrived() }
         results.onActivate = { [weak self] in self?.activate(row: $0) }
         IconCache.shared.onUpdate = { [weak self] in
             guard let self, isVisible else { return }
@@ -284,6 +285,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
     // MARK: Typing
 
     func controlTextDidChange(_ notification: Notification) {
+        movedSelection = false
         update(query: field.stringValue)
         (showsGrid ? grid : results).displayIfNeeded()
         if panel.lastKeyDown > 0 {
@@ -295,8 +297,10 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         if showsGrid { return gridCommand(selector) }
         switch selector {
         case #selector(NSResponder.moveDown(_:)):
+            movedSelection = true
             results.moveSelection(by: 1)
         case #selector(NSResponder.moveUp(_:)):
+            movedSelection = true
             results.moveSelection(by: -1)
         // Tab jumps to Ask Claude, wherever the selection is.
         case #selector(NSResponder.insertTab(_:)):
@@ -347,6 +351,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         var selected = 0
         let skills = SkillCenter.shared
         if trimmed.isEmpty {
+            files.stop()
             // Nothing typed: what's waiting for a look, and what's running.
             for job in skills.waiting.prefix(4) {
                 rows.append(LauncherRow(icon: .symbol("sparkles"), title: "Review: " + (job.title ?? job.request),
@@ -377,12 +382,22 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             if "skills".hasPrefix(trimmed.lowercased()), trimmed.count >= 3 {
                 rows.append(LauncherRow(icon: .symbol("bolt.horizontal.fill"), title: "Skills", detail: "Browse and edit", action: .skills))
             }
-            rows.append(LauncherRow(icon: .symbol("magnifyingglass"), title: "Search with Spotlight",
-                                    detail: "Files", action: .spotlight(trimmed)))
+            // Files arrive a moment after typing stops. Until they do, and when there are none, Spotlight is one row away.
+            let found = isAnswered ? [] : files.hits(for: trimmed)
+            if !isAnswered { files.search(trimmed) }
+            for file in found.prefix(max(0, Self.maxRows - rows.count - 1)) {
+                rows.append(LauncherRow(icon: .file(file.path), title: file.name, detail: file.place, action: .file(file.path)))
+            }
+            if found.isEmpty {
+                rows.append(LauncherRow(icon: .symbol("magnifyingglass"), title: "Search with Spotlight",
+                                        detail: "Files", action: .spotlight(trimmed)))
+            } else {
+                IconCache.shared.warm(found.map(\.path))
+            }
             rows.append(LauncherRow(icon: .symbol("sparkles"), title: "Ask Claude", detail: "⌘↩", action: .ask(trimmed)))
             // A sentence is a request, not an app's name. So is anything no app matches.
             let words = trimmed.split(separator: " ").count
-            if !isAnswered, words >= 3 || (hits.isEmpty && saved.isEmpty) {
+            if !isAnswered, words >= 3 || (hits.isEmpty && saved.isEmpty && found.isEmpty) {
                 selected = saved.isEmpty ? rows.count - 1 : hits.count
                 // A request is being typed: have the on-device model loaded
                 // by the time Return is pressed.
@@ -392,8 +407,24 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
                 }
             }
         }
+        // When file rows arrive under a selection the user made, it stays on the row they chose.
+        if let kept = keptSelection, let index = rows.firstIndex(where: { $0.title == kept.title && $0.detail == kept.detail }) { selected = index }
         results.show(rows, selecting: selected)
         layoutContent(listHeight: ResultsView.height(for: rows.count))
+    }
+
+    private let files = FileSearch()
+    private var keptSelection: LauncherRow?
+    /// True once the arrow keys have moved the selection for this text.
+    private var movedSelection = false
+
+    private func filesArrived() {
+        guard panel.isVisible, !showsGrid, mode == .launcher else { return }
+        let text = field.stringValue.trimmingCharacters(in: .whitespaces)
+        guard text == files.text, !files.hits.isEmpty else { return }
+        keptSelection = movedSelection ? results.selectedRow : nil
+        update(query: field.stringValue)
+        keptSelection = nil
     }
 
     private var askRow: Int? {
@@ -402,7 +433,14 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
 
     /// Hands what's typed to Claude, from any row.
     private func ask() {
-        guard !showsGrid, let row = askRow else { return }
+        guard !showsGrid else { return }
+        // On a file, Command-Return shows it in Finder.
+        if case .file(let path) = results.selectedRow?.action {
+            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
+            hideNow()
+            return
+        }
+        guard let row = askRow else { return }
         activate(row: row)
     }
 
@@ -479,6 +517,8 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             return
         case .cancelRun(let id):
             SkillCenter.shared.cancelRun(id)
+        case .file(let path):
+            NSWorkspace.shared.open(URL(fileURLWithPath: path))
         case .skills:
             hideNow()
             SkillsBrowserController.shared.show()

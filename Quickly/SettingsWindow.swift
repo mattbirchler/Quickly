@@ -52,6 +52,7 @@ private struct SettingsView: View {
     @State private var isChecking = false
     @AppStorage(SkillCenter.modelKey) private var buildModel = "sonnet"
     @AppStorage(SkillCenter.fallbackKey) private var usesFallback = true
+    @AppStorage(SkillCenter.budgetKey) private var buildBudget = 3.0
     @State private var trustedSkills: [Skill] = []
     @AppStorage(SkillsBrowserController.editorKey) private var editorPath = ""
 
@@ -136,6 +137,16 @@ private struct SettingsView: View {
                     .foregroundStyle(.secondary)
             }
 
+            Section("Files") {
+                LabeledContent("Documents, Desktop and Downloads") {
+                    Button("Open Privacy Settings") {
+                        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") { NSWorkspace.shared.open(url) }
+                    }
+                }
+                Text("Quickly finds files by name anywhere in your home folder. macOS hides these three folders from it until you turn on Quickly under Full Disk Access.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
             Section("Claude Code") {
                 LabeledContent("Status", value: claudeStatus)
                 TextField("Path", text: $claudePath, prompt: Text("Found automatically"))
@@ -160,6 +171,12 @@ private struct SettingsView: View {
                     Text("Sonnet").tag("sonnet")
                     Text("Opus").tag("opus")
                     Text("Haiku").tag("haiku")
+                }
+                Picker("Most a build can use", selection: $buildBudget) {
+                    Text("$1").tag(1.0)
+                    Text("$3").tag(3.0)
+                    Text("$5").tag(5.0)
+                    Text("$10").tag(10.0)
                 }
                 LabeledContent("Open scripts in") {
                     HStack {

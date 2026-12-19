@@ -99,6 +99,7 @@ enum DebugCommands {
             log("panels: \(panels) frontmost=\(NSWorkspace.shared.frontmostApplication?.localizedName ?? "")")
         }
         listen("panelclose") { PanelHost.shared.closeAll() }
+        listen("activity") { SkillsBrowserController.shared.showActivity() }
         listen("browser") {
             SkillsBrowserController.shared.show()
             try? String(SkillsBrowserController.shared.windowNumber).write(to: folder.appendingPathComponent("window.txt"), atomically: true, encoding: .utf8)

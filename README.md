@@ -4,7 +4,15 @@ A keyboard-first Mac launcher that opens apps and runs errands. Quickly is a wor
 
 Press a global hotkey, type a few letters, and switch to an app. Anything that isn't an app becomes a reusable, reviewable skill built with Claude Code.
 
-Status: Phase 0 (Claude Code spike) and Phase 1 (launcher core) are built. Apps, System Settings panes, math and unit conversion work. The Claude-built skills come next.
+What works today:
+
+- **Launcher.** Apps, System Settings panes, math, unit conversion, and files by name. Option-Space opens it.
+- **Emoji picker.** Control-Command-Space, or type `:` in the launcher. Picks paste into the app in front.
+- **Skills.** Type a request ("turn off my computer in 10 minutes") and choose Ask Claude. Claude Code writes a small script in a locked-down session that can't run anything. You read it on a review card, then run it. Next time, the same kind of request reuses the skill with new values.
+- **Panel skills.** Requests that want something on screen ("a 4-minute tea timer with big green numbers") become a small floating panel drawn with HTML, in a sandbox with no network and no file access.
+- **Skills window.** Browse, run, edit in your own editor, duplicate, export and import skills, and see every build and run.
+
+Quickly only ever launches the `claude` command you installed and signed in to. It never reads your sign-in, and nothing Claude writes runs until you have seen it.
 
 ## Build and run
 
@@ -13,7 +21,12 @@ Needs Xcode 27 and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew inst
     make run       # development build, with a timing line in the panel
     make install   # optimized build copied to /Applications
     make test      # QuicklyKit's unit tests
-    make bench     # opens the launcher 30 times, types 450 queries, prints timings
+    make bench     # opens the launcher 40 times, types 450 queries, prints timings
+
+To measure how well requests are matched to skills (104 test requests):
+
+    cd QuicklyKit && swift run quickly-eval apple          # Apple's on-device model
+    cd QuicklyKit && swift run quickly-eval claude haiku   # Claude, through the claude command
 
 Option-Space opens the launcher. Change it under Settings in the menu bar item.
 
@@ -22,7 +35,10 @@ To sign with your own team, put `DEVELOPMENT_TEAM` and `QUICKLY_BUNDLE_PREFIX` i
 ## Layout
 
 - `Quickly/`: the app. AppKit throughout the launcher, SwiftUI for Settings.
-- `QuicklyKit/`: everything testable without UI. Matching, frecency, the app scanner, the calculator, the Claude Code client.
+- `QuicklyKit/`: everything testable without UI. Matching, frecency, the app scanner, the calculator, the Claude Code client, the skill format, runner, builder and router.
+- `QuicklyKit/Sources/quickly-eval/`: the matching evaluation tool.
+
+Skills live in `~/Library/Application Support/Quickly/Skills/`, one `<id>.quicklyskill` folder each: a `skill.json` manifest and a script (or an `index.html` for a panel). They are plain files, so any editor or git works on them.
 - `scripts/shot.sh`: screenshots of a running development build.
 
 Spec and build plan: https://claude.ai/artifact/BDFXaEsdmMrLDQ71PdT1qC (private)

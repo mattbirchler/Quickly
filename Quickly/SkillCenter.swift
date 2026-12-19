@@ -82,6 +82,12 @@ final class SkillCenter {
     static let shared = SkillCenter()
     static let maxBuilds = 2
     static let modelKey = "buildModel"
+    static let budgetKey = "buildBudget"
+    /// The most one build may spend, in dollars of usage. Claude Code stops the session there.
+    var buildBudget: Double {
+        let saved = UserDefaults.standard.double(forKey: Self.budgetKey)
+        return saved > 0 ? saved : 3
+    }
 
     let store: SkillStore
     private let jobsFolder: URL
@@ -396,7 +402,7 @@ final class SkillCenter {
             guard self.job(id)?.state == .building else { return }
             builds[id] = BuildRun(
                 executable: path, jobFolder: folder,
-                arguments: SkillBuilder.arguments(prompt: prompt, model: model, resume: resume),
+                arguments: SkillBuilder.arguments(prompt: prompt, model: model, resume: resume, budgetUSD: buildBudget),
                 onEvent: { event in Task { @MainActor in SkillCenter.shared.handle(event, for: id) } },
                 completion: { result in Task { @MainActor in SkillCenter.shared.finish(id, result: result) } })
         }

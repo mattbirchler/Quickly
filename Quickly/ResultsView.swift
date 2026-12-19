@@ -23,6 +23,8 @@ struct LauncherRow {
         case cancelRun(String)
         /// Open the skills browser.
         case skills
+        /// A file or folder: Return opens it, Command-Return shows it in Finder.
+        case file(String)
         /// A line of text; Return closes the panel.
         case note
     }

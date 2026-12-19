@@ -103,7 +103,7 @@ dd { margin: 2px 0 0; color: var(--muted); max-width: 68ch; }
 
 <script>
 // Status: "done", "doing", "todo". Edit these arrays to update the page.
-const NOW = "Panel skills (Phase 4b) work: I asked for a 4-minute tea timer with big green numbers and Claude built one that floats in the corner, for 8 cents. Skills browser and reuse are done too. Two things need you: answer the System Events prompt so the shutdown skill can run, and pick the default matcher (the numbers are under Decisions). What is left is Phase 5: file search and polish.";
+const NOW = "Every phase in the plan has a working build. Since the last update: file search, an Activity list of builds and runs, and a budget setting. Three things need you: answer the System Events prompt so the shutdown skill can finish a real run, turn on Full Disk Access if you want Documents, Desktop and Downloads in file search, and pick the default matcher (the numbers are under Decisions).";
 const UPDATED = "Dec 19, 2026";
 
 const PHASES = [
@@ -169,13 +169,21 @@ const PHASES = [
     ["done", "The tea timer, for real", "Built in one try for $0.08. It opened top-right without taking focus, showed a Tea's ready toast with the Glass sound at zero, and 10-minute timer reused it with Minutes set to 10"],
   ]},
   { id: "Phase 5", name: "Polish", tasks: [
-    ["todo", "File search"],
-    ["todo", "Jobs list, Ask for changes, Shortcuts runner, run history"],
+    ["done", "File search", "Files and folders by name from the Spotlight index, most recently used first. Return opens, Command-Return shows it in Finder. Results arrive a moment after typing stops, so typing never waits on the disk"],
+    ["done", "Activity: builds and runs", "In the Skills window. Each build shows what you asked, Claude's notes, usage, anything that was refused, and its transcript. Each run shows its result and can be run again"],
+    ["done", "Budget and model settings", "Sonnet, Opus or Haiku for builds, and $1 to $10 as the most one build can use"],
+    ["done", "Ask for changes", "On the review card since Phase 2. It resumes the same Claude session"],
+    ["done", "Tests", "94 tests in QuicklyKit, none of which call Claude or the network"],
+    ["todo", "Needs you: Full Disk Access for file search", "macOS hides Documents, Desktop and Downloads from Quickly until you turn it on. Settings has a button that opens the right pane"],
+    ["todo", "Shortcuts as launcher rows", "Not built. A skill can already call the shortcuts command"],
+    ["todo", "Smaller gaps", "VoiceOver labels for the custom launcher rows and emoji grid, and a crash (not a quit) leaves a running skill behind"],
   ]},
 ];
 
 // [file, title, caption]. Files sit in shots/ beside this page.
 const SHOTS = [
+  ["files.png", "File search.", "A file found by two words from the middle of its name."],
+  ["activity.png", "Activity.", "Every build and run, newest first."],
   ["panel-timer.png", "A panel skill.", "The tea timer Claude built. It floats top-right over whatever you're doing and doesn't take the keyboard."],
   ["panel-review.png", "Reviewing a panel.", "The card runs the real page as a live preview, with its source below."],
   ["panel-sandbox.png", "Sandbox test.", "A page I wrote to try every way out. Nothing got through."],
@@ -204,9 +212,9 @@ const SHOTS = [
 
 // [measure, target, measured or null]
 const SPEED = [
-  ["Hotkey to field visible and taking keystrokes", "50 ms or less", "21 ms median, 24 ms p95"],
-  ["Keystroke to updated app results", "16 ms or less", "1.9 ms median, 6.5 ms p95, 11 ms worst"],
-  ["Keystroke to updated emoji grid", "16 ms or less", "1.1 ms median, 2.5 ms p95, 11 ms worst"],
+  ["Hotkey to field visible and taking keystrokes", "50 ms or less", "16 ms median, 23 ms p95"],
+  ["Keystroke to updated app results", "16 ms or less", "1.7 ms median, 2.8 ms p95, 10 ms worst"],
+  ["Keystroke to updated emoji grid", "16 ms or less", "1.0 ms median, 2.6 ms p95, 11 ms worst"],
   ["Return to target app in front (already running)", "100 ms or less", "11 ms"],
   ["Idle CPU", "Near 0%", "0.0%"],
   ["Idle memory", "Under 100 MB", "71 MB"],

@@ -11,6 +11,8 @@ final class SkillsBrowserModel {
     var unreadable: [SkillLoadError] = []
     var selection: String?
     var search = ""
+    var showsActivity = false
+    var activitySelection: String?
     /// Bumped on every change, so rows re-read trust, badges and last-run times.
     var revision = 0
 
@@ -33,6 +35,41 @@ final class SkillsBrowserModel {
             let text = ([skill.manifest.title, skill.manifest.description] + skill.manifest.examples).joined(separator: "\n").lowercased()
             return words.allSatisfy { text.contains($0) }
         }
+    }
+
+    /// Builds and runs, newest first.
+    struct Activity: Identifiable {
+        enum Kind { case job(BuildJob), run(RunRecord) }
+        let id: String
+        let date: Date
+        let title: String
+        let status: String
+        let symbol: String
+        let kind: Kind
+    }
+
+    var activity: [Activity] {
+        _ = revision
+        let center = SkillCenter.shared
+        let jobs = center.jobs.map { job -> Activity in
+            let status: String = switch job.state {
+            case .queued: "Next in line"
+            case .building: job.progress.isEmpty ? "Building" : job.progress
+            case .ready: "Waiting for you"
+            case .failed: "Couldn’t build"
+            case .cancelled: "Cancelled"
+            case .saved: "Saved"
+            case .discarded: "Discarded"
+            }
+            let symbol = job.kind == .fix ? "wrench.and.screwdriver" : job.kind == .extend ? "plus.rectangle.on.rectangle" : "sparkles"
+            return Activity(id: "job-" + job.id, date: job.created, title: job.title ?? job.request, status: status, symbol: symbol, kind: .job(job))
+        }
+        let runs = center.history.map { run in
+            Activity(id: "run-" + run.id, date: run.started, title: run.summary,
+                     status: run.succeeded ? "Ran" : run.code == "cancelled" ? "Cancelled" : "Didn’t work",
+                     symbol: run.succeeded ? "checkmark.circle" : run.code == "cancelled" ? "xmark.circle" : "exclamationmark.triangle", kind: .run(run))
+        }
+        return (jobs + runs).sorted { $0.date > $1.date }
     }
 
     var selected: Skill? {
@@ -79,6 +116,11 @@ final class SkillsBrowserController: NSObject, NSWindowDelegate {
         }
         NSApp.activate()
         window?.makeKeyAndOrderFront(nil)
+    }
+
+    func showActivity() {
+        model.showsActivity = true
+        show()
     }
 
     // MARK: Actions
@@ -170,6 +212,29 @@ private struct SkillsBrowserView: View {
 
     var body: some View {
         NavigationSplitView {
+            Picker("Show", selection: $model.showsActivity) {
+                Text("Skills").tag(false)
+                Text("Activity").tag(true)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .padding(.horizontal, 12)
+            .padding(.top, 4)
+            if model.showsActivity {
+                List(model.activity, selection: $model.activitySelection) { item in
+                    HStack(spacing: 8) {
+                        Image(systemName: item.symbol).foregroundStyle(.secondary).frame(width: 18)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(item.title).font(.system(size: 13, weight: .medium)).lineLimit(1)
+                            Text(item.status + "  ·  " + item.date.formatted(.relative(presentation: .named)))
+                                .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                    }
+                    .padding(.vertical, 2)
+                    .tag(item.id)
+                }
+                .navigationSplitViewColumnWidth(min: 230, ideal: 270, max: 360)
+            } else {
             List(selection: $model.selection) {
                 ForEach(model.shown, id: \.id) { skill in
                     SkillRow(skill: skill, badges: model.badges(for: skill))
@@ -196,8 +261,15 @@ private struct SkillsBrowserView: View {
                 }
                 return true
             }
+            }
         } detail: {
-            if let skill = model.selected {
+            if model.showsActivity {
+                if let item = model.activity.first(where: { $0.id == model.activitySelection }) ?? model.activity.first {
+                    ActivityDetail(item: item, actions: actions).id(item.id + String(model.revision))
+                } else {
+                    ContentUnavailableView("Nothing yet", systemImage: "clock", description: Text("Builds and runs show up here."))
+                }
+            } else if let skill = model.selected {
                 SkillDetail(skill: skill, model: model, actions: actions)
                     .id(skill.id + String(model.revision))
             } else {
@@ -210,6 +282,81 @@ private struct SkillsBrowserView: View {
                 Button("Import…", systemImage: "square.and.arrow.down") { actions.importSkill() }
                     .help("Add a skill someone shared")
             }
+        }
+    }
+}
+
+/// One build or one run, in full.
+private struct ActivityDetail: View {
+    let item: SkillsBrowserModel.Activity
+    let actions: SkillsBrowserController
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                Text(item.title).font(.system(size: 22, weight: .semibold))
+                Text(item.status + "  ·  " + item.date.formatted(date: .abbreviated, time: .shortened))
+                    .font(.system(size: 13)).foregroundStyle(.secondary)
+                switch item.kind {
+                case .job(let job): jobBody(job)
+                case .run(let run): runBody(run)
+                }
+            }
+            .padding(24)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func fact(_ label: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(label).font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
+            Text(value).font(.system(size: 13)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func code(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 11.5, design: .monospaced))
+            .textSelection(.enabled)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(10)
+            .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    @ViewBuilder
+    private func jobBody(_ job: BuildJob) -> some View {
+        fact("You asked for", job.request)
+        if let notes = job.report?.notes, !notes.isEmpty { fact("Claude’s notes", notes) }
+        if let failure = job.failure, !failure.isEmpty { fact("What went wrong", failure) }
+        if job.costUSD > 0 { let cost = job.costUSD; fact("Usage", cost.formatted(.currency(code: "USD").precision(.fractionLength(2)))) }
+        if !job.denials.isEmpty {
+            fact("Refused during the build", "Claude asked for these and Quickly said no.")
+            code(job.denials.map { $0.tool + ": " + $0.what.firstLine.shortened(to: 110) }.joined(separator: "\n"))
+        }
+        HStack {
+            if job.state == .ready { Button("Review") { SkillCenter.shared.review(job.id) }.buttonStyle(.borderedProminent) }
+            if job.state == .building || job.state == .queued { Button("Cancel") { SkillCenter.shared.cancelBuild(job.id) } }
+            Button("Show the Transcript") {
+                NSWorkspace.shared.activateFileViewerSelecting([SkillCenter.shared.folder(for: job).appendingPathComponent("transcript.jsonl")])
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func runBody(_ run: RunRecord) -> some View {
+        if !run.message.isEmpty { fact("Result", run.message) }
+        fact("Took", Duration.seconds(run.seconds).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide, maximumUnitCount: 2))
+             + (run.startedByItself == true ? "  ·  Started by itself (trusted)" : ""))
+        if !run.arguments.isEmpty {
+            fact("With", run.arguments.keys.sorted().map { "\($0): \(run.arguments[$0]?.text ?? "")" }.joined(separator: ", "))
+        }
+        if let detail = run.detail, !detail.isEmpty { code(detail) }
+        if !run.logTail.isEmpty {
+            Text("What it printed").font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
+            code(run.logTail.suffix(40).joined(separator: "\n"))
+        }
+        if let skill = SkillCenter.shared.skills.first(where: { $0.id == run.skillID }) {
+            Button("Run Again…") { ReviewWindowController.shared.show(skill: skill, arguments: run.arguments) }
         }
     }
 }
