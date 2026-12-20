@@ -42,6 +42,8 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
     private let voiceButton = VoiceButton()
     private let content = FlippedView()
     private let field = QueryField()
+    private let history = LauncherHistory.shared
+    private let historyLabel = NSTextField(labelWithString: "")
     private let editorContainer = NSView()
     private let preview = NSTextField(labelWithString: "")
     private var previousWords = ""
@@ -185,6 +187,11 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         preview.usesSingleLineMode = true
         preview.isHidden = true
         content.addSubview(preview)
+        historyLabel.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+        historyLabel.alignment = .center
+        historyLabel.toolTip = "↑ Older entries   ↓ Newer entries"
+        historyLabel.isHidden = true
+        content.addSubview(historyLabel)
         voiceButton.target = self
         voiceButton.action = #selector(dictate)
         content.addSubview(voiceButton)
@@ -313,6 +320,8 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             setFieldLabel(mode == .emoji ? "Search emoji" : "Search apps, files and skills")
         }
         if mode == .emoji { grid.pickLabel = Paster.isAllowed ? "Paste" : "Copy" }
+        endRecall()
+        movedSelection = false
         field.stringValue = ""
         update(query: "")
         guard !wasVisible else { return }
@@ -452,14 +461,27 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         let width = voice.active ? 162.0 : 68.0
         voiceButton.frame = NSRect(x: Self.width - width - 15, y: 13, width: width, height: 32)
         homeButton.frame = NSRect(x: voiceButton.frame.minX - 40, y: 13, width: 32, height: 32)
-        let lineHeight = ceil(QueryField.textFont.ascender - QueryField.textFont.descender + QueryField.textFont.leading)
-        editorContainer.frame = NSRect(x: 22, y: ((Self.fieldHeight - lineHeight) / 2).rounded(),
-                                        width: (homeButton.isHidden ? voiceButton : homeButton).frame.minX - 32, height: lineHeight)
-        field.frame = editorContainer.bounds
-        preview.frame = editorContainer.frame
+        layoutQuery()
         if voice.phase == .listening {
             Spoken.say(dictatingByHold ? "Listening. Release to finish." : "Listening. Command D to finish.", in: voiceButton)
         }
+    }
+
+    private func layoutQuery() {
+        var trailing = (homeButton.isHidden ? voiceButton : homeButton).frame.minX
+        historyLabel.isHidden = history.position == 0 || voice.active
+        if !historyLabel.isHidden {
+            historyLabel.textColor = QuicklyStyle.muted
+            historyLabel.stringValue = "↑  \(history.position) / \(history.entries.count)  ↓"
+            historyLabel.setAccessibilityLabel("History entry \(history.position) of \(history.entries.count)")
+            historyLabel.frame = NSRect(x: trailing - 89, y: 21, width: 84, height: 17)
+            trailing = historyLabel.frame.minX
+        }
+        let lineHeight = ceil(QueryField.textFont.ascender - QueryField.textFont.descender + QueryField.textFont.leading)
+        editorContainer.frame = NSRect(x: 22, y: ((Self.fieldHeight - lineHeight) / 2).rounded(),
+                                        width: trailing - 32, height: lineHeight)
+        field.frame = editorContainer.bounds
+        preview.frame = editorContainer.frame
     }
 
     /// Present partial decodes in place, without touching the original
@@ -490,7 +512,27 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
 
     // MARK: Typing
 
+    private func endRecall() {
+        guard history.position > 0 || !historyLabel.isHidden else { return }
+        history.reset()
+        layoutQuery()
+    }
+
+    /// Recall is an edit of the query only. Return still goes through the
+    /// normal result picker, including skill trust and input validation.
+    private func recall(_ input: LauncherHistory.Input, in editor: NSTextView) {
+        press.cancel()
+        movedSelection = false
+        field.stringValue = input.text
+        layoutQuery()
+        editor.setSelectedRange(input.selection)
+        editor.scrollRangeToVisible(input.selection)
+        update(query: input.text)
+        NSAccessibility.post(element: field, notification: .valueChanged)
+    }
+
     func controlTextDidChange(_ notification: Notification) {
+        endRecall()
         press.cancel()
         voice.cancel()
         movedSelection = false
@@ -510,6 +552,23 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             }
         }
         if showsGrid { return gridCommand(selector) }
+        if textView.hasMarkedText() { return false }
+        if !voice.active {
+            switch selector {
+            case #selector(NSResponder.moveUp(_:)) where history.position > 0 || (results.selection == 0 && (showingHome || !field.stringValue.isEmpty)):
+                if let input = history.older(from: .init(textView.string, selection: textView.selectedRange())) {
+                    recall(input, in: textView)
+                    return true
+                }
+            case #selector(NSResponder.moveDown(_:)):
+                if let input = history.newer() {
+                    recall(input, in: textView)
+                    return true
+                }
+            default:
+                endRecall()
+            }
+        }
         switch selector {
         case #selector(NSResponder.moveDown(_:)):
             movedSelection = true
@@ -676,6 +735,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         guard !voice.active, !showsGrid else { return }
         // On a file, Command-Return shows it in Finder.
         if case .file(let path) = results.selectedRow?.action {
+            history.submit(field.stringValue)
             NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
             hideNow()
             return
@@ -735,6 +795,10 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         guard results.rows.indices.contains(index) else { return }
         let row = results.rows[index]
         let query = field.stringValue
+        if mode == .launcher, !query.isEmpty {
+            history.submit(query)
+            if !historyLabel.isHidden { layoutQuery() }
+        }
         switch row.action {
         case .website(let url):
             NSWorkspace.shared.open(url)
@@ -897,6 +961,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
 
     /// Types into the field as if from the keyboard. Used by the benchmark.
     func simulateTyping(_ text: String) {
+        endRecall()
         field.stringValue = text
         field.currentEditor()?.selectedRange = NSRange(location: (text as NSString).length, length: 0)
         let start = CACurrentMediaTime()

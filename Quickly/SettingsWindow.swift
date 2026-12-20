@@ -82,6 +82,7 @@ private struct SettingsView: View {
     @State private var emojiHotkeyNote = ""
     @State private var tone: Int
     @State private var canPaste = Paster.isAllowed
+    @Bindable private var history = LauncherHistory.shared
     @State private var opensAtLogin = SMAppService.mainApp.status == .enabled
     @State private var loginNote = ""
     @State private var claudePath = ClaudeService.shared.pathOverride
@@ -284,6 +285,17 @@ private struct SettingsView: View {
                     .onChange(of: opensAtLogin) { _, wanted in setOpensAtLogin(wanted) }
             }
             if !loginNote.isEmpty { note(loginNote) }
+        }
+        section("Launcher history") {
+            SettingRow("Remember submitted searches") {
+                Toggle(isOn: $history.enabled) { EmptyView() }.accessibilityLabel("Remember submitted searches")
+            }
+            note("Press ↑ to recall the last \(LauncherHistory.limit) entries saved on this Mac. Press ↓ to return to your draft. Turning this off clears the history.")
+            if history.enabled {
+                SettingRow(history.entries.count == 1 ? "1 saved entry" : "\(history.entries.count) saved entries") {
+                    Button("Clear history") { history.clear() }.disabled(history.entries.isEmpty)
+                }
+            }
         }
         section("File search") {
             SettingRow("Documents, Desktop and Downloads") {
