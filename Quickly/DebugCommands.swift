@@ -49,6 +49,12 @@ enum DebugCommands {
         }
         listen("rewatch") { launcher.debugWatch(nil) }
         listen("pick") { launcher.debugPick() }
+        // Opens the Skills window on the skill whose id is in type.txt.
+        listen("browserskill") {
+            let id = ((try? String(contentsOf: folder.appendingPathComponent("type.txt"), encoding: .utf8)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            SkillsBrowserController.shared.show(selecting: id)
+            try? String(SkillsBrowserController.shared.windowNumber).write(to: folder.appendingPathComponent("window.txt"), atomically: true, encoding: .utf8)
+        }
         // Discards the drafts whose job ids are in type.txt, one per line.
         listen("discard") {
             let text = (try? String(contentsOf: folder.appendingPathComponent("type.txt"), encoding: .utf8)) ?? ""

@@ -751,6 +751,7 @@ private struct SkillDetail: View {
             }
             let story = SkillCenter.shared.story(of: skill)
             if story.count > 1 || story.first?.asks.isEmpty == false {
+                heading("What you asked for").padding(.top, 10)
                 VStack(alignment: .leading, spacing: 9) {
                     ForEach(story) { note in
                         HStack(alignment: .top, spacing: 10) {
