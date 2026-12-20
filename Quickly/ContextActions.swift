@@ -35,6 +35,7 @@ extension ActionList {
                 }
                 menu.pin(app.id, active: true)
                 menu.shortcut(app.id)
+                menu.alias(app.id)
                 menu.fileTools(app.url.path, hide: hide)
             }
         case .skill(let id), .reviewChoice(let id):
@@ -62,7 +63,7 @@ extension ActionList {
         case .review(let id):
             menu.add("Review", "doc") { pick(false) }
             menu.add("Show Build Activity", "waveform.path.ecg") { hide(); SkillsBrowserController.shared.showActivity(jobID: id) }
-        case .ask, .spotlight, .build, .theme, .skills:
+        case .ask, .spotlight, .build, .theme, .skills, .health:
             menu.add(row.title, "arrow.turn.down.left") { pick(false) }
         case .cancelRun:
             menu.add("Cancel Run", "stop.circle") { pick(false) }
@@ -102,6 +103,7 @@ extension ActionList {
     private mutating func skillTools(_ skill: Skill, active: Bool = false, hide: @escaping () -> Void = {}) {
         pin("skill:" + skill.id, active: active)
         shortcut(skill.id)
+        alias("skill:" + skill.id)
         add("Customize Skill", "slider.horizontal.3") { hide(); ReviewWindowController.shared.show(skill: skill, customize: true) }
         if active {
             add("Open in Skills", "bolt") { hide(); SkillsBrowserController.shared.show(selecting: skill.id) }

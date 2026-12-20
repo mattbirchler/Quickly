@@ -293,6 +293,7 @@ private struct SkillsBrowserView: View {
                                 SkillRow(skill: skill, badges: model.badges(for: skill))
                             }
                         }
+                        if model.search.isEmpty, !MissStore.shared.log.entries.isEmpty { misses }
                         ForEach(model.unreadable, id: \.folder) { broken in
                             VStack(alignment: .leading, spacing: 4) {
                                 Label(broken.folder.lastPathComponent, systemImage: "exclamationmark.triangle")
@@ -309,6 +310,36 @@ private struct SkillsBrowserView: View {
                 moveSelection(by: direction == .down ? 1 : -1)
             }
             .onChange(of: selectedID) { _, id in if let id { proxy.scrollTo(id) } }
+        }
+    }
+
+    /// Searches that found nothing: the list of what Quickly could learn next.
+    @ViewBuilder private var misses: some View {
+        HStack {
+            Text("Things you looked for").font(.instrument(size: 11, weight: .semibold)).foregroundStyle(QuicklyStyle.secondary)
+            Spacer()
+            Button("Clear") { MissStore.shared.clear() }.buttonStyle(ActionStyle(kind: .quiet)).font(.instrument(size: 11))
+        }
+        .padding(.horizontal, 8).padding(.top, 14)
+        ForEach(MissStore.shared.log.entries.prefix(8)) { miss in
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(miss.text).font(.instrument(size: 13, weight: .medium)).lineLimit(1)
+                    Text((miss.count == 1 ? "Once" : "\(miss.count) times") + "  ·  " + miss.last.formatted(.relative(presentation: .named)))
+                        .font(.instrument(size: 11)).foregroundStyle(QuicklyStyle.secondary).lineLimit(1)
+                }
+                Spacer(minLength: 4)
+                Button("Build") {
+                    MissStore.shared.remove(miss.id)
+                    let job = SkillCenter.shared.build(miss.text)
+                    actions.showActivity(jobID: job.id)
+                }
+                .help("Ask Claude to build a skill for “\(miss.text)”")
+                Button { MissStore.shared.remove(miss.id) } label: { Image(systemName: "xmark") }
+                    .buttonStyle(ActionStyle(kind: .quiet)).accessibilityLabel("Forget \(miss.text)")
+            }
+            .padding(.horizontal, 8).padding(.vertical, 4)
+            .accessibilityElement(children: .contain)
         }
     }
 

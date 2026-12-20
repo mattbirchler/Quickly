@@ -60,6 +60,10 @@ public final class SearchIndex {
     public var count: Int { entries.count }
     public var items: [SearchItem] { entries.map(\.item) }
 
+    public func item(id: String) -> SearchItem? {
+        entries.first { $0.item.id == id }?.item
+    }
+
     public func replace(with items: [SearchItem]) {
         entries = items.map { item in
             Entry(item: item, title: SearchKey(item.title), aliases: item.aliases.map(SearchKey.init))

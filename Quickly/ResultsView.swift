@@ -27,6 +27,7 @@ struct LauncherRow {
         case cancelRun(String)
         /// Open the skills browser.
         case skills
+        case health
         case activity(String?)
         case command(LauncherCommand)
         case connections(String)
@@ -48,6 +49,8 @@ struct LauncherRow {
     var action: Action
     var home: LauncherHome.Section?
     var snapshot: WidgetSnapshot?
+    /// Values read out of the query for a skill row: "volume 30".
+    var arguments: [String: SkillValue]?
 }
 
 /// The results list. It draws itself: eight rows of text and icons take a

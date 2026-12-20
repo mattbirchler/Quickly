@@ -37,8 +37,9 @@ bench: release
 	@sleep 3
 	@notifyutil -p me.birchtree.Quickly.debug.bench
 	@sleep 18
-	@cat "$$HOME/Library/Application Support/Quickly/debug/bench.txt"
 	@pkill -x Quickly || true
+	@cat "$$HOME/Library/Application Support/Quickly/debug/bench.txt"
+	@grep -q "^BUDGET OK" "$$HOME/Library/Application Support/Quickly/debug/bench.txt" || { echo "make bench: over the speed budget (see QuicklyKit SpeedBudget)"; exit 1; }
 
 # Release build copied into /Applications. This is the one to live on.
 install: generate

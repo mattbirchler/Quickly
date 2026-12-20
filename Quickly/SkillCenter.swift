@@ -321,6 +321,7 @@ final class SkillCenter {
         SkillWidgets.shared.removeAll(for: skill.id)
         HomeStore.shared.removePinEverywhere("skill:" + skill.id)
         ItemShortcuts.shared.clear(skill.id)
+        AliasStore.shared.remove("skill:" + skill.id)
         trusted[skill.id] = nil
         saveTrust()
         reloadSkills()
@@ -383,6 +384,20 @@ final class SkillCenter {
             let text = ([skill.manifest.title] + skill.manifest.examples + choices).joined(separator: "\n").lowercased()
             return words.allSatisfy { text.contains($0) }
         }.prefix(limit))
+    }
+
+    /// Saved skills a query points at, each with the values the query
+    /// states when they can be read locally: "volume 30".
+    func matches(for query: String, limit: Int) -> [(skill: Skill, inline: InlineMatch?)] {
+        guard limit > 0 else { return [] }
+        let plain = Set(skills(matching: query, limit: skills.count).map(\.id))
+        var found: [(skill: Skill, inline: InlineMatch?)] = []
+        for skill in skills {
+            let inline = skill.manifest.inlineMatch(for: query)
+            if inline != nil || plain.contains(skill.id) { found.append((skill, inline)) }
+        }
+        // A row that already knows its values goes first.
+        return Array((found.filter { $0.inline != nil } + found.filter { $0.inline == nil }).prefix(limit))
     }
 
     // MARK: Jobs
@@ -837,6 +852,7 @@ final class SkillCenter {
             if outcome.fixableBy == "user" {
                 // Something only the user can change, such as a permission.
                 if outcome.code == .permissionDenied {
+                    toast.message = message + " Type “doctor” in Quickly to check every permission."
                     toast.action = .init(label: "Open Settings") { SkillCenter.openPrivacySettings(for: outcome) }
                     toast.onClick = { SkillCenter.openPrivacySettings(for: outcome) }
                 }
@@ -980,6 +996,13 @@ final class SkillCenter {
         let args = skill.manifest.directArguments(for: request, selected: true)
         if !review, let args, runIfTrusted(skill, arguments: args, confidence: 1, direct: true) { return }
         ReviewWindowController.shared.show(skill: skill, arguments: args ?? [:])
+    }
+
+    /// A launcher row that read its values out of the query. Trust and
+    /// risk rules are the same as for any direct pick.
+    func launch(_ skill: Skill, arguments: [String: SkillValue], review: Bool = false) {
+        if !review, runIfTrusted(skill, arguments: arguments, confidence: 1, direct: true) { return }
+        ReviewWindowController.shared.show(skill: skill, arguments: arguments)
     }
 
     /// A unique, explicit command also works through Ask without needing a

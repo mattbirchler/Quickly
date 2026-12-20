@@ -380,8 +380,15 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
 
     /// Off screen at once, with no fade, so the app in front has the
     /// keyboard back before a paste is sent to it.
+    private func noteMiss() {
+        guard let missed = missCandidate, mode == .launcher else { return }
+        missCandidate = nil
+        MissStore.shared.record(missed)
+    }
+
     func hideNow() {
         guard isVisible else { return }
+        noteMiss()
         isVisible = false
         cancelPress()
         voice.cancel()
@@ -391,6 +398,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
 
     func hide() {
         guard isVisible else { return }
+        noteMiss()
         isVisible = false
         cancelPress()
         voice.cancel()
@@ -671,6 +679,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         }
         showsGrid = false
         var selected = 0
+        missCandidate = nil
         let skills = SkillCenter.shared
         if trimmed.isEmpty {
             files.stop()
@@ -702,6 +711,15 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             }
             rows.append(LauncherRow(icon: .symbol("clock"), title: "Activity", detail: "Builds and runs", action: .activity(nil)))
             for hit in catalog.search(trimmed, limit: Self.maxRows - rows.count - 1) {
+                rows.append(LauncherRow(icon: hit.item.iconPath.map { .file($0) } ?? .symbol("app.dashed"),
+                                        title: hit.item.title, matches: hit.titleMatches, isRunning: catalog.isRunning(hit.item), action: .open(hit.item)))
+            }
+            rows.append(LauncherRow(icon: .symbol("magnifyingglass"), title: "Search with Spotlight",
+                                    detail: "Files", action: .spotlight(trimmed)))
+        } else if ["doctor", "health", "health check", "quickly doctor"].contains(trimmed.lowercased()) {
+            files.stop()
+            rows.append(LauncherRow(icon: .symbol("stethoscope"), title: "Health Check", detail: "Permissions and Claude Code", action: .health))
+            for hit in catalog.search(trimmed, limit: 4) {
                 rows.append(LauncherRow(icon: hit.item.iconPath.map { .file($0) } ?? .symbol("app.dashed"),
                                         title: hit.item.title, matches: hit.titleMatches, isRunning: catalog.isRunning(hit.item), action: .open(hit.item)))
             }
@@ -741,17 +759,44 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             let question = APIQuestion.wantsText(trimmed)
             let browse = matches.contains { $0.isLabel(trimmed) }
             let offerConnections = !browse && !connections.services.isEmpty && (question || !matches.isEmpty)
-            let saved = skills.skills(matching: trimmed, limit: 2)
+            // An alias is a promise: its row comes first, whatever else matches.
+            var aliased: String?
+            var aliasRow: Int?
+            if let (target, rest) = AliasStore.shared.aliases.resolve(trimmed) {
+                if target.hasPrefix("skill:"), let skill = skills.skills.first(where: { "skill:" + $0.id == target }) {
+                    let inline = rest.isEmpty ? nil : skill.manifest.inlineMatch(for: rest, topicRequired: false)
+                    if rest.isEmpty || inline != nil {
+                        aliased = target
+                        aliasRow = rows.count
+                        rows.append(LauncherRow(icon: .symbol("bolt.fill"), title: inline?.summary ?? skill.manifest.title, detail: "Alias",
+                                                action: .skill(skill.id), arguments: inline?.arguments ?? [:]))
+                    }
+                } else if rest.isEmpty, let item = catalog.index.item(id: target) {
+                    aliased = target
+                    aliasRow = rows.count
+                    rows.append(LauncherRow(icon: item.iconPath.map { .file($0) } ?? .symbol("app.dashed"), title: item.title,
+                                            detail: "Alias", isRunning: catalog.isRunning(item), action: .open(item)))
+                }
+            }
+            let fallbacks = FallbackStore.shared.active
+            if aliasRow == nil, let (fallback, rest) = Fallback.keyworded(trimmed, in: fallbacks), let url = fallback.url(for: rest) {
+                aliasRow = rows.count
+                rows.append(LauncherRow(icon: .symbol("globe"), title: fallback.title + ": " + rest, detail: "Web", action: .website(url)))
+            }
+            let saved = skills.matches(for: trimmed, limit: 2).filter { "skill:" + $0.skill.id != aliased }
             let reserve = offerConnections ? 1 : 0
             let hits = catalog.search(trimmed, limit: max(0, Self.maxRows - rows.count - 3 - saved.count - reserve))
+                .filter { $0.item.id != aliased }
             for hit in hits {
                 rows.append(LauncherRow(icon: hit.item.iconPath.map { .file($0) } ?? .symbol("app.dashed"),
                                         title: hit.item.title, matches: hit.titleMatches,
                                         detail: hit.item.kind == .settingsPane ? "Settings" : "",
                                         isRunning: catalog.isRunning(hit.item), action: .open(hit.item)))
             }
-            for skill in saved {
-                rows.append(LauncherRow(icon: .symbol("bolt.fill"), title: skill.manifest.title, detail: "Skill", action: .skill(skill.id)))
+            let firstSkill = rows.count
+            for (skill, inline) in saved {
+                rows.append(LauncherRow(icon: .symbol("bolt.fill"), title: inline?.summary ?? skill.manifest.title, detail: "Skill",
+                                        action: .skill(skill.id), arguments: inline?.arguments))
             }
             if "skills".hasPrefix(trimmed.lowercased()), trimmed.count >= 3 {
                 rows.append(LauncherRow(icon: .symbol("bolt.horizontal.fill"), title: "Skills", detail: "Browse and edit", action: .skills))
@@ -762,7 +807,18 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             for file in found.prefix(max(0, Self.maxRows - rows.count - 1 - reserve)) {
                 rows.append(LauncherRow(icon: .file(file.path), title: file.name, detail: file.place.shortenedInTheMiddle(to: 40), action: .file(file.path)))
             }
-            if found.isEmpty {
+            let nothingHere = hits.isEmpty && saved.isEmpty && found.isEmpty && aliasRow == nil && command == nil && !isAnswered
+            if nothingHere {
+                // Nothing on this Mac answers to it: offer the other places to look, in the user's order.
+                missCandidate = trimmed
+                for fallback in fallbacks.prefix(max(1, Self.maxRows - rows.count - 1 - reserve)) {
+                    if fallback.kind == .spotlight {
+                        rows.append(LauncherRow(icon: .symbol("magnifyingglass"), title: fallback.title, detail: "Files", action: .spotlight(trimmed)))
+                    } else if let url = fallback.url(for: trimmed) {
+                        rows.append(LauncherRow(icon: .symbol("globe"), title: fallback.title, detail: "Web", action: .website(url)))
+                    }
+                }
+            } else if found.isEmpty {
                 rows.append(LauncherRow(icon: .symbol("magnifyingglass"), title: "Search with Spotlight",
                                         detail: "Files", action: .spotlight(trimmed)))
             } else {
@@ -781,13 +837,21 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             // A sentence is a request, not an app's name. So is anything no app matches.
             let words = trimmed.split(separator: " ").count
             if command == nil, !isAnswered, words >= 3 || (question && !matches.isEmpty) || (hits.isEmpty && saved.isEmpty && found.isEmpty) {
-                selected = saved.isEmpty || question || !matches.isEmpty ? rows.count - 1 : hits.count
+                selected = saved.isEmpty || question || !matches.isEmpty ? rows.count - 1 : firstSkill
                 // A request is being typed: have the on-device model loaded
                 // by the time Return is pressed.
                 if !skills.skills.isEmpty, CACurrentMediaTime() - lastRouterWarm > 60 {
                     lastRouterWarm = CACurrentMediaTime()
                     DispatchQueue.global(qos: .utility).async { AppleRouterModel.prewarm() }
                 }
+            } else if saved.first?.inline != nil, !question {
+                // "volume 30" says what it wants. The row that understood it is the pick.
+                selected = firstSkill
+            }
+            if let aliasRow { selected = aliasRow }
+            // A request Quickly would hand to Claude is a miss too, if it's then abandoned.
+            if rows.indices.contains(selected), case .ask = rows[selected].action, trimmed.split(separator: " ").count >= 2 {
+                missCandidate = trimmed
             }
         }
         // When file rows arrive under a selection the user made, it stays on the row they chose.
@@ -801,6 +865,8 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
     }
 
     private let files = FileSearch()
+    /// What's typed, while nothing on this Mac matches it.
+    private var missCandidate: String?
     private var keptSelection: LauncherRow?
     /// True once the arrow keys have moved the selection for this text.
     private var movedSelection = false
@@ -910,6 +976,11 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
 
     private func activate(_ row: LauncherRow, query: String, review: Bool = false) {
         guard isVisible, !voice.active else { return }
+        // Going on to Spotlight or the web still means Quickly had nothing for it.
+        switch row.action {
+        case .spotlight, .website: break
+        default: missCandidate = nil
+        }
         if mode == .launcher, !query.isEmpty {
             history.submit(query)
             if !historyLabel.isHidden { layoutQuery() }
@@ -929,9 +1000,12 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         case .spotlight(let text):
             NSWorkspace.shared.showSearchResults(forQueryString: text)
         case .ask(let request):
+            // Asking Claude for it isn't a miss: it's about to become a skill or an answer.
+            missCandidate = nil
             ask(for: request)
             return
         case .build(let request):
+            missCandidate = nil
             SkillCenter.shared.build(request)
             showNote("I haven’t done this before. I’ll figure it out and let you know.")
             return
@@ -940,8 +1014,10 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
                 hideNow()
                 if case .reviewChoice = row.action {
                     ReviewWindowController.shared.show(skill: skill)
+                } else if let arguments = row.arguments, !arguments.isEmpty {
+                    SkillCenter.shared.launch(skill, arguments: arguments, review: review || NSEvent.modifierFlags.contains(.option))
                 } else {
-                    SkillCenter.shared.launch(skill, request: query, review: review || NSEvent.modifierFlags.contains(.option))
+                    SkillCenter.shared.launch(skill, request: row.arguments == nil ? query : "", review: review || NSEvent.modifierFlags.contains(.option))
                 }
                 return
             }
@@ -970,6 +1046,10 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         case .activity(let id):
             hideNow()
             SkillsBrowserController.shared.showActivity(jobID: id)
+            return
+        case .health:
+            hideNow()
+            HealthWindowController.shared.show()
             return
         case .skills:
             hideNow()

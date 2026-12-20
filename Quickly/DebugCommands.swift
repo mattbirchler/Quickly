@@ -41,6 +41,24 @@ enum DebugCommands {
             }
         }
         #endif
+        listen("health") { HealthWindowController.shared.show() }
+        listen("searchsettings") {
+            SettingsView.startPage = "Search"
+            let number = (NSApp.delegate as? AppDelegate)?.showSettingsForDebug() ?? 0
+            try? String(number).write(to: folder.appendingPathComponent("window.txt"), atomically: true, encoding: .utf8)
+        }
+        // Writes the number of the window whose title is in type.txt, for screencapture -l.
+        listen("windownamed") {
+            let title = ((try? String(contentsOf: folder.appendingPathComponent("type.txt"), encoding: .utf8)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let number = NSApp.windows.first { $0.isVisible && $0.title == title }?.windowNumber ?? 0
+            try? String(number).write(to: folder.appendingPathComponent("window.txt"), atomically: true, encoding: .utf8)
+        }
+        listen("actions") { launcher.showActions() }
+        // Chooses the action whose title starts with the text in type.txt.
+        listen("action") {
+            let title = ((try? String(contentsOf: folder.appendingPathComponent("type.txt"), encoding: .utf8)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            ActionMenu.shared.choose(titled: title)
+        }
         listen("toggle") { launcher.toggle() }
         listen("show") { launcher.show() }
         listen("emoji") { launcher.show(.emoji) }
@@ -305,7 +323,8 @@ enum Benchmark {
         """, show.count, Perf.percentile(show, 0.5), Perf.percentile(show, 0.95), show.max() ?? 0,
         search.count, Perf.percentile(search, 0.5), Perf.percentile(search, 0.95), search.max() ?? 0,
         emoji.count, Perf.percentile(emoji, 0.5), Perf.percentile(emoji, 0.95), emoji.max() ?? 0)
-        try? report.write(to: DebugCommands.folder.appendingPathComponent("bench.txt"), atomically: true, encoding: .utf8)
+        let budget = SpeedBudget(showP95: Perf.percentile(show, 0.95), searchP95: Perf.percentile(search, 0.95), emojiP95: Perf.percentile(emoji, 0.95))
+        try? (report + "\n" + budget.report).write(to: DebugCommands.folder.appendingPathComponent("bench.txt"), atomically: true, encoding: .utf8)
     }
 }
 
