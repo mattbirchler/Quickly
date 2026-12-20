@@ -6,14 +6,17 @@ import SwiftUI
 
 /// The Settings window. SwiftUI is fine here: nothing in it is on the
 /// launcher's hot path, and it isn't loaded until the window opens.
-final class SettingsWindowController: NSObject {
+final class SettingsWindowController: NSObject, NSWindowDelegate {
+    private let launcher: LauncherController
+    private var transition: SettingsTransition?
     private var window: NSWindow?
     private let themes = ThemeEditor()
     private let hotkeys: HotkeyCenter
     private let emojiHotkeys: HotkeyCenter
     private let emoji: EmojiStore
 
-    init(hotkeys: HotkeyCenter, emojiHotkeys: HotkeyCenter, emoji: EmojiStore) {
+    init(launcher: LauncherController, hotkeys: HotkeyCenter, emojiHotkeys: HotkeyCenter, emoji: EmojiStore) {
+        self.launcher = launcher
         self.hotkeys = hotkeys
         self.emojiHotkeys = emojiHotkeys
         self.emoji = emoji
@@ -25,9 +28,9 @@ final class SettingsWindowController: NSObject {
     var windowNumber: Int { window?.windowNumber ?? 0 }
 
     func showHome() {
-        show()
         HomeStore.shared.editingID = HomeStore.shared.activeID
         HomeStore.shared.openID = UUID()
+        show()
     }
 
     func showTheme(_ request: String) {
@@ -37,7 +40,9 @@ final class SettingsWindowController: NSObject {
 
     func show() {
         let mouse = NSEvent.mouseLocation
-        let screen = NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main
+        transition?.finish()
+        transition = nil
+        let screen = launcher.visibleScreen ?? NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main
         if window == nil {
             let window = NSWindow(contentRect: NSRect(origin: .zero, size: SettingsPlacement.contentSize),
                                   styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
@@ -45,6 +50,7 @@ final class SettingsWindowController: NSObject {
             window.titleVisibility = .hidden
             window.title = "Quickly Settings"
             window.isReleasedWhenClosed = false
+            window.delegate = self
             let host = NSHostingController(rootView: SettingsView(hotkeys: hotkeys, emojiHotkeys: emojiHotkeys, emoji: emoji, themes: themes))
             // AppKit owns the outer size. A later SwiftUI layout pass must not
             // expand a window that has already been fitted to a small screen.
@@ -53,10 +59,24 @@ final class SettingsWindowController: NSObject {
             self.window = window
         }
         if let screen { place(in: screen.visibleFrame) }
-        window?.showInFront()
+        guard let window else { return }
+        if !window.isVisible, !window.isMiniaturized, let origin = launcher.settingsOrigin() {
+            window.animationBehavior = .none
+            transition = SettingsTransition(from: origin, to: window)
+            launcher.hideNow()
+            transition?.present()
+        } else {
+            launcher.hide()
+            window.animationBehavior = .default
+            window.showInFront()
+        }
     }
 
+    func windowWillClose(_ notification: Notification) { transition?.finish() }
+    func windowDidResignKey(_ notification: Notification) { transition?.finish() }
+
     @objc private func displaysChanged() {
+        transition?.finish()
         guard let window, window.isVisible, let screen = window.screen ?? NSScreen.main else { return }
         place(in: screen.visibleFrame)
     }

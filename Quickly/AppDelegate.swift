@@ -79,7 +79,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.launcher.hide()
             SkillCenter.shared.launch(skill)
         }
-        settings = SettingsWindowController(hotkeys: hotkeys, emojiHotkeys: emojiHotkeys, emoji: emoji)
+        settings = SettingsWindowController(launcher: launcher, hotkeys: hotkeys, emojiHotkeys: emojiHotkeys, emoji: emoji)
         launcher.onHome = { [weak self] in self?.settings.showHome() }
         launcher.onTheme = { [weak self] request in self?.settings.showTheme(request) }
         Task {

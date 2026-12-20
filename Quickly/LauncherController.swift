@@ -124,7 +124,6 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
 
     @objc private func customizeHome() {
         guard !voice.active else { return }
-        hideNow()
         onHome?()
     }
 
@@ -187,6 +186,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         footer.font = .monospacedDigitSystemFont(ofSize: 10, weight: .regular)
         footer.textColor = .tertiaryLabelColor
         footer.alignment = .right
+        mark.wantsLayer = true
         mark.image = QuicklyStyle.mark(size: 29)
         mark.frame = NSRect(x: 24, y: 24, width: 29, height: 29)
         mark.contentTintColor = QuicklyStyle.highlight
@@ -367,7 +367,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
 
     /// Off screen at once, with no fade, so the app in front has the
     /// keyboard back before a paste is sent to it.
-    private func hideNow() {
+    func hideNow() {
         guard isVisible else { return }
         isVisible = false
         cancelPress()
@@ -412,27 +412,19 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
 
     private func animateIn() {
         guard let layer = panel.contentView?.layer else { return }
-        layer.removeAllAnimations()
-        let fade = CABasicAnimation(keyPath: "opacity")
-        fade.fromValue = 0
-        fade.toValue = 1
-        fade.duration = 0.10
-        layer.add(fade, forKey: "fade")
-        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
-        // Scale from 96% around the center while rising 8 points.
-        let bounds = layer.bounds
-        var start = CATransform3DMakeTranslation(bounds.midX, bounds.midY - 8, 0)
-        start = CATransform3DScale(start, 0.96, 0.96, 1)
-        start = CATransform3DTranslate(start, -bounds.midX, -bounds.midY, 0)
-        let spring = CASpringAnimation(keyPath: "transform")
-        spring.fromValue = start
-        spring.toValue = CATransform3DIdentity
-        spring.mass = 1
-        spring.stiffness = 520
-        spring.damping = 38
-        spring.duration = 0.18
-        layer.add(spring, forKey: "arrive")
+        LauncherMotion.enter(root: layer, glass: glass.frame, mark: mark.layer, rim: content.rim)
     }
+
+    /// Capture only our own visible surface, never the transparent margins
+    /// of the backing window or anything on the desktop.
+    func settingsOrigin() -> SettingsTransition.Origin? {
+        guard isVisible, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+              let image = content.foregroundSnapshot() else { return nil }
+        let frame = panel.convertToScreen(content.convert(content.bounds, to: nil))
+        return SettingsTransition.Origin(frame: frame, image: image)
+    }
+
+    var visibleScreen: NSScreen? { isVisible ? panel.screen : nil }
 
     /// Records how long after the key press the panel's first frame goes to
     /// the display.
@@ -864,7 +856,6 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         case .file(let path):
             NSWorkspace.shared.open(URL(fileURLWithPath: path))
         case .theme(let description):
-            hideNow()
             onTheme?(description)
             return
         case .skills:
@@ -1026,7 +1017,33 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
 
 /// A plain view with its origin at the top left.
 final class FlippedView: NSView {
+    let rim = CAGradientLayer()
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        rim.opacity = 0
+        rim.startPoint = CGPoint(x: 0, y: 0.5)
+        rim.endPoint = CGPoint(x: 1, y: 0.5)
+        rim.colors = [NSColor.clear.cgColor, NSColor.white.withAlphaComponent(0.85).cgColor, NSColor.clear.cgColor]
+        rim.frame = NSRect(x: (LauncherController.width - 210) / 2, y: 0, width: 210, height: 2)
+        layer?.addSublayer(rim)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    // The expanding surface supplies its own background and outer rim.
+    // Draw only the controls into the departing layer, without a nested shell.
+    private var capturingForeground = false
+    func foregroundSnapshot() -> CGImage? {
+        capturingForeground = true
+        defer { capturingForeground = false }
+        return SettingsTransition.snapshot(self)
+    }
+
     override func draw(_ dirtyRect: NSRect) {
+        guard !capturingForeground else { return }
         let radius = QuicklyStyle.launcherRadius - 0.5
         let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: radius, yRadius: radius)
         // Opaque paper under the highlights keeps wallpaper and windows
