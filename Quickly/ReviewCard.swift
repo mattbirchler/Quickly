@@ -12,6 +12,11 @@ final class ReviewModel {
     let notes: String
     let risk: RiskReport
     let denials: [BuildDenial]
+    /// What a sandboxed trial run of the draft said.
+    var proof: ProofResult?
+    /// The request and what's been said since, for a draft.
+    var request: String?
+    var asks: [BuildAsk] = []
     /// Every argument as the text in its field.
     var texts: [String: String]
     var feedback = ""
@@ -157,6 +162,9 @@ final class ReviewWindowController: NSObject, NSWindowDelegate {
         let model = ReviewModel(skill: draft.skill, arguments: draft.arguments, jobID: job.id, kind: job.kind, notes: draft.notes,
                          denials: job.denials, previousScript: previous)
         model.customizationDraft = job.customizes != nil
+        model.proof = job.proof
+        model.request = job.request
+        model.asks = job.asks ?? []
         show(model)
     }
 
@@ -331,6 +339,14 @@ final class ReviewWindowController: NSObject, NSWindowDelegate {
         ToastCenter.shared.show(Toast(symbol: "sparkles", title: "Working on your changes", message: "I’ll let you know when it’s ready."))
     }
 
+    /// Lets Claude take one look it was refused, then come back with the skill.
+    func allowOnce(_ denial: BuildDenial) {
+        guard let model, let jobID = model.jobID, denial.allowOnceRule != nil else { return }
+        SkillCenter.shared.allowOnce(jobID, denial)
+        close()
+        ToastCenter.shared.show(Toast(symbol: "hand.thumbsup", title: "Allowed once", message: "Claude is taking that look. I’ll let you know when it’s ready."))
+    }
+
     func discard() {
         guard let model, let jobID = model.jobID else { return close() }
         close()
@@ -493,6 +509,9 @@ private struct ReviewView: View {
                     if !model.changes.isEmpty { diff }
                     if model.showsScript { script }
                     otherFiles
+                    if model.isDraft, let request = model.request, !model.asks.isEmpty {
+                        BuildThread(request: request, asks: model.asks).padding(.vertical, 2)
+                    }
                     if model.isDraft { changes }
                 }
                 .padding(.horizontal, 24)
@@ -703,15 +722,43 @@ private struct ReviewView: View {
                 }
                 .foregroundStyle(QuicklyStyle.secondary)
             }
-            if !model.denials.isEmpty {
+            // A trial that failed says little: the sandbox itself may be why. Only a clean run is worth a line here.
+            if let proof = model.proof, proof.succeeded {
                 Label {
-                    Text(model.denials.count == 1 ? "While building this, Claude asked to do 1 thing it isn’t allowed to. It was refused."
-                         : "While building this, Claude asked to do \(model.denials.count) things it isn’t allowed to. They were refused.")
+                    Text(proof.message.isEmpty ? "Ran once in a sandbox with no network and no way to change anything. It finished without a word."
+                         : "Ran once in a sandbox with no network and no way to change anything, and said: “\(proof.message)”")
                 } icon: {
-                    Image(systemName: "hand.raised")
+                    Image(systemName: "checkmark.seal")
                 }
                 .foregroundStyle(QuicklyStyle.secondary)
-                .help(model.denials.map { $0.tool + ": " + $0.what }.joined(separator: "\n"))
+            }
+            if !model.denials.isEmpty {
+                let askable = model.denials.filter { $0.allowOnceRule != nil }
+                let refused = model.denials.count - askable.count
+                if refused > 0 {
+                    Label {
+                        Text(refused == 1 ? "While building this, Claude asked to do 1 thing it isn’t allowed to. It was refused."
+                             : "While building this, Claude asked to do \(refused) things it isn’t allowed to. They were refused.")
+                    } icon: {
+                        Image(systemName: "hand.raised")
+                    }
+                    .foregroundStyle(QuicklyStyle.secondary)
+                    .help(model.denials.filter { $0.allowOnceRule == nil }.map { $0.tool + ": " + $0.what }.joined(separator: "\n"))
+                }
+                // Looking at something is different from doing something: these can be allowed, one at a time.
+                ForEach(Array(askable.prefix(3).enumerated()), id: \.offset) { _, denial in
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Label {
+                            Text("Claude wanted a look it wasn’t allowed: ").foregroundStyle(QuicklyStyle.secondary)
+                                + Text(verbatim: denial.plainWords.shortened(to: 90)).font(.system(size: 11, design: .monospaced))
+                        } icon: {
+                            Image(systemName: "eye")
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        Button("Allow Once") { actions.allowOnce(denial) }.controlSize(.small).fixedSize()
+                            .help("Claude does only this, then updates the skill and brings it back for review.")
+                    }
+                }
             }
         }
         .font(.instrument(size: 12))

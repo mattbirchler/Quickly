@@ -41,6 +41,67 @@ enum DebugCommands {
             }
         }
         #endif
+        listen("health") { HealthWindowController.shared.show() }
+        // Ask Claude for the request in type.txt and follow the build in the launcher.
+        listen("askwatch") {
+            let text = ((try? String(contentsOf: folder.appendingPathComponent("type.txt"), encoding: .utf8)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            launcher.debugWatch(text.isEmpty ? nil : text)
+        }
+        listen("rewatch") { launcher.debugWatch(nil) }
+        listen("pick") { launcher.debugPick() }
+        // Opens the Skills window on the skill whose id is in type.txt.
+        listen("browserskill") {
+            let id = ((try? String(contentsOf: folder.appendingPathComponent("type.txt"), encoding: .utf8)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            SkillsBrowserController.shared.show(selecting: id)
+            try? String(SkillsBrowserController.shared.windowNumber).write(to: folder.appendingPathComponent("window.txt"), atomically: true, encoding: .utf8)
+        }
+        // Discards the drafts whose job ids are in type.txt, one per line.
+        listen("discard") {
+            let text = (try? String(contentsOf: folder.appendingPathComponent("type.txt"), encoding: .utf8)) ?? ""
+            for id in text.split(whereSeparator: \.isNewline) where SkillCenter.shared.job(String(id))?.state == .ready { SkillCenter.shared.discard(String(id)) }
+        }
+        // Records the command in type.txt as a refused Bash call on the newest draft.
+        listen("fakedenial") {
+            let text = ((try? String(contentsOf: folder.appendingPathComponent("type.txt"), encoding: .utf8)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if let job = SkillCenter.shared.jobs.first(where: { $0.state == .ready }) { SkillCenter.shared.debugRefuse(job.id, BuildDenial(tool: "Bash", what: text)) }
+        }
+        // Allows the first read-only refusal on the newest draft, as the card's Allow Once button does.
+        listen("allowfirst") {
+            guard let job = SkillCenter.shared.jobs.first(where: { $0.state == .ready }),
+                  let denial = job.denials.first(where: { $0.allowOnceRule != nil }) else { return log("allowfirst: nothing to allow") }
+            log("allowfirst: \(denial.allowOnceRule ?? "")")
+            SkillCenter.shared.allowOnce(job.id, denial)
+        }
+        // Sends the text in type.txt as a change request for the newest draft.
+        listen("askchange") {
+            let text = ((try? String(contentsOf: folder.appendingPathComponent("type.txt"), encoding: .utf8)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if let job = SkillCenter.shared.jobs.first(where: { $0.state == .ready }) { SkillCenter.shared.askForChanges(job.id, feedback: text) }
+        }
+        listen("reviewnewest") {
+            if let job = SkillCenter.shared.jobs.first(where: { $0.state == .ready }) { SkillCenter.shared.review(job.id) }
+        }
+        listen("jobs") {
+            for job in SkillCenter.shared.jobs.prefix(4) {
+                log("job \(job.id) \(job.state.rawValue) rev=\(job.pageRevision ?? 0) sketch=\(job.sketch?.title ?? "-") q=\(job.question?.text ?? "-") \(job.question?.options ?? []) status=\(job.status)")
+            }
+        }
+        listen("searchsettings") {
+            SettingsView.startPage = "Search"
+            let number = (NSApp.delegate as? AppDelegate)?.showSettingsForDebug() ?? 0
+            try? String(number).write(to: folder.appendingPathComponent("window.txt"), atomically: true, encoding: .utf8)
+        }
+        // Writes the number of the window whose title is in type.txt, for screencapture -l.
+        listen("windownamed") {
+            let title = ((try? String(contentsOf: folder.appendingPathComponent("type.txt"), encoding: .utf8)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let number = NSApp.windows.first { $0.isVisible && $0.title == title }?.windowNumber ?? 0
+            try? String(number).write(to: folder.appendingPathComponent("window.txt"), atomically: true, encoding: .utf8)
+        }
+        listen("actions") { launcher.showActions() }
+        // Chooses the action whose title starts with the text in type.txt.
+        listen("action") {
+            let title = ((try? String(contentsOf: folder.appendingPathComponent("type.txt"), encoding: .utf8)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            ActionMenu.shared.choose(titled: title)
+        }
         listen("toggle") { launcher.toggle() }
         listen("show") { launcher.show() }
         listen("emoji") { launcher.show(.emoji) }
@@ -305,7 +366,9 @@ enum Benchmark {
         """, show.count, Perf.percentile(show, 0.5), Perf.percentile(show, 0.95), show.max() ?? 0,
         search.count, Perf.percentile(search, 0.5), Perf.percentile(search, 0.95), search.max() ?? 0,
         emoji.count, Perf.percentile(emoji, 0.5), Perf.percentile(emoji, 0.95), emoji.max() ?? 0)
-        try? report.write(to: DebugCommands.folder.appendingPathComponent("bench.txt"), atomically: true, encoding: .utf8)
+        func sample(_ values: [Double]) -> SpeedBudget.Sample { .init(median: Perf.percentile(values, 0.5), p95: Perf.percentile(values, 0.95)) }
+        let budget = SpeedBudget(show: sample(show), search: sample(search), emoji: sample(emoji))
+        try? (report + "\n" + budget.report).write(to: DebugCommands.folder.appendingPathComponent("bench.txt"), atomically: true, encoding: .utf8)
     }
 }
 

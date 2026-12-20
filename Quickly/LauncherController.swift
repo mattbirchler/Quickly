@@ -89,7 +89,15 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
                 prewarmGrid()
             }
         }
-        panel.onResignKey = { [weak self] in self?.hide() }
+        panel.onResignKey = { [weak self] in
+            if DebugCommands.isInstalled, self?.watching != nil {
+                DebugCommands.log("\(Date().formatted(date: .omitted, time: .standard)) launcher lost the keyboard while following a build; front app: \(NSWorkspace.shared.frontmostApplication?.localizedName ?? "?") key window: \(NSApp.keyWindow?.title ?? "none")")
+            }
+            self?.hide()
+        }
+        SkillCenter.shared.observe { [weak self] in self?.buildChanged() }
+        SkillCenter.shared.onQuestion = { [weak self] id in self?.questionArrived(id) }
+        SkillCenter.shared.isWatched = { [weak self] id in self?.watching == id && self?.isVisible == true }
         panel.onDictate = { [weak self] in self?.dictate() }
         voice.onChange = { [weak self] in self?.updateVoiceButton() }
         voice.onLevel = { [weak self] in self?.waveform.append($0) }
@@ -380,8 +388,16 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
 
     /// Off screen at once, with no fade, so the app in front has the
     /// keyboard back before a paste is sent to it.
+    private func noteMiss() {
+        guard let missed = missCandidate, mode == .launcher else { return }
+        missCandidate = nil
+        MissStore.shared.record(missed)
+    }
+
     func hideNow() {
         guard isVisible else { return }
+        watching = nil
+        noteMiss()
         isVisible = false
         cancelPress()
         voice.cancel()
@@ -391,6 +407,8 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
 
     func hide() {
         guard isVisible else { return }
+        watching = nil
+        noteMiss()
         isVisible = false
         cancelPress()
         voice.cancel()
@@ -664,6 +682,15 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         prompt.isHidden = !query.isEmpty
         var rows: [LauncherRow] = []
         let trimmed = query.trimmingCharacters(in: .whitespaces)
+        if let id = watching, mode == .launcher {
+            // Typing is a new search, unless the build is waiting on an answer: then it's the answer.
+            if trimmed.isEmpty || SkillCenter.shared.job(id)?.state == .asking {
+                showBuild(answer: trimmed)
+                return
+            }
+            watching = nil
+            prompt.text = QueryField.placeholder(prompts.current)
+        }
         setHome(mode == .launcher && trimmed.isEmpty)
         if mode == .emoji || trimmed.hasPrefix(":") {
             showEmoji(matching: mode == .emoji ? trimmed : String(trimmed.dropFirst()))
@@ -671,6 +698,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         }
         showsGrid = false
         var selected = 0
+        missCandidate = nil
         let skills = SkillCenter.shared
         if trimmed.isEmpty {
             files.stop()
@@ -678,6 +706,10 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             for job in skills.waiting.prefix(4) {
                 rows.append(LauncherRow(icon: .symbol("sparkles"), title: "Review: " + (job.title ?? job.request),
                                         detail: "Waiting for you", action: .review(job.id)))
+            }
+            for job in skills.jobs.filter({ $0.state == .asking }).prefix(2) {
+                rows.append(LauncherRow(icon: .symbol("questionmark.bubble"), title: job.question?.text ?? job.request,
+                                        detail: "Claude is asking", action: .watchBuild(job.id)))
             }
             for run in skills.running.prefix(3) {
                 rows.append(LauncherRow(icon: .symbol("timer"), title: run.summary,
@@ -702,6 +734,15 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             }
             rows.append(LauncherRow(icon: .symbol("clock"), title: "Activity", detail: "Builds and runs", action: .activity(nil)))
             for hit in catalog.search(trimmed, limit: Self.maxRows - rows.count - 1) {
+                rows.append(LauncherRow(icon: hit.item.iconPath.map { .file($0) } ?? .symbol("app.dashed"),
+                                        title: hit.item.title, matches: hit.titleMatches, isRunning: catalog.isRunning(hit.item), action: .open(hit.item)))
+            }
+            rows.append(LauncherRow(icon: .symbol("magnifyingglass"), title: "Search with Spotlight",
+                                    detail: "Files", action: .spotlight(trimmed)))
+        } else if ["doctor", "health", "health check", "quickly doctor"].contains(trimmed.lowercased()) {
+            files.stop()
+            rows.append(LauncherRow(icon: .symbol("stethoscope"), title: "Health Check", detail: "Permissions and Claude Code", action: .health))
+            for hit in catalog.search(trimmed, limit: 4) {
                 rows.append(LauncherRow(icon: hit.item.iconPath.map { .file($0) } ?? .symbol("app.dashed"),
                                         title: hit.item.title, matches: hit.titleMatches, isRunning: catalog.isRunning(hit.item), action: .open(hit.item)))
             }
@@ -741,17 +782,44 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             let question = APIQuestion.wantsText(trimmed)
             let browse = matches.contains { $0.isLabel(trimmed) }
             let offerConnections = !browse && !connections.services.isEmpty && (question || !matches.isEmpty)
-            let saved = skills.skills(matching: trimmed, limit: 2)
+            // An alias is a promise: its row comes first, whatever else matches.
+            var aliased: String?
+            var aliasRow: Int?
+            if let (target, rest) = AliasStore.shared.aliases.resolve(trimmed) {
+                if target.hasPrefix("skill:"), let skill = skills.skills.first(where: { "skill:" + $0.id == target }) {
+                    let inline = rest.isEmpty ? nil : skill.manifest.inlineMatch(for: rest, topicRequired: false)
+                    if rest.isEmpty || inline != nil {
+                        aliased = target
+                        aliasRow = rows.count
+                        rows.append(LauncherRow(icon: .symbol("bolt.fill"), title: inline?.summary ?? skill.manifest.title, detail: "Alias",
+                                                action: .skill(skill.id), arguments: inline?.arguments ?? [:]))
+                    }
+                } else if rest.isEmpty, let item = catalog.index.item(id: target) {
+                    aliased = target
+                    aliasRow = rows.count
+                    rows.append(LauncherRow(icon: item.iconPath.map { .file($0) } ?? .symbol("app.dashed"), title: item.title,
+                                            detail: "Alias", isRunning: catalog.isRunning(item), action: .open(item)))
+                }
+            }
+            if aliasRow == nil, trimmed.contains(" "), let (fallback, rest) = Fallback.keyworded(trimmed, in: FallbackStore.shared.list),
+               let url = fallback.url(for: rest) {
+                aliasRow = rows.count
+                rows.append(LauncherRow(icon: .symbol("globe"), title: fallback.title + ": " + rest, detail: "Web", action: .website(url)))
+            }
+            let saved = skills.matches(for: trimmed, limit: 2).filter { "skill:" + $0.skill.id != aliased }
             let reserve = offerConnections ? 1 : 0
             let hits = catalog.search(trimmed, limit: max(0, Self.maxRows - rows.count - 3 - saved.count - reserve))
+                .filter { $0.item.id != aliased }
             for hit in hits {
                 rows.append(LauncherRow(icon: hit.item.iconPath.map { .file($0) } ?? .symbol("app.dashed"),
                                         title: hit.item.title, matches: hit.titleMatches,
                                         detail: hit.item.kind == .settingsPane ? "Settings" : "",
                                         isRunning: catalog.isRunning(hit.item), action: .open(hit.item)))
             }
-            for skill in saved {
-                rows.append(LauncherRow(icon: .symbol("bolt.fill"), title: skill.manifest.title, detail: "Skill", action: .skill(skill.id)))
+            let firstSkill = rows.count
+            for (skill, inline) in saved {
+                rows.append(LauncherRow(icon: .symbol("bolt.fill"), title: inline?.summary ?? skill.manifest.title, detail: "Skill",
+                                        action: .skill(skill.id), arguments: inline?.arguments))
             }
             if "skills".hasPrefix(trimmed.lowercased()), trimmed.count >= 3 {
                 rows.append(LauncherRow(icon: .symbol("bolt.horizontal.fill"), title: "Skills", detail: "Browse and edit", action: .skills))
@@ -762,7 +830,18 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             for file in found.prefix(max(0, Self.maxRows - rows.count - 1 - reserve)) {
                 rows.append(LauncherRow(icon: .file(file.path), title: file.name, detail: file.place.shortenedInTheMiddle(to: 40), action: .file(file.path)))
             }
-            if found.isEmpty {
+            let nothingHere = hits.isEmpty && saved.isEmpty && found.isEmpty && aliasRow == nil && command == nil && !isAnswered
+            if nothingHere {
+                // Nothing on this Mac answers to it: offer the other places to look, in the user's order.
+                missCandidate = trimmed
+                for fallback in FallbackStore.shared.active.prefix(max(1, Self.maxRows - rows.count - 1 - reserve)) {
+                    if fallback.kind == .spotlight {
+                        rows.append(LauncherRow(icon: .symbol("magnifyingglass"), title: fallback.title, detail: "Files", action: .spotlight(trimmed)))
+                    } else if let url = fallback.url(for: trimmed) {
+                        rows.append(LauncherRow(icon: .symbol("globe"), title: fallback.title, detail: "Web", action: .website(url)))
+                    }
+                }
+            } else if found.isEmpty {
                 rows.append(LauncherRow(icon: .symbol("magnifyingglass"), title: "Search with Spotlight",
                                         detail: "Files", action: .spotlight(trimmed)))
             } else {
@@ -781,13 +860,21 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             // A sentence is a request, not an app's name. So is anything no app matches.
             let words = trimmed.split(separator: " ").count
             if command == nil, !isAnswered, words >= 3 || (question && !matches.isEmpty) || (hits.isEmpty && saved.isEmpty && found.isEmpty) {
-                selected = saved.isEmpty || question || !matches.isEmpty ? rows.count - 1 : hits.count
+                selected = saved.isEmpty || question || !matches.isEmpty ? rows.count - 1 : firstSkill
                 // A request is being typed: have the on-device model loaded
                 // by the time Return is pressed.
                 if !skills.skills.isEmpty, CACurrentMediaTime() - lastRouterWarm > 60 {
                     lastRouterWarm = CACurrentMediaTime()
                     DispatchQueue.global(qos: .utility).async { AppleRouterModel.prewarm() }
                 }
+            } else if saved.first?.inline != nil, !question {
+                // "volume 30" says what it wants. The row that understood it is the pick.
+                selected = firstSkill
+            }
+            if let aliasRow { selected = aliasRow }
+            // A request Quickly would hand to Claude is a miss too, if it's then abandoned.
+            if rows.indices.contains(selected), case .ask = rows[selected].action, trimmed.split(separator: " ").count >= 2 {
+                missCandidate = trimmed
             }
         }
         // When file rows arrive under a selection the user made, it stays on the row they chose.
@@ -801,6 +888,11 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
     }
 
     private let files = FileSearch()
+    /// What's typed, while nothing on this Mac matches it.
+    private var missCandidate: String?
+    /// The build the launcher is following, after Ask Claude. Hiding the
+    /// launcher lets go of it, and the build carries on in the background.
+    private var watching: String?
     private var keptSelection: LauncherRow?
     /// True once the arrow keys have moved the selection for this text.
     private var movedSelection = false
@@ -910,6 +1002,11 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
 
     private func activate(_ row: LauncherRow, query: String, review: Bool = false) {
         guard isVisible, !voice.active else { return }
+        // Going on to Spotlight or the web still means Quickly had nothing for it.
+        switch row.action {
+        case .spotlight, .website: break
+        default: missCandidate = nil
+        }
         if mode == .launcher, !query.isEmpty {
             history.submit(query)
             if !historyLabel.isHidden { layoutQuery() }
@@ -929,19 +1026,23 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         case .spotlight(let text):
             NSWorkspace.shared.showSearchResults(forQueryString: text)
         case .ask(let request):
+            // Asking Claude for it isn't a miss: it's about to become a skill or an answer.
+            missCandidate = nil
             ask(for: request)
             return
         case .build(let request):
-            SkillCenter.shared.build(request)
-            showNote("I haven’t done this before. I’ll figure it out and let you know.")
+            missCandidate = nil
+            watch(SkillCenter.shared.build(request))
             return
         case .skill(let id), .reviewChoice(let id):
             if let skill = SkillCenter.shared.skills.first(where: { $0.id == id }) {
                 hideNow()
                 if case .reviewChoice = row.action {
                     ReviewWindowController.shared.show(skill: skill)
+                } else if let arguments = row.arguments, !arguments.isEmpty {
+                    SkillCenter.shared.launch(skill, arguments: arguments, review: review || NSEvent.modifierFlags.contains(.option))
                 } else {
-                    SkillCenter.shared.launch(skill, request: query, review: review || NSEvent.modifierFlags.contains(.option))
+                    SkillCenter.shared.launch(skill, request: row.arguments == nil ? query : "", review: review || NSEvent.modifierFlags.contains(.option))
                 }
                 return
             }
@@ -971,6 +1072,19 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             hideNow()
             SkillsBrowserController.shared.showActivity(jobID: id)
             return
+        case .watchBuild(let id):
+            if let job = SkillCenter.shared.job(id) { watch(job) }
+            return
+        case .answer(let id, let text):
+            SkillCenter.shared.answer(id, with: text)
+            field.stringValue = ""
+            prompt.isHidden = false
+            showBuild()
+            return
+        case .health:
+            hideNow()
+            HealthWindowController.shared.show()
+            return
         case .skills:
             hideNow()
             SkillsBrowserController.shared.show()
@@ -998,8 +1112,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
                 hide()
                 AnswerWindowController.shared.ask(request)
             } else {
-                center.build(request)
-                showNote("I haven’t done this before. I’ll figure it out and let you know.")
+                watch(center.build(request))
             }
             return
         }
@@ -1057,11 +1170,11 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
                 layoutContent(listHeight: ResultsView.height(for: rows.count))
             case .extend(let id):
                 guard let skill = center.skills.first(where: { $0.id == id }) else { break }
-                center.extend(skill, for: request)
-                if stillHere { showNote("\(skill.manifest.title) can’t do that yet. I’ll teach it and let you know.") }
+                let job = center.extend(skill, for: request)
+                if stillHere { watch(job) }
             case .build:
-                center.build(request)
-                if stillHere { showNote("I haven’t done this before. I’ll figure it out and let you know.") }
+                let job = center.build(request)
+                if stillHere { watch(job) }
             case .answer:
                 if stillHere { hide() }
                 AnswerWindowController.shared.ask(request)
@@ -1084,6 +1197,107 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
                   results.rows.count == 1, case .note = results.rows[0].action else { return }
             hide()
         }
+    }
+
+    // MARK: Build mode
+
+    /// Keeps the launcher on a build: what it's making, the newest steps,
+    /// its question if it has one, and the review when it's ready. Escape
+    /// hides the launcher and the build carries on, as before.
+    private func watch(_ job: BuildJob) {
+        watching = job.id
+        noteGeneration += 1
+        movedSelection = false
+        field.stringValue = ""
+        prompt.isHidden = false
+        setHome(false)
+        files.stop()
+        showBuild()
+    }
+
+    /// For the debug commands: Ask Claude for `request`, or with nil go
+    /// back to the newest build that's running or asking.
+    func debugWatch(_ request: String?) {
+        let center = SkillCenter.shared
+        guard let job = request.map({ center.build($0) }) ?? center.jobs.first(where: { $0.active || $0.state == .asking || $0.state == .ready }) else { return }
+        if !isVisible { show(.launcher) }
+        watch(job)
+    }
+
+    /// For the debug commands: Return on the selected row.
+    func debugPick() { activate(row: results.selection, review: false) }
+
+    private func buildChanged() {
+        guard watching != nil, isVisible, mode == .launcher else { return }
+        showBuild(answer: field.stringValue.trimmingCharacters(in: .whitespaces))
+    }
+
+    private func questionArrived(_ id: String) {
+        guard let job = SkillCenter.shared.job(id), let question = job.question else { return }
+        if watching == id, isVisible { return }
+        let open = { [weak self] in
+            guard let self, let job = SkillCenter.shared.job(id), job.state == .asking else { return }
+            show(.launcher)
+            watch(job)
+        }
+        ToastCenter.shared.show(Toast(symbol: "questionmark.bubble.fill", title: "Claude has a question", message: question.text,
+                                      duration: 20, onClick: open, action: .init(label: "Answer", handler: open)))
+    }
+
+    private func showBuild(answer typed: String = "") {
+        guard let id = watching, let job = SkillCenter.shared.job(id) else {
+            watching = nil
+            return
+        }
+        showsGrid = false
+        var rows: [LauncherRow] = []
+        var selected = 0
+        let name = job.title ?? job.sketch?.title ?? job.request.shortened(to: 52)
+        // The field says what the launcher is busy with. Typing still starts a new search.
+        prompt.text = QueryField.placeholder(job.state == .asking ? "Type your own answer" : job.request.shortened(to: 34))
+        switch job.state {
+        case .asking:
+            rows.append(LauncherRow(icon: .symbol("questionmark.bubble"), title: job.question?.text ?? "Claude has a question",
+                                    detail: name.shortened(to: 26), action: .note))
+            selected = 1
+            if !typed.isEmpty {
+                rows.append(LauncherRow(icon: .symbol("arrow.turn.down.right"), title: typed, detail: "Send this answer", action: .answer(id, typed)))
+            }
+            for option in job.question?.options ?? [] {
+                rows.append(LauncherRow(icon: .symbol("circle"), title: option, action: .answer(id, option)))
+            }
+            if rows.count == 1 {
+                rows.append(LauncherRow(icon: .symbol("keyboard"), title: "Type your answer and press Return", action: .note))
+            }
+        case .ready:
+            rows.append(LauncherRow(icon: .symbol("sparkles"), title: "Review: " + name, detail: "Ready", action: .review(id)))
+            if let notes = job.report?.notes, !notes.isEmpty {
+                rows.append(LauncherRow(icon: .symbol("text.bubble"), title: notes.firstLine, action: .review(id)))
+            }
+        case .failed, .cancelled, .discarded, .saved:
+            rows.append(LauncherRow(icon: .symbol(job.state == .failed ? "exclamationmark.triangle" : "xmark.circle"),
+                                    title: job.state == .failed ? "Couldn’t build this" : job.status, detail: "Details", action: .activity(id)))
+            if let failure = job.failure, !failure.isEmpty {
+                rows.append(LauncherRow(icon: .symbol("text.bubble"), title: failure.firstLine, action: .activity(id)))
+            }
+        case .queued, .building:
+            rows.append(LauncherRow(icon: .symbol("waveform.path.ecg"), title: name, detail: job.status.shortened(to: 30), action: .activity(id)))
+            if let sketch = job.sketch {
+                rows.append(LauncherRow(icon: .symbol("square.dashed"), title: sketch.summary, detail: "Sketch", action: .activity(id)))
+                rows.append(LauncherRow(icon: .symbol("slider.horizontal.3"), title: sketch.line, detail: "Sketch", action: .activity(id)))
+            }
+            // Newest first, without the step the top row already shows.
+            let steps = (job.steps ?? []).reversed().filter { $0.text != job.status && $0.kind != .phase }
+            for step in steps.prefix(Self.maxRows - rows.count - 1) {
+                let symbol = step.kind == .message ? "text.bubble" : step.kind == .warning ? "hand.raised" : "terminal"
+                rows.append(LauncherRow(icon: .symbol(symbol), title: step.text.firstLine,
+                                        detail: step.time.formatted(date: .omitted, time: .standard), action: .activity(id)))
+            }
+            rows.append(LauncherRow(icon: .symbol("arrow.down.right.and.arrow.up.left"), title: "Esc keeps this building in the background", detail: "↩ opens Activity", action: .activity(id)))
+        }
+        if movedSelection, results.rows.count == rows.count { selected = results.selection }
+        results.show(rows, selecting: min(selected, max(0, rows.count - 1)), announce: !job.active)
+        layoutContent(listHeight: ResultsView.height(for: rows.count))
     }
 
     // MARK: Emoji

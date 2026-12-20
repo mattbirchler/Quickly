@@ -7,6 +7,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var emoji: EmojiStore!
     private var hotkeys: HotkeyCenter!
     private var emojiHotkeys: HotkeyCenter!
+    var launcherHotkeys: HotkeyCenter? { hotkeys }
+    var pickerHotkeys: HotkeyCenter? { emojiHotkeys }
     private var settings: SettingsWindowController!
     private var statusItem: NSStatusItem!
     private var countdownTimer: Timer?

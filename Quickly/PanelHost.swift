@@ -498,10 +498,13 @@ final class PanelHost {
 struct PanelPreview: NSViewRepresentable {
     let skill: Skill
     let arguments: [String: SkillValue]
+    /// Goes up when the page's files change on disk, to load them again.
+    var revision = 0
 
     final class Coordinator {
         var session: PanelSession?
         var shown: [String: SkillValue]?
+        var revision = 0
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -513,8 +516,9 @@ struct PanelPreview: NSViewRepresentable {
     }
 
     func updateNSView(_ holder: NSView, context: Context) {
-        guard context.coordinator.shown != arguments else { return }
+        guard context.coordinator.shown != arguments || context.coordinator.revision != revision else { return }
         context.coordinator.shown = arguments
+        context.coordinator.revision = revision
         context.coordinator.session?.tearDown()
         holder.subviews.forEach { $0.removeFromSuperview() }
         let session = PanelSession(skill: skill, arguments: arguments, mode: .preview)

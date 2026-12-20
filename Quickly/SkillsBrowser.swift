@@ -293,6 +293,7 @@ private struct SkillsBrowserView: View {
                                 SkillRow(skill: skill, badges: model.badges(for: skill))
                             }
                         }
+                        if model.search.isEmpty, !MissStore.shared.log.entries.isEmpty { misses }
                         ForEach(model.unreadable, id: \.folder) { broken in
                             VStack(alignment: .leading, spacing: 4) {
                                 Label(broken.folder.lastPathComponent, systemImage: "exclamationmark.triangle")
@@ -309,6 +310,36 @@ private struct SkillsBrowserView: View {
                 moveSelection(by: direction == .down ? 1 : -1)
             }
             .onChange(of: selectedID) { _, id in if let id { proxy.scrollTo(id) } }
+        }
+    }
+
+    /// Searches that found nothing: the list of what Quickly could learn next.
+    @ViewBuilder private var misses: some View {
+        HStack {
+            Text("Things you looked for").font(.instrument(size: 11, weight: .semibold)).foregroundStyle(QuicklyStyle.secondary)
+            Spacer()
+            Button("Clear") { MissStore.shared.clear() }.buttonStyle(ActionStyle(kind: .quiet)).font(.instrument(size: 11))
+        }
+        .padding(.horizontal, 8).padding(.top, 14)
+        ForEach(MissStore.shared.log.entries.prefix(8)) { miss in
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(miss.text).font(.instrument(size: 13, weight: .medium)).lineLimit(1)
+                    Text((miss.count == 1 ? "Once" : "\(miss.count) times") + "  ·  " + miss.last.formatted(.relative(presentation: .named)))
+                        .font(.instrument(size: 11)).foregroundStyle(QuicklyStyle.secondary).lineLimit(1)
+                }
+                Spacer(minLength: 4)
+                Button("Build") {
+                    MissStore.shared.remove(miss.id)
+                    let job = SkillCenter.shared.build(miss.text)
+                    actions.showActivity(jobID: job.id)
+                }
+                .help("Ask Claude to build a skill for “\(miss.text)”")
+                Button { MissStore.shared.remove(miss.id) } label: { Image(systemName: "xmark") }
+                    .buttonStyle(ActionStyle(kind: .quiet)).accessibilityLabel("Forget \(miss.text)")
+            }
+            .padding(.horizontal, 8).padding(.vertical, 4)
+            .accessibilityElement(children: .contain)
         }
     }
 
@@ -409,14 +440,23 @@ private struct ActivityDetail: View {
                 Button("Review", systemImage: "arrow.up.right") { SkillCenter.shared.review(job.id) }
                     .buttonStyle(ActionStyle(kind: .primary))
             }
-            if job.active {
+            if job.active || job.state == .asking {
                 Button("Cancel Build", role: .destructive) { SkillCenter.shared.cancelBuild(job.id) }
             }
         }.groupPanel()
+        if job.state == .asking, let question = job.question { BuildQuestionCard(job: job, question: question) }
+        if let sketch = job.sketch, job.active || job.state == .asking { BuildSketchCard(sketch: sketch) }
         if let failure = job.failure, !failure.isEmpty { fact("What went wrong", failure) }
+        BuildLivePreview(job: job)
         BuildTimeline(job: job)
-        if job.title != nil || job.request.count > 120 { fact("You asked for", job.request) }
+        if let asks = job.asks, !asks.isEmpty {
+            BuildThread(request: job.request, asks: asks).groupPanel()
+        } else if job.title != nil || job.request.count > 120 { fact("You asked for", job.request) }
         if let notes = job.report?.notes, !notes.isEmpty { fact("Claude’s notes", notes) }
+        if let proof = job.proof {
+            fact("Trial run in a sandbox", (proof.succeeded ? "It ran and said: " : "It reported a problem, which may be the sandbox’s doing: ")
+                 + (proof.message.isEmpty ? "nothing" : proof.message))
+        }
         if job.costUSD > 0 { let cost = job.costUSD; fact("Usage", cost.formatted(.currency(code: "USD").precision(.fractionLength(2)))) }
         if !job.denials.isEmpty {
             fact("Refused during the build", "Claude asked for these and Quickly said no.")
@@ -709,15 +749,33 @@ private struct SkillDetail: View {
                     .font(.instrument(size: 13))
                     .foregroundStyle(QuicklyStyle.secondary)
             }
-            let versions = actions.versions(of: skill)
-            if !versions.isEmpty {
-                HStack(spacing: 8) {
-                    Text("Earlier versions:").font(.instrument(size: 13)).foregroundStyle(QuicklyStyle.secondary)
-                    ForEach(versions, id: \.self) { version in
-                        Button("Restore \(version)") { actions.restore(skill, version: version) }
-                            .controlSize(.small)
+            let story = SkillCenter.shared.story(of: skill)
+            if story.count > 1 || story.first?.asks.isEmpty == false {
+                heading("What you asked for").padding(.top, 10)
+                VStack(alignment: .leading, spacing: 9) {
+                    ForEach(story) { note in
+                        HStack(alignment: .top, spacing: 10) {
+                            Text("Version \(note.version)").font(.instrument(size: 12, weight: .semibold))
+                                .foregroundStyle(note.isCurrent ? Color.primary : QuicklyStyle.secondary)
+                                .frame(width: 66, alignment: .leading)
+                            VStack(alignment: .leading, spacing: 3) {
+                                if note.asks.isEmpty {
+                                    Text(note.isCurrent ? "Current version" : "Saved earlier").foregroundStyle(QuicklyStyle.secondary)
+                                }
+                                ForEach(Array(note.asks.enumerated()), id: \.offset) { _, ask in
+                                    Text(verbatim: "“" + ask + "”").fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                                }
+                            }
+                            .font(.instrument(size: 13))
+                            Spacer(minLength: 6)
+                            if !note.isCurrent {
+                                Button("Restore") { actions.restore(skill, version: note.version) }.controlSize(.small)
+                                    .accessibilityLabel("Restore version \(note.version)")
+                            }
+                        }
                     }
                 }
+                .padding(.top, 4)
             }
         }
     }

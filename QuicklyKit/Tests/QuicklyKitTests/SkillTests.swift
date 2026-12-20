@@ -219,8 +219,43 @@ private func skill(_ script: String, manifest: SkillManifest = power, in folder:
         func add(_ event: SkillEvent) { lock.withLock { events.append(event) } }
     }
 
+    @Test func aSandboxedRunCanLookButNotTouch() async throws {
+        let outside = FileManager.default.temporaryDirectory.appendingPathComponent("quickly-proof-" + UUID().uuidString + ".txt")
+        defer { try? FileManager.default.removeItem(at: outside) }
+        let script = """
+        #!/bin/zsh -f
+        echo hi > "\(outside.path)" 2>/dev/null && wrote=yes || wrote=no
+        /usr/bin/curl -s -m 2 https://example.com >/dev/null 2>&1 && net=yes || net=no
+        /usr/bin/open -a Calculator 2>/dev/null && opened=yes || opened=no
+        quickly-result ok "macOS $(sw_vers -productVersion | cut -d. -f1) wrote=$wrote net=$net opened=$opened"
+        """
+        let (outcome, _) = await run(script, manifest: SkillManifest(id: "look", title: "Look", description: "Looks", summaryTemplate: "Look"), sandboxed: true)
+        #expect(outcome.succeeded)
+        #expect(outcome.message.hasSuffix("wrote=no net=no opened=no"), "\(outcome)")
+        #expect(!FileManager.default.fileExists(atPath: outside.path))
+        #expect(ProofSandbox.result(from: outcome, seconds: 1).message == outcome.message)
+    }
+
+    @Test func onlyPlainLookingScriptsGetATrialRun() {
+        let folder = scratch()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let look = SkillManifest(id: "look", title: "Look", description: "Looks", summaryTemplate: "Look")
+        func can(_ script: String, _ manifest: SkillManifest = look) -> Bool {
+            let made = Skill(manifest: manifest, script: script, folder: folder)
+            return ProofSandbox.canProve(made, risk: SkillValidator.scan(made))
+        }
+        #expect(can("#!/bin/zsh -f\n# open nothing\nquickly-result ok \"$(sw_vers -productVersion)\""))
+        #expect(!can("#!/bin/zsh -f\nopen -a Safari\nquickly-result ok done"))
+        #expect(!can("#!/bin/zsh -f\nosascript -e 'beep'\nquickly-result ok done"))
+        #expect(!can("#!/bin/zsh -f\nosascript -e 'tell application \"Finder\" to empty trash'\nquickly-result ok done"))
+        #expect(!can("#!/bin/zsh -f\ncp ~/a ~/b\nquickly-result ok done"))
+        #expect(can("#!/bin/zsh -f\nup=$(osascript -l JavaScript -e 'ObjC.import(\"Foundation\"); $.NSProcessInfo.processInfo.systemUptime')\nquickly-result ok \"$up\""))
+        #expect(can("#!/bin/zsh -f\nfree=$(df -h / 2>/dev/null | tail -1)\nquickly-result ok \"$free\""))
+        #expect(!can("#!/bin/zsh -f\nquickly-result ok done", power))
+    }
+
     private func run(_ script: String, arguments: [String: SkillValue] = [:], manifest: SkillManifest = power,
-                     cancelAfter: Double? = nil) async -> (SkillOutcome, [SkillEvent]) {
+                     cancelAfter: Double? = nil, sandboxed: Bool = false) async -> (SkillOutcome, [SkillEvent]) {
         let root = scratch()
         defer { try? FileManager.default.removeItem(at: root) }
         let helpers = root.appendingPathComponent("bin")
@@ -230,7 +265,7 @@ private func skill(_ script: String, manifest: SkillManifest = power, in folder:
         let box = Box()
         let outcome = await withCheckedContinuation { continuation in
             let run = SkillRun(skill: saved, arguments: checked, helpers: helpers, scratch: root.appendingPathComponent("runs"),
-                               onEvent: { box.add($0) }, completion: { continuation.resume(returning: $0) })
+                               sandboxed: sandboxed, onEvent: { box.add($0) }, completion: { continuation.resume(returning: $0) })
             if let cancelAfter {
                 DispatchQueue.global().asyncAfter(deadline: .now() + cancelAfter) { run.cancel() }
             }

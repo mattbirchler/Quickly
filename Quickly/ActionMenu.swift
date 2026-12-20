@@ -11,6 +11,7 @@ struct ActionList {
         let symbol: String
         let detail: String
         let shortcutID: String?
+        var aliasID: String?
         let perform: () -> Void
     }
 
@@ -30,6 +31,19 @@ struct ActionList {
         if combo != nil {
             add("Remove Keyboard Shortcut", "delete.left") {
                 if !shortcuts.clear(id) { ActionList.notify("Couldn’t remove shortcut") }
+            }
+        }
+    }
+
+    /// A short keyword typed in the launcher: "v" for the volume skill.
+    mutating func alias(_ target: String) {
+        let current = AliasStore.shared.aliases.alias(for: target)
+        items.append(Item(title: current == nil ? "Set Alias" : "Change Alias", symbol: "character.cursor.ibeam",
+                          detail: current ?? "", shortcutID: nil, aliasID: target, perform: {}))
+        if current != nil {
+            add("Remove Alias", "delete.left") {
+                AliasStore.shared.remove(target)
+                ActionList.notify("Alias removed")
             }
         }
     }
@@ -67,6 +81,9 @@ final class ActionMenu: NSObject {
     private(set) var selection = 0
     private(set) var recording: String? { didSet { fitMenu() } }
     private(set) var error: String?
+    /// The target an alias is being typed for.
+    private(set) var naming: String? { didSet { fitMenu() } }
+    private(set) var aliasText = ""
     var title: String { list.title }
     var matches: [ActionList.Item] { list.items.filter { ActionFilter.matches($0.title, query: filter) } }
 
@@ -78,6 +95,7 @@ final class ActionMenu: NSObject {
                 return event
             }
             if recording != nil { record(event); return nil }
+            if naming != nil { name(event); return nil }
             guard !ItemShortcuts.shared.recording else { return event }
             let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
             if flags == .command, event.charactersIgnoringModifiers?.lowercased() == "k" {
@@ -116,7 +134,7 @@ final class ActionMenu: NSObject {
     }
 
     private var menuHeight: CGFloat {
-        recording != nil ? 242 : CGFloat(max(1, min(8, matches.count))) * 37 + 98
+        recording != nil || naming != nil ? 242 : CGFloat(max(1, min(8, matches.count))) * 37 + 98
     }
 
     private func fitMenu() {
@@ -168,6 +186,7 @@ final class ActionMenu: NSObject {
         NotificationCenter.default.removeObserver(self)
         self.panel = nil
         stopRecording()
+        stopNaming()
         owner?.removeChildWindow(panel)
         panel.orderOut(nil)
         panel.contentView = nil
@@ -179,7 +198,12 @@ final class ActionMenu: NSObject {
         let options = matches
         guard options.indices.contains(index) else { return }
         let item = options[index]
-        if let id = item.shortcutID {
+        if let target = item.aliasID {
+            aliasText = AliasStore.shared.aliases.alias(for: target) ?? ""
+            error = nil
+            naming = target
+            if let view = panel?.contentView { Spoken.say("Type an alias. Return to save, Escape to cancel.", in: view) }
+        } else if let id = item.shortcutID {
             recording = id
             ItemShortcuts.shared.suspend()
             if let view = panel?.contentView { Spoken.say("Press a keyboard shortcut. Escape to cancel.", in: view) }
@@ -194,6 +218,46 @@ final class ActionMenu: NSObject {
         recording = nil
         error = nil
         ItemShortcuts.shared.resume()
+    }
+
+    /// For screenshots: "Set Alias=tt" chooses the action and types into it.
+    func choose(titled text: String) {
+        let parts = text.split(separator: "=", maxSplits: 1).map(String.init)
+        guard let prefix = parts.first, let index = matches.firstIndex(where: { $0.title.hasPrefix(prefix) }) else { return }
+        choose(index)
+        if naming != nil, parts.count > 1 { aliasText = parts[1] }
+    }
+
+    func stopNaming() {
+        guard naming != nil else { return }
+        naming = nil
+        aliasText = ""
+        error = nil
+    }
+
+    private func name(_ event: NSEvent) {
+        guard let target = naming else { return }
+        let flags = event.modifierFlags.intersection([.command, .control, .option])
+        switch event.keyCode {
+        case 53: stopNaming()
+        case 36, 76:
+            guard !event.isARepeat else { return }
+            let saved = aliasText
+            error = AliasStore.shared.set(saved, for: target)
+            if let error, let view = panel?.contentView { Spoken.say(error, in: view) }
+            if error == nil {
+                dismiss()
+                ActionList.notify(saved.isEmpty ? "Alias removed" : "Alias set to “\(Aliases.normalize(saved))”")
+            }
+        case 51:
+            if flags.contains(.command) { aliasText = "" } else if !aliasText.isEmpty { aliasText.removeLast() }
+            error = nil
+        default:
+            guard flags.isEmpty, let text = event.characters?.lowercased(), !text.isEmpty,
+                  text.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }), aliasText.count < 16 else { return }
+            aliasText += text
+            error = nil
+        }
     }
 
     private func record(_ event: NSEvent) {
@@ -232,7 +296,21 @@ private struct ActionsView: View {
                     .foregroundStyle(QuicklyStyle.secondary).accessibilityLabel("Close actions")
             }.padding(.horizontal, 16).frame(height: 46)
             Divider()
-            if model.recording != nil {
+            if model.naming != nil {
+                VStack(spacing: 11) {
+                    Text("Type an alias").font(.instrument(size: 16, weight: .semibold))
+                    Text(model.aliasText.isEmpty ? " " : model.aliasText)
+                        .font(.system(size: 17, weight: .medium, design: .monospaced))
+                        .frame(maxWidth: .infinity, minHeight: 36)
+                        .background(QuicklyStyle.subtle, in: .rect(cornerRadius: 9))
+                        .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(QuicklyStyle.accent.opacity(0.44)))
+                        .accessibilityLabel("Alias").accessibilityValue(model.aliasText)
+                    Text(model.error ?? "Typing it in Quickly puts this first. Return saves. Leave it empty to remove.")
+                        .font(.instrument(size: 12)).foregroundStyle(QuicklyStyle.secondary)
+                        .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                    Button("Cancel") { model.stopNaming() }.buttonStyle(ActionStyle())
+                }.padding(.horizontal, 22).padding(.vertical, 12).frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if model.recording != nil {
                 VStack(spacing: 12) {
                     Image(systemName: "keyboard").font(.instrument(size: 24))
                     Text("Press a shortcut").font(.instrument(size: 16, weight: .semibold))

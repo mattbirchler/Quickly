@@ -91,7 +91,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     }
 }
 
-private struct SettingsView: View {
+struct SettingsView: View {
     let hotkeys: HotkeyCenter
     let emojiHotkeys: HotkeyCenter
     let emoji: EmojiStore
@@ -133,11 +133,12 @@ private struct SettingsView: View {
     }
 
     private enum Page: String, CaseIterable {
-        case general = "General", home = "Home", themes = "Themes", dictation = "Dictation", emoji = "Emoji", skills = "Skills", connections = "Connections", claude = "Claude Code"
+        case general = "General", search = "Search", home = "Home", themes = "Themes", dictation = "Dictation", emoji = "Emoji", skills = "Skills", connections = "Connections", claude = "Claude Code"
 
         var symbol: String {
             switch self {
             case .general: "slider.horizontal.3"
+            case .search: "magnifyingglass"
             case .home: "house"
             case .themes: "paintpalette"
             case .dictation: "waveform"
@@ -151,6 +152,7 @@ private struct SettingsView: View {
         var subtitle: String {
             switch self {
             case .general: "Choose how Quickly opens and looks."
+            case .search: "Choose where a search goes when nothing matches."
             case .home: "Choose what appears before you type."
             case .themes: "Describe a design or start with a preset."
             case .dictation: "Speak into the launcher with Parakeet Ultra."
@@ -162,7 +164,9 @@ private struct SettingsView: View {
         }
     }
 
-    @State private var page = Page.general
+    /// Set before the window first opens to start on another page.
+    static var startPage: String?
+    @State private var page = Page(rawValue: SettingsView.startPage ?? "") ?? .general
     @AppStorage(Appearance.key) private var appearance = Appearance.system
     @State private var microphone = AVCaptureDevice.authorizationStatus(for: .audio)
 
@@ -267,6 +271,7 @@ private struct SettingsView: View {
                 .padding(.bottom, 6)
             switch page {
             case .general: general
+            case .search: search
             case .home: HomeSettings()
             case .themes: ThemeSettings(editor: themes)
             case .dictation: dictation
@@ -322,6 +327,22 @@ private struct SettingsView: View {
                     Button("Clear history") { history.clear() }.disabled(history.entries.isEmpty)
                 }
             }
+        }
+        section("Health") {
+            SettingRow("Permissions, Claude Code and shortcuts") {
+                Button("Open Health Check") { HealthWindowController.shared.show() }
+            }
+        }
+    }
+
+    @ViewBuilder private var search: some View {
+        FallbackSettings()
+        section("Things you looked for") {
+            SettingRow("Remember searches that found nothing") {
+                Toggle(isOn: Binding(get: { MissStore.shared.enabled }, set: { MissStore.shared.enabled = $0 })) { EmptyView() }
+                    .accessibilityLabel("Remember searches that found nothing")
+            }
+            note("The list stays on this Mac and shows up in the Skills window, where you can build a skill from any of them. Turning this off clears it.")
         }
         section("File search") {
             SettingRow("Documents, Desktop and Downloads") {

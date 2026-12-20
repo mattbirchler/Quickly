@@ -145,7 +145,7 @@ public final class SkillRun: @unchecked Sendable {
     /// `SkillManifest.validate`; they reach the script only as environment
     /// variables (zsh) or argv (AppleScript), never as script text.
     public init(id: String = UUID().uuidString.lowercased(), skill: Skill, arguments: [String: SkillValue], helpers: URL, scratch: URL,
-                extraEnvironment: [String: String] = [:],
+                extraEnvironment: [String: String] = [:], sandboxed: Bool = false,
                 onEvent: @escaping @Sendable (SkillEvent) -> Void,
                 completion: @escaping @Sendable (SkillOutcome) -> Void) {
         self.id = id
@@ -171,9 +171,22 @@ public final class SkillRun: @unchecked Sendable {
         environment["QUICKLY_RESULT"] = resultFile.path
         environment["QUICKLY_RUN_ID"] = id
         environment["QUICKLY_SKILL_DIR"] = skill.folder.path
+        // A trial run: no network, and nowhere to write but its own scratch folder.
+        let sandbox = scratch.appendingPathComponent("sandbox-\(id)", isDirectory: true)
+        if sandboxed {
+            try? FileManager.default.createDirectory(at: sandbox, withIntermediateDirectories: true)
+            resultFile = sandbox.appendingPathComponent("result.json")
+            environment["QUICKLY_RESULT"] = resultFile.path
+            environment["TMPDIR"] = sandbox.path + "/"
+        }
         process.environment = environment
         process.currentDirectoryURL = skill.folder
         switch manifest.runner {
+        case .zsh where sandboxed:
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/sandbox-exec")
+            process.arguments = ["-p", ProofSandbox.profile(writable: sandbox), "/bin/zsh", "-f", skill.entryURL.path]
+        case _ where sandboxed:
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/false")
         case .zsh:
             process.executableURL = URL(fileURLWithPath: "/bin/zsh")
             process.arguments = ["-f", skill.entryURL.path]
@@ -238,7 +251,7 @@ public final class SkillRun: @unchecked Sendable {
         queue.async {
             if self.exited { watch?.standDown() } else { self.watch = watch }
         }
-        let limit = manifest.timeoutSeconds ?? manifest.countdownSeconds(for: arguments).map { $0 + 120 } ?? 60
+        let limit = sandboxed ? ProofSandbox.timeoutSeconds : manifest.timeoutSeconds ?? manifest.countdownSeconds(for: arguments).map { $0 + 120 } ?? 60
         queue.asyncAfter(deadline: .now() + .seconds(limit)) { [weak self] in
             self?.stop(because: .timeout)
         }
