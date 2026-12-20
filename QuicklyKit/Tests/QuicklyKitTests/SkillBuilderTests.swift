@@ -212,6 +212,24 @@ import Testing
         #expect(SkillRouter.widgetCore(of: "build a widget gallery") == nil)
     }
 
+    @Test func namingAKnownValueOverrulesTheWrongKind() {
+        // Apple's model found the show but called it a build.
+        #expect(resolve("comfort zone downloads last 30 days", [:], kind: .build)
+            == .reuse(skillID: "podcast-stats", arguments: ["days": .integer(30), "show": .string("comfort-zone")], missing: ["view", "episode"], confidence: 0.9))
+        // A question about a connected skill's show isn't general knowledge.
+        #expect(resolve("how many downloads did comfort zone get", ["show": "Comfort Zone"], kind: .answer)
+            == .reuse(skillID: "podcast-stats", arguments: ["show": .string("comfort-zone")], missing: ["view", "episode", "days"], confidence: 0.9))
+        // Without a named value, the kind stands.
+        #expect(resolve("eject my drives", [:], kind: .build) == .build)
+    }
+
+    @Test func aPlainSuggestionIsNotAKnownValue() {
+        var hinted = stats
+        hinted.parameters[1].suggestions = [.string("latest")]
+        #expect(SkillRouter.prompt(request: "x", candidates: [hinted]).contains("episode (text)"))
+        #expect(!KnownValues.isNamed(in: "how is the latest episode doing", by: hinted))
+    }
+
     @Test func aRequestWithNoNumberDoesNotInventOne() {
         #expect(!ArgumentReader.statesANumber("how many downloads this month"))
         #expect(ArgumentReader.statesANumber("restart tomorrow morning at 7"))

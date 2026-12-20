@@ -60,7 +60,8 @@ public enum KnownValues {
             var labels = parameter.labels ?? [:]
             for item in values {
                 if !suggestions.contains(.string(item.value)) { suggestions.append(.string(item.value)) }
-                if item.label != item.value { labels[item.value] = item.label }
+                // A label marks a value as known, even when it reads the same.
+                labels[item.value] = item.label
             }
             copy.parameters[index].suggestions = suggestions
             copy.parameters[index].labels = labels
@@ -68,12 +69,20 @@ public enum KnownValues {
         return copy
     }
 
-    /// The known values of a text parameter, from its suggestions and labels.
+    /// The known values of a text parameter: suggestions that carry a
+    /// label. A plain suggestion like "latest" is a hint, not a name.
     static func listed(for parameter: SkillParameter) -> [KnownValue] {
         guard parameter.type == .string else { return [] }
         return (parameter.suggestions ?? []).compactMap { suggestion in
-            guard case .string(let value) = suggestion, !value.isEmpty else { return nil }
-            return KnownValue(value: value, label: parameter.labels?[value] ?? value)
+            guard case .string(let value) = suggestion, !value.isEmpty, let label = parameter.labels?[value] else { return nil }
+            return KnownValue(value: value, label: label)
+        }
+    }
+
+    /// True when the request names one of the skill's known values.
+    public static func isNamed(in request: String, by skill: SkillManifest) -> Bool {
+        skill.parameters.contains { parameter in
+            parameter.context == nil && mentioned(in: request, values: listed(for: parameter)) != nil
         }
     }
 

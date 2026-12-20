@@ -174,6 +174,24 @@ public enum SkillRouter {
     /// Checks a model's decision before anything is shown. A skill id that
     /// doesn't exist, or a guess the model isn't sure of, never becomes a card.
     public static func resolve(_ decision: RouterDecision, request: String, candidates: [SkillManifest]) -> Routed {
+        var decision = decision
+        // A request that names one of a skill's known values, a show it
+        // reported, is about that skill, whatever kind the model said.
+        let named = candidates.filter { KnownValues.isNamed(in: request, by: $0) }
+        if decision.decision != .reuse || decision.confidence < confidenceToPick,
+           let skill = named.first(where: { $0.id == decision.skillID }) ?? (named.count == 1 ? named[0] : nil),
+           skill.connected || !isQuestion(request) {
+            if skill.id != decision.skillID { decision.arguments = [:] }
+            // The model may have given nothing. One number parameter and one
+            // amount in the request can only go together.
+            let numbers = skill.parameters.filter { [.integer, .number, .duration].contains($0.type) && $0.context == nil }
+            let amounts = ArgumentReader.amounts(in: request)
+            if numbers.count == 1, amounts.count == 1, decision.arguments[numbers[0].name] == nil {
+                decision.arguments[numbers[0].name] = amounts[0]
+            }
+            decision = RouterDecision(decision: .reuse, skillID: skill.id, arguments: decision.arguments,
+                                      confidence: max(decision.confidence, 0.8))
+        }
         // Small models mix up "nothing fits" and "it's a question". The
         // shape of the request settles it.
         let question = isQuestion(request)
