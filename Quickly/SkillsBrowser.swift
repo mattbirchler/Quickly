@@ -176,13 +176,19 @@ final class SkillsBrowserController: NSObject, NSWindowDelegate {
         }
     }
 
-    func restore(_ skill: Skill, version: Int) {
+    @discardableResult
+    func restore(_ skill: Skill, version: Int) -> Bool {
         let folder = skill.folder.appendingPathComponent("versions/\(version)")
-        guard case .success(var old) = SkillStore.read(folder) else { return }
-        old.folder = folder
-        _ = try? SkillCenter.shared.store.save(old)
-        SkillCenter.shared.reloadSkills()
+        let center = SkillCenter.shared
+        guard case .success(let old) = SkillStore.read(folder), old.id == skill.id,
+              center.store.skill(id: skill.id) == skill, (try? center.store.save(old)) != nil else {
+            ToastCenter.shared.show(Toast(symbol: "exclamationmark.triangle", title: "Couldn’t restore this version",
+                                          message: "Check that the saved skill and its archive are still available."))
+            return false
+        }
+        center.reloadSkills()
         model.refresh()
+        return true
     }
 
     func versions(of skill: Skill) -> [Int] {
@@ -509,8 +515,9 @@ private struct SkillDetail: View {
             Button("Run…", systemImage: "play.fill") { actions.run(skill) }
                 .buttonStyle(ActionStyle(kind: .primary))
                 .disabled(SkillCenter.shared.brokenReasons[skill.id] != nil)
-            Button("Open in Editor", systemImage: "pencil") { actions.openInEditor(skill) }
+            Button("Customize", systemImage: "slider.horizontal.3") { ReviewWindowController.shared.show(skill: skill, customize: true) }
             Menu {
+                Button("Open in Editor") { actions.openInEditor(skill) }
                 Button("Open the Folder in Editor") { actions.openInEditor(skill, wholeFolder: true) }
                 Button("Reveal in Finder") { actions.reveal(skill) }
                 Divider()
@@ -522,9 +529,13 @@ private struct SkillDetail: View {
             .menuStyle(.button).menuIndicator(.hidden).accessibilityLabel("More")
             .fixedSize()
             Spacer()
-            Toggle("Trusted", isOn: Binding(get: { SkillCenter.shared.isTrusted(skill) }, set: { SkillCenter.shared.setTrusted($0, skill) }))
-                .controlSize(.small)
-                .help("A trusted skill runs after a short countdown instead of asking first. Any change to the skill turns trust off.")
+            if manifest.requestsContext {
+                Label("Always review", systemImage: "hand.raised").font(.caption)
+            } else {
+                Toggle("Trusted", isOn: Binding(get: { SkillCenter.shared.isTrusted(skill) }, set: { SkillCenter.shared.setTrusted($0, skill) }))
+                    .controlSize(.small)
+                    .help("A trusted skill runs after a short countdown instead of asking first. Any change to the skill turns trust off.")
+            }
         }
     }
 
@@ -561,6 +572,9 @@ private struct SkillDetail: View {
         }
         if let min = parameter.min, let max = parameter.max { parts.append("\(SkillValue.number(min).text) to \(SkillValue.number(max).text)") }
         if let value = parameter.default { parts.append("default \(parameter.describe(value))") }
+        if let source = parameter.context { parts.append(source.title) }
+        if let control = parameter.control { parts.append(control.rawValue) }
+        if parameter.remember == true { parts.append("remembers last value") }
         if parameter.required == true { parts.append("needed") }
         return parts.joined(separator: "  ·  ")
     }

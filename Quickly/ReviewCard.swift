@@ -15,6 +15,45 @@ final class ReviewModel {
     /// Every argument as the text in its field.
     var texts: [String: String]
     var feedback = ""
+    var dictating = false
+    var dictateTick = 0
+    var customizing = false
+    var customizationDraft = false
+    var privateInputs = Set<String>()
+    var hasPrivateInput: Bool {
+        !privateInputs.isEmpty || visibleParameters.contains { $0.context != nil && texts[$0.name]?.isEmpty == false }
+    }
+    let sourceApp = NSWorkspace.shared.frontmostApplication.flatMap { $0 == .current ? nil : $0 }
+    var visibleParameters: [SkillParameter] {
+        let raw = texts.mapValues { SkillValue.string($0) }
+        return skill.manifest.parameters.filter { skill.manifest.isVisible($0, in: raw) }
+    }
+    var visibleTexts: [String: String] {
+        let names = Set(visibleParameters.map(\.name))
+        return texts.filter { names.contains($0.key) }
+    }
+
+    func loadPreferences(excluding explicit: [String: SkillValue]) {
+        guard skill.manifest.parameters.contains(where: { $0.remember == true }) else { return }
+        let key = "skill.inputs." + SkillCenter.fingerprint(of: skill)
+        let saved = UserDefaults.standard.dictionary(forKey: key) as? [String: String] ?? [:]
+        for field in skill.manifest.parameters where field.remember == true {
+            if explicit[field.name] == nil, let text = saved[field.name], case .success(let value) = field.check(.string(text)) {
+                texts[field.name] = field.inputText(for: value)
+            }
+        }
+    }
+
+    func savePreferences(for saved: Skill, arguments: [String: SkillValue]) {
+        let fields = saved.manifest.parameters.filter { $0.remember == true }
+        guard !fields.isEmpty else { return }
+        let key = "skill.inputs." + SkillCenter.fingerprint(of: saved)
+        var stored = UserDefaults.standard.dictionary(forKey: key) as? [String: String] ?? [:]
+        for field in fields where !privateInputs.contains(field.name) {
+            if let value = arguments[field.name] { stored[field.name] = field.inputText(for: value) }
+        }
+        UserDefaults.standard.set(stored, forKey: key)
+    }
     var trust = false
     /// Parameters the request didn't give. Their fields start empty.
     let missing: [String]
@@ -41,8 +80,9 @@ final class ReviewModel {
         risk = SkillValidator.scan(skill)
         var texts: [String: String] = [:]
         for parameter in skill.manifest.parameters {
-            let isMissing = missing.contains(parameter.name) && parameter.type != .choice && parameter.type != .boolean
-            texts[parameter.name] = isMissing ? "" : (arguments[parameter.name] ?? parameter.default)?.text ?? ""
+            let isMissing = parameter.control == nil && parameter.remember != true && missing.contains(parameter.name) && parameter.type != .choice && parameter.type != .boolean
+            let value = arguments[parameter.name] ?? parameter.default
+            texts[parameter.name] = isMissing ? "" : value.map(parameter.inputText) ?? ""
         }
         self.texts = texts
         trust = jobID == nil && SkillCenter.shared.isTrusted(skill)
@@ -64,20 +104,30 @@ final class ReviewModel {
 
     /// The arguments, checked the same way the runner checks them.
     var checked: Result<[String: SkillValue], ArgumentProblems> {
-        skill.manifest.validate(texts.mapValues { .string($0) })
+        let empty = visibleParameters.filter { $0.control != nil && $0.default != nil && texts[$0.name]?.isEmpty == true }
+        if !empty.isEmpty {
+            return .failure(ArgumentProblems(empty.map { ArgumentProblem(parameter: $0.name, message: "is needed") }))
+        }
+        return skill.manifest.validate(texts.mapValues { .string($0) })
     }
 
     var summary: String {
         var known: [String: SkillValue] = [:]
-        for parameter in skill.manifest.parameters {
+        for parameter in visibleParameters {
             if let text = texts[parameter.name], case .success(let value) = parameter.check(.string(text)) { known[parameter.name] = value }
+        }
+        for field in visibleParameters where field.type == .string && field.control == nil {
+            if let value = known[field.name]?.text, value.count > 80 {
+                known[field.name] = .string(String(value.prefix(80)) + "…")
+            }
         }
         return skill.manifest.summary(for: known)
     }
 
     func problem(for parameter: SkillParameter) -> String? {
         guard case .failure(let problems) = checked else { return nil }
-        return problems.problems.first { $0.parameter == parameter.name }.map { parameter.displayLabel + " " + $0.message + "." }
+        guard let issue = problems.problems.first(where: { $0.parameter == parameter.name }) else { return nil }
+        return issue.message == "is needed" ? "Required" : parameter.displayLabel + " " + issue.message + "."
     }
 }
 
@@ -98,15 +148,21 @@ final class ReviewWindowController: NSObject, NSWindowDelegate {
             return
         }
         let folder = SkillCenter.shared.folder(for: job)
-        let previous = job.kind == .fix ? try? String(contentsOf: folder.appendingPathComponent("previous-" + draft.skill.manifest.entry), encoding: .utf8) : nil
-        show(ReviewModel(skill: draft.skill, arguments: draft.arguments, jobID: job.id, kind: job.kind, notes: draft.notes,
-                         denials: job.denials, previousScript: previous))
+        let previousFile = folder.appendingPathComponent("previous-" + draft.skill.manifest.entry)
+        let previous = job.kind == .fix || job.customizes != nil ? try? String(contentsOf: previousFile, encoding: .utf8) : nil
+        let model = ReviewModel(skill: draft.skill, arguments: draft.arguments, jobID: job.id, kind: job.kind, notes: draft.notes,
+                         denials: job.denials, previousScript: previous)
+        model.customizationDraft = job.customizes != nil
+        show(model)
     }
 
     /// Opens the card for a saved skill. `missing` are the parameters the
     /// request didn't give; their fields start empty, with the first one focused.
-    func show(skill: Skill, arguments: [String: SkillValue] = [:], missing: [String] = []) {
-        show(ReviewModel(skill: skill, arguments: arguments, missing: missing))
+    func show(skill: Skill, arguments: [String: SkillValue] = [:], missing: [String] = [], customize: Bool = false) {
+        let model = ReviewModel(skill: skill, arguments: arguments, missing: missing)
+        model.loadPreferences(excluding: arguments)
+        model.customizing = customize
+        show(model)
     }
 
     private func show(_ model: ReviewModel) {
@@ -163,7 +219,12 @@ final class ReviewWindowController: NSObject, NSWindowDelegate {
         guard event.type == .keyDown, let model else { return false }
         let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
         if event.keyCode == 53, flags.isEmpty {
-            cancel()
+            if model.customizing { model.customizing = false } else { cancel() }
+            return true
+        }
+        if flags == [.command, .shift], event.charactersIgnoringModifiers?.lowercased() == "d",
+           model.customizing || model.isDraft {
+            if !event.isARepeat { model.dictateTick += 1 }
             return true
         }
         if flags == [.command, .shift], event.keyCode == 51, model.isDraft {
@@ -172,14 +233,18 @@ final class ReviewWindowController: NSObject, NSWindowDelegate {
         }
         guard flags == .command else { return false }
         if event.keyCode == 36 || event.keyCode == 76 {
-            if model.isImport { addImport(replacing: false) } else { run() }
+            if model.customizing || (model.customizationDraft && !model.feedback.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) { sendFeedback() }
+            else if model.customizationDraft { save() }
+            else if model.isImport { addImport(replacing: false) } else { run() }
             return true
         }
         switch event.charactersIgnoringModifiers?.lowercased() {
         case "d": model.showsScript.toggle()
-        case "t" where !model.isImport: model.trust.toggle()
+        case "t" where !model.isImport && !model.skill.manifest.requestsContext && !model.customizing && !model.customizationDraft: model.trust.toggle()
         case "s" where model.isDraft && !model.isImport: save()
-        case "l" where model.isDraft: model.feedbackFocusTick += 1
+        case "l" where !model.isImport:
+            if !model.isDraft { model.customizing = true }
+            model.feedbackFocusTick += 1
         case "w": cancel()
         default: return false
         }
@@ -228,7 +293,7 @@ final class ReviewWindowController: NSObject, NSWindowDelegate {
     // MARK: The buttons
 
     func run() {
-        guard let model, case .success(let arguments) = model.checked else { return }
+        guard let model, !model.dictating, !model.customizing, !model.customizationDraft, !model.isImport, case .success(let arguments) = model.checked else { return }
         var skill = model.skill
         if let jobID = model.jobID {
             guard let saved = SkillCenter.shared.save(jobID) else { return saveFailed() }
@@ -237,11 +302,12 @@ final class ReviewWindowController: NSObject, NSWindowDelegate {
         close()
         // Trust goes with the exact version that was just read and run.
         if model.trust != SkillCenter.shared.isTrusted(skill) { SkillCenter.shared.setTrusted(model.trust, skill) }
-        SkillCenter.shared.run(skill, arguments: arguments)
+        model.savePreferences(for: skill, arguments: arguments)
+        SkillCenter.shared.run(skill, arguments: arguments, privateInput: model.hasPrivateInput)
     }
 
     func save() {
-        guard let model, let jobID = model.jobID else { return }
+        guard let model, !model.dictating, let jobID = model.jobID else { return }
         guard let saved = SkillCenter.shared.save(jobID) else { return saveFailed() }
         close()
         ToastCenter.shared.show(Toast(symbol: "tray.and.arrow.down.fill", title: "Saved: \(saved.manifest.title)",
@@ -249,11 +315,15 @@ final class ReviewWindowController: NSObject, NSWindowDelegate {
     }
 
     func sendFeedback() {
-        guard let model, let jobID = model.jobID else { return }
+        guard let model, !model.dictating else { return }
         let feedback = model.feedback.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !feedback.isEmpty else { return }
+        if let jobID = model.jobID {
+            SkillCenter.shared.askForChanges(jobID, feedback: feedback)
+        } else if model.customizing {
+            SkillCenter.shared.customize(model.skill, request: feedback)
+        } else { return }
         close()
-        SkillCenter.shared.askForChanges(jobID, feedback: feedback)
         ToastCenter.shared.show(Toast(symbol: "sparkles", title: "Working on your changes", message: "I’ll let you know when it’s ready."))
     }
 
@@ -269,7 +339,7 @@ final class ReviewWindowController: NSObject, NSWindowDelegate {
 
     private func saveFailed() {
         ToastCenter.shared.show(Toast(symbol: "exclamationmark.triangle.fill", title: "Couldn’t save the skill",
-                                      message: "The skills folder couldn’t be written.", duration: 10))
+                                      message: model?.customizationDraft == true ? "Check for changes to the saved skill and start a new preview." : "The skills folder couldn’t be written.", duration: 10))
     }
 }
 
@@ -315,7 +385,10 @@ private struct ChoiceControl: View {
                     HStack(spacing: 2) {
                         ForEach(values, id: \.self) { value in
                             let title = parameter.type == .choice ? parameter.controlTitle(for: value) : label(value)
-                            Text(title)
+                            HStack(spacing: 5) {
+                                if let symbol = parameter.symbols?[value] { Image(systemName: symbol) }
+                                Text(title)
+                            }
                                 .font(.system(size: 13, weight: .semibold))
                                 .fixedSize()
                                 .padding(.horizontal, 11)
@@ -331,6 +404,7 @@ private struct ChoiceControl: View {
                         ForEach(values, id: \.self) { value in
                             HStack(alignment: .firstTextBaseline, spacing: 8) {
                                 Image(systemName: selection == value ? "checkmark.circle.fill" : "circle")
+                                if let symbol = parameter.symbols?[value] { Image(systemName: symbol) }
                                 Text(label(value)).fixedSize(horizontal: false, vertical: true)
                                 Spacer(minLength: 0)
                             }
@@ -386,6 +460,8 @@ private struct KeyHint: View {
 private struct ReviewView: View {
     @Bindable var model: ReviewModel
     let actions: ReviewWindowController
+    @State private var voice = Dictation()
+    @State private var advanced = false
     @State private var measuredHeight: CGFloat = 0
     @FocusState private var feedbackFocused: Bool
     @FocusState private var focusedParameter: String?
@@ -399,7 +475,12 @@ private struct ReviewView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     header
+                    if model.customizing { customization }
                     if !manifest.parameters.isEmpty { arguments }
+                    if model.hasPrivateInput {
+                        Label("The skill gets these inputs when you run it. Quickly skips Activity for this run.", systemImage: "lock")
+                            .font(.caption).foregroundStyle(QuicklyStyle.secondary)
+                    }
                     HStack(alignment: .firstTextBaseline, spacing: 14) {
                         facts.frame(maxWidth: .infinity, alignment: .leading)
                         disclosure
@@ -451,7 +532,11 @@ private struct ReviewView: View {
         .onAppear {
             model.showsScript = model.isDraft || model.isImport || SkillCenter.shared.needsFullLook(model.skill)
             // The keyboard starts on the first thing the request left open, or the first field.
-            focusedParameter = model.missing.first ?? manifest.parameters.first?.name
+            if !model.customizing {
+                let focusable = model.visibleParameters.filter { ![SkillControl.files, .multiple, .date, .time].contains($0.control) }
+                focusedParameter = focusable.first { model.missing.contains($0.name) }?.name ?? focusable.first?.name
+            }
+            if model.visibleParameters.contains(where: { $0.advanced == true && model.problem(for: $0) != nil }) { advanced = true }
         }
         .onChange(of: model.feedbackFocusTick) { feedbackFocused = true }
     }
@@ -483,6 +568,11 @@ private struct ReviewView: View {
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
+            if !model.isDraft && !model.isImport && !model.customizing {
+                Spacer(minLength: 0)
+                Button("Customize", systemImage: "slider.horizontal.3") { model.customizing = true }
+                    .buttonStyle(ActionStyle(kind: .quiet)).fixedSize().help("Customize this skill (⌘L)")
+            }
         }
     }
 
@@ -491,13 +581,15 @@ private struct ReviewView: View {
         // short label column, put the labels above the inputs as a group.
         let labelWidth: CGFloat = 108
         let font = NSFont.systemFont(ofSize: 13, weight: .medium)
-        let stacked = manifest.parameters.contains {
+        let stacked = model.visibleParameters.contains {
             ($0.displayLabel as NSString).size(withAttributes: [.font: font]).width > labelWidth
         }
         let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
                              : AnyLayout(HStackLayout(alignment: .center, spacing: 12))
-        return VStack(alignment: .leading, spacing: stacked ? 14 : 10) {
-            ForEach(manifest.parameters, id: \.name) { parameter in
+        let fields = model.visibleParameters
+        let extra = fields.filter { $0.advanced == true }
+        func rows(_ parameters: [SkillParameter]) -> some View {
+            ForEach(parameters, id: \.name) { parameter in
                 layout {
                     Text(parameter.displayLabel)
                         .fontWeight(.medium)
@@ -506,13 +598,23 @@ private struct ReviewView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         control(for: parameter)
                         if let problem = model.problem(for: parameter) {
-                            Label(problem, systemImage: "exclamationmark.circle.fill")
+                            Text(problem)
+                                .foregroundStyle(QuicklyStyle.secondary)
                                 .font(.system(size: 11, weight: .medium))
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
+            }
+        }
+        return VStack(alignment: .leading, spacing: stacked ? 14 : 10) {
+            rows(fields.filter { $0.advanced != true })
+            if !extra.isEmpty {
+                Button("Advanced options", systemImage: advanced ? "chevron.down" : "chevron.right") {
+                    advanced.toggle()
+                }.buttonStyle(ActionStyle(kind: .quiet))
+                rows(advanced ? extra : extra.filter { model.problem(for: $0) != nil })
             }
         }
         .font(.system(size: 13))
@@ -526,18 +628,8 @@ private struct ReviewView: View {
             choice(parameter, values: parameter.values ?? [], labels: parameter.labels, text: text)
         case .boolean:
             choice(parameter, values: ["false", "true"], labels: ["false": "No", "true": "Yes"], text: text)
-        case .integer, .number:
-            TextField(parameter.default?.text ?? "", text: text)
-                .inputStyle()
-                .frame(width: 90)
-                .monospacedDigit()
-                .focused($focusedParameter, equals: parameter.name)
-                .accessibilityLabel(parameter.displayLabel)
         default:
-            TextField(parameter.default.map(parameter.describe) ?? (parameter.type == .duration ? "40 minutes" : ""), text: text)
-                .inputStyle()
-                .focused($focusedParameter, equals: parameter.name)
-                .accessibilityLabel(parameter.displayLabel)
+            SkillInput(field: parameter, model: model, focus: $focusedParameter, text: text)
         }
     }
 
@@ -614,7 +706,13 @@ private struct ReviewView: View {
     /// The real page, with the card's arguments, and quickly.run switched off.
     @ViewBuilder
     private var preview: some View {
-        if manifest.isPanel, case .success(let checked) = model.checked {
+        if manifest.isPanel, model.hasPrivateInput {
+            Label("Panel preview paused to keep your inputs private.", systemImage: "eye.slash")
+                .font(.caption).foregroundStyle(QuicklyStyle.secondary)
+            if let domains = manifest.network, !domains.isEmpty {
+                Text("This panel can reach " + domains.joined(separator: ", ")).font(.caption)
+            }
+        } else if manifest.isPanel, case .success(let checked) = model.checked {
             let size = PanelSession.size(for: manifest)
             let scale = min(1, 500 / size.width, 220 / size.height)
             VStack(alignment: .leading, spacing: 6) {
@@ -726,16 +824,71 @@ private struct ReviewView: View {
         }
     }
 
-    private var changes: some View {
-        HStack(spacing: 8) {
-            TextField("Tell Claude what to change   ⌘L", text: $model.feedback)
+    private var customization: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack {
+                Label("Customize skill", systemImage: "slider.horizontal.3").font(.headline)
+                Spacer()
+                let library = SkillsBrowserController.shared
+                let versions = library.versions(of: model.skill)
+                if let previous = versions.first, let original = versions.last {
+                    Menu("Version \(manifest.version)") {
+                        Button("Undo last change") { restore(previous) }
+                        Button("Restore original") { restore(original) }
+                    }.fixedSize()
+                }
+            }
+            requestField
+            Text("Claude edits a copy. You can try the changes before you apply them.")
+                .font(.caption).foregroundStyle(QuicklyStyle.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(13).plate(radius: 12)
+        .onAppear { feedbackFocused = true }
+    }
+
+    private func restore(_ version: Int) {
+        if SkillsBrowserController.shared.restore(model.skill, version: version),
+           let skill = SkillCenter.shared.store.skill(id: manifest.id) {
+            actions.show(skill: skill, customize: true)
+        }
+    }
+
+    private func dictateChanges() {
+        if !voice.active {
+            let prefix = model.feedback.isEmpty ? "" : model.feedback + " "
+            voice.onChange = { [weak voice, weak model] in model?.dictating = voice?.active == true }
+            voice.onPreview = { [weak model] words in model?.feedback = prefix + words }
+            voice.onText = { [weak model] words in model?.feedback = prefix + words }
+        }
+        voice.toggle()
+    }
+
+    private var requestField: some View {
+        HStack(spacing: 6) {
+            TextField("Describe a change, like “Add icons to each choice”", text: $model.feedback, axis: .vertical)
+                .lineLimit(1...5)
                 .inputStyle()
                 .focused($feedbackFocused)
+                .disabled(model.dictating)
                 .onSubmit { actions.sendFeedback() }
-            Button("Ask for Changes") { actions.sendFeedback() }
-                .disabled(model.feedback.trimmingCharacters(in: .whitespaces).isEmpty)
+            Button(action: dictateChanges) {
+                Image(systemName: model.dictating ? "stop.fill" : "mic.fill").frame(width: 14, height: 16)
+            }
+            .help(model.dictating ? "Finish dictation (⇧⌘D)" : "Dictate changes (⇧⌘D)")
+            .accessibilityLabel(model.dictating ? "Finish dictation" : "Dictate changes")
         }
         .font(.system(size: 13))
+        .onChange(of: model.dictateTick) { dictateChanges() }
+        .onDisappear { voice.cancel() }
+    }
+
+    private var changes: some View {
+        HStack(spacing: 8) {
+            requestField
+            Button("Ask for Changes") { actions.sendFeedback() }
+                .disabled(model.dictating || model.feedback.trimmingCharacters(in: .whitespaces).isEmpty)
+        }
     }
 
     private var canRun: Bool {
@@ -751,7 +904,25 @@ private struct ReviewView: View {
 
     private var buttons: some View {
         HStack(spacing: 8) {
-            if model.isImport {
+            if model.customizing {
+                Button("Back") { model.customizing = false }
+                Spacer()
+                Button { actions.sendFeedback() } label: { HStack { Text("Create Preview"); KeyHint("⌘↩") } }
+                    .buttonStyle(ActionStyle(kind: .primary))
+                    .disabled(model.dictating || model.feedback.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            } else if model.customizationDraft {
+                Button("Discard", role: .destructive) { actions.discard() }
+                Spacer()
+                cancelButton
+                Button { actions.save() } label: {
+                    HStack {
+                        Text("Apply Changes")
+                        if model.feedback.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { KeyHint("⌘↩") }
+                    }
+                }
+                .buttonStyle(ActionStyle(kind: .primary))
+                .disabled(model.dictating)
+            } else if model.isImport {
                 Text(model.replacesExisting ? "A skill with this ID already exists." : "Asks before every run.")
                     .font(.system(size: 12))
                     .foregroundStyle(QuicklyStyle.secondary)
@@ -769,10 +940,14 @@ private struct ReviewView: View {
                 .buttonStyle(ActionStyle(kind: .primary))
                 .fixedSize()
             } else {
-                Toggle(isOn: $model.trust) {
-                    HStack(spacing: 6) { Text("Trust skill"); KeyHint("⌘T").foregroundStyle(QuicklyStyle.secondary) }
+                if manifest.requestsContext {
+                    Label("Review every run", systemImage: "hand.raised").font(.caption)
+                } else {
+                    Toggle(isOn: $model.trust) {
+                        HStack(spacing: 6) { Text("Trust skill"); KeyHint("⌘T").foregroundStyle(QuicklyStyle.secondary) }
+                    }
+                    .help("A trusted skill runs after a short countdown, without this card. Any change to the skill turns trust off again.")
                 }
-                .help("A trusted skill runs after a short countdown, without this card. Any change to the skill turns trust off again.")
                 Spacer(minLength: 0)
                 if model.isDraft {
                     Button("Discard", role: .destructive) { actions.discard() }

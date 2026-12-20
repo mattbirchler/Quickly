@@ -71,7 +71,8 @@ final class PanelSession: NSObject, WKURLSchemeHandler, WKScriptMessageHandlerWi
     var onFinish: ((PanelSession, SkillOutcome) -> Void)?
     var onError: ((String) -> Void)?
 
-    var summary: String { skill.manifest.summary(for: arguments) }
+    var privateInput = false
+    var summary: String { privateInput ? skill.manifest.title : skill.manifest.summary(for: arguments) }
 
     init(skill: Skill, arguments: [String: SkillValue], mode: Mode) {
         self.skill = skill
@@ -379,8 +380,9 @@ final class PanelHost {
     var onChange: (() -> Void)?
 
     @discardableResult
-    func open(_ skill: Skill, arguments: [String: SkillValue], startedByItself: Bool = false) -> PanelSession {
+    func open(_ skill: Skill, arguments: [String: SkillValue], startedByItself: Bool = false, privateInput: Bool = false) -> PanelSession {
         let session = PanelSession(skill: skill, arguments: arguments, mode: .live)
+        session.privateInput = privateInput
         session.startedByItself = startedByItself
         session.onFinish = { [weak self] session, outcome in
             self?.open.removeAll { $0 === session }

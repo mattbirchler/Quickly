@@ -180,6 +180,7 @@ enum DebugCommands {
             for token in text.split(separator: " ").map(String.init) {
                 var flags: NSEvent.ModifierFlags = []
                 var key = token
+                if token.hasPrefix("shift-cmd-") { flags = [.command, .shift]; key = String(token.dropFirst(10)) }
                 if token.hasPrefix("cmd-") { flags = .command; key = String(token.dropFirst(4)) }
                 let characters = codes[key] == nil ? key : key == "tab" ? "\t" : key == "return" ? "\r" : key == "space" ? " " : key == "esc" ? "\u{1b}" : key == "right" ? "\u{F703}" : "\u{F702}"
                 guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,

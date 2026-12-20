@@ -74,6 +74,14 @@ public struct SkillParameter: Codable, Equatable, Sendable {
     public var labels: [String: String]?
     /// Short option titles for the review card. The summary always uses labels.
     public var controlLabels: [String: String]?
+    public var control: SkillControl?
+    public var symbols: [String: String]?
+    public var suggestions: [SkillValue]?
+    public var visibleWhen: SkillCondition?
+    public var advanced: Bool?
+    public var remember: Bool?
+    public var context: SkillContext?
+    public var previewName: String?
     /// Limits for numbers. For a duration, in seconds.
     public var min: Double?
     public var max: Double?
@@ -188,7 +196,8 @@ public struct SkillParameter: Codable, Equatable, Sendable {
             return .success(.integer(seconds))
         case .string:
             if case .boolean = value { return fail("must be text") }
-            guard text.utf8.count <= 10_000 else { return fail("is too long") }
+            if let problem = stringProblem(value.text) { return fail(problem) }
+            guard value.text.utf8.count <= (control == .files || control == .multiple ? 32_768 : 10_000) else { return fail("is too long") }
             guard !text.unicodeScalars.contains(where: { $0.value == 0 }) else { return fail("has a character that can't be used") }
             return .success(.string(value.text))
         case .file, .folder:
@@ -208,10 +217,20 @@ public struct SkillParameter: Codable, Equatable, Sendable {
         }
     }
 
+    /// Unlike the script, a duration field needs units. Keep the raw value
+    /// for enum and boolean controls so a label never replaces a selection.
+    public func inputText(for value: SkillValue) -> String {
+        if type == .duration, case .success(let seconds) = check(value) { return describe(seconds) }
+        return value.text
+    }
+
     /// The value as words for a summary: "Shut down", "40", "1 hour 30 minutes".
     public func describe(_ value: SkillValue) -> String {
         switch type {
         case .choice: labels?[value.text] ?? value.text
+        case .string where control == .files:
+            Self.list(value.text)?.count == 1 ? "1 file" : "\(Self.list(value.text)?.count ?? 0) files"
+        case .string where control == .multiple: (Self.list(value.text) ?? []).map { labels?[$0] ?? $0 }.joined(separator: ", ")
         case .duration: DurationParser.words(for: Int(value.text) ?? 0)
         case .boolean: value == .boolean(true) ? "yes" : "no"
         default: value.text
@@ -378,6 +397,7 @@ public struct SkillManifest: Codable, Equatable, Sendable {
                 found.append("Parameter “\(name)”: names must be lowercase letters, digits and underscores.")
             }
             if !seen.insert(name).inserted { found.append("Parameter “\(name)” is there twice.") }
+            if let issue = parameter.controlProblem(in: self) { found.append("Parameter “\(name)” " + issue + ".") }
             if parameter.type == .choice, (parameter.values ?? []).isEmpty { found.append("Parameter “\(name)” is an enum with no values.") }
             if let min = parameter.min, let max = parameter.max, min > max { found.append("Parameter “\(name)” has a minimum above its maximum.") }
             if let value = parameter.default, parameter.type != .file, parameter.type != .folder,
@@ -419,6 +439,7 @@ public struct SkillManifest: Codable, Equatable, Sendable {
             problems.append(ArgumentProblem(parameter: name, message: "isn't something this skill takes"))
         }
         for parameter in parameters {
+            guard isVisible(parameter, in: raw) else { continue }
             let given = raw[parameter.name].flatMap { value -> SkillValue? in
                 // An empty text field means "not given".
                 if case .string(let text) = value, text.trimmingCharacters(in: .whitespaces).isEmpty { return nil }
@@ -440,7 +461,7 @@ public struct SkillManifest: Codable, Equatable, Sendable {
     public func summary(for arguments: [String: SkillValue]) -> String {
         var text = summaryTemplate
         for parameter in parameters {
-            let value = arguments[parameter.name] ?? parameter.default
+            let value = isVisible(parameter, in: arguments) ? arguments[parameter.name] ?? parameter.default : nil
             text = text.replacingOccurrences(of: "{\(parameter.name)}", with: value.map(parameter.describe) ?? "…")
         }
         text = text.trimmingCharacters(in: .whitespaces)

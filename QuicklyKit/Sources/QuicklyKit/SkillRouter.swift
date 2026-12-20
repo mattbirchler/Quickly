@@ -142,7 +142,10 @@ public enum SkillRouter {
             text += "\n- id: \(skill.id)\n  does: \(skill.title). \(skill.description)\n"
             if !skill.parameters.isEmpty {
                 text += "  parameters: " + skill.parameters.map { parameter in
-                    switch parameter.type {
+                    if parameter.context != nil || parameter.control == .files || parameter.control == .multiple {
+                        return "\(parameter.name) (chosen on the review card, omit this argument)"
+                    }
+                    return switch parameter.type {
                     case .choice: "\(parameter.name) (one of: \((parameter.values ?? []).joined(separator: ", ")))"
                     case .integer, .number: "\(parameter.name) (a number)"
                     case .duration: "\(parameter.name) (a length of time)"
@@ -180,7 +183,8 @@ public enum SkillRouter {
             let said = squash(request)
             let spoken = ArgumentReader.amounts(in: request)
             for parameter in skill.parameters {
-                guard var text = decision.arguments[parameter.name], !text.trimmingCharacters(in: .whitespaces).isEmpty else {
+                guard parameter.context == nil, parameter.control != .files, parameter.control != .multiple,
+                      var text = decision.arguments[parameter.name], !text.trimmingCharacters(in: .whitespaces).isEmpty else {
                     missing.append(parameter.name)
                     continue
                 }

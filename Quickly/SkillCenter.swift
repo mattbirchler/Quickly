@@ -18,6 +18,8 @@ struct BuildJob: Codable, Identifiable {
     var state: State
     /// A new skill, a saved one taught something more, or a repair.
     var kind: Kind?
+    /// Fingerprint of the version a customization started from.
+    var customizes: String?
     /// The saved skill an extend or a fix starts from.
     var skillID: String?
     /// What Claude is doing now: "Searching the web".
@@ -71,6 +73,7 @@ final class ActiveRun {
     let summary: String
     /// When a waiting skill will act, for the countdown.
     var endsAt: Date?
+    var privateInput = false
     var startedByItself = false
 
     init(run: SkillRun, summary: String) {
@@ -174,7 +177,7 @@ final class SkillCenter {
         let stillGoing = left.filter { ProcessTree.end($0.pid, startedAt: $0.startedAt) }.count
         DebugCommands.log("crash cleanup: \(left.count) left running by the last launch, \(stillGoing) still going and ended now")
         let runs = left.filter { !$0.isBuild }
-        for run in runs {
+        for run in runs where run.arguments != nil {
             history.insert(RunRecord(id: run.id, skillID: run.skillID ?? "", summary: run.summary, arguments: run.arguments ?? [:],
                                      started: run.started, seconds: 0, succeeded: false,
                                      message: "Stopped because Quickly quit unexpectedly.", code: SkillOutcome.Code.cancelled.rawValue,
@@ -405,6 +408,12 @@ final class SkillCenter {
                  prompt: SkillBuilder.extendPrompt(request: request, skill: skill.manifest))
     }
 
+    func customize(_ skill: Skill, request: String) {
+        _ = startJob(request: request, kind: .extend, skillID: skill.id, copying: skill,
+                     prompt: SkillBuilder.customizationPrompt(request: request, skill: skill.manifest),
+                     customizes: Self.fingerprint(of: skill))
+    }
+
     /// Asks Claude to repair a skill after a failed run.
     @discardableResult
     func fix(_ record: RunRecord) -> BuildJob? {
@@ -419,10 +428,11 @@ final class SkillCenter {
     }
 
     private func startJob(request: String, kind: BuildJob.Kind, skillID: String?, copying skill: Skill? = nil, prompt: String,
-                          extraFile: (name: String, data: Data)? = nil) -> BuildJob {
+                          extraFile: (name: String, data: Data)? = nil, customizes: String? = nil) -> BuildJob {
         let stamp = Date().formatted(.iso8601.year().month().day().time(includingFractionalSeconds: false).timeSeparator(.omitted).dateSeparator(.omitted))
         var job = BuildJob(id: stamp + "-" + UUID().uuidString.prefix(6).lowercased(), request: request, created: Date(), state: .queued)
         job.kind = kind
+        job.customizes = customizes
         job.skillID = skillID
         jobs.insert(job, at: 0)
         let folder = folder(for: job)
@@ -528,6 +538,10 @@ final class SkillCenter {
         }
         switch SkillBuilder.draft(in: folder(for: job), report: report) {
         case .success(let draft):
+            if job.customizes != nil, draft.skill.id != job.skillID {
+                retryOrFail(id, problem: .init(message: "Keep the original skill id.", canRetry: true), sessionID: result.sessionID)
+                return
+            }
             let ready = { [self] in
                 update(id) {
                     $0.state = .ready
@@ -611,6 +625,11 @@ final class SkillCenter {
     @discardableResult
     func save(_ id: String) -> Skill? {
         guard let job = job(id), var draft = draft(for: job)?.skill else { return nil }
+        if let original = job.customizes {
+            guard draft.id == job.skillID, let current = store.skill(id: draft.id), Self.fingerprint(of: current) == original else {
+                return nil
+            }
+        }
         draft.manifest.origin = .init(createdBy: "claude", jobId: job.id, createdAt: job.created.formatted(.iso8601))
         guard let saved = try? store.save(draft) else { return nil }
         update(id) { $0.state = .saved }
@@ -627,7 +646,7 @@ final class SkillCenter {
     /// Runs a skill. Called when Run is pressed on the review card, or when
     /// a trusted skill's countdown ends, with arguments that passed the
     /// manifest's checks.
-    func run(_ skill: Skill, arguments: [String: SkillValue], startedByItself: Bool = false) {
+    func run(_ skill: Skill, arguments: [String: SkillValue], startedByItself: Bool = false, privateInput: Bool = false) {
         guard case .success(let checked) = skill.manifest.validate(arguments) else { return }
         // A skill that doesn't parse isn't run. The browser shows the exact error.
         if let problem = SkillValidator.syntaxProblem(of: skill) {
@@ -640,7 +659,7 @@ final class SkillCenter {
         saveStates()
         if skill.manifest.isPanel {
             // Opening a panel is the run. It ends when the panel closes.
-            PanelHost.shared.open(skill, arguments: checked, startedByItself: startedByItself)
+            PanelHost.shared.open(skill, arguments: checked, startedByItself: startedByItself, privateInput: privateInput)
             changed()
             return
         }
@@ -649,12 +668,13 @@ final class SkillCenter {
             id: id, skill: skill, arguments: checked, helpers: helpers, scratch: scratch,
             onEvent: { event in Task { @MainActor in SkillCenter.shared.handle(event, forRun: id) } },
             completion: { outcome in Task { @MainActor in SkillCenter.shared.finish(run: id, outcome: outcome) } })
-        let active = ActiveRun(run: run, summary: skill.manifest.summary(for: checked))
+        let active = ActiveRun(run: run, summary: privateInput ? skill.manifest.title : skill.manifest.summary(for: checked))
+        active.privateInput = privateInput
         active.startedByItself = startedByItself
         running.append(active)
         track(ProcessTree.startTime(of: run.processID).map {
             LiveProcess(id: id, pid: run.processID, startedAt: $0, isBuild: false, summary: active.summary, skillID: skill.id,
-                        arguments: checked, started: run.started, startedByItself: startedByItself)
+                        arguments: privateInput ? nil : checked, started: run.started, startedByItself: startedByItself)
         })
         changed()
     }
@@ -675,6 +695,7 @@ final class SkillCenter {
         untrack(id)
         guard let index = running.firstIndex(where: { $0.id == id }) else { return }
         let active = running.remove(at: index)
+        if active.privateInput { return finishPrivate(title: active.summary, outcome: outcome) }
         let record = RunRecord(id: id, skillID: active.run.skill.id, summary: active.summary, arguments: active.run.arguments,
                                started: active.run.started, seconds: outcome.seconds, succeeded: outcome.succeeded,
                                message: outcome.message, code: outcome.code?.rawValue, detail: outcome.detail,
@@ -682,8 +703,18 @@ final class SkillCenter {
         finish(record, title: active.run.skill.manifest.title, summary: active.summary, outcome: outcome)
     }
 
+    /// Keep context out of history, failure reports and repair prompts.
+    private func finishPrivate(title: String, outcome: SkillOutcome) {
+        if !outcome.message.isEmpty {
+            ToastCenter.shared.show(Toast(symbol: outcome.succeeded ? "checkmark.circle" : "exclamationmark.triangle",
+                                          title: title, message: outcome.message))
+        }
+        changed()
+    }
+
     /// A panel closed: its result is the run's result.
     func finishPanel(_ session: PanelSession, outcome: SkillOutcome) {
+        if session.privateInput { return finishPrivate(title: session.skill.manifest.title, outcome: outcome) }
         let record = RunRecord(id: session.id, skillID: session.skill.id, summary: session.summary, arguments: session.arguments,
                                started: session.started, seconds: outcome.seconds, succeeded: outcome.succeeded,
                                message: outcome.message, code: outcome.code?.rawValue, detail: outcome.detail,
@@ -810,7 +841,7 @@ final class SkillCenter {
     /// manifest or the script changes the fingerprint, and the skill goes
     /// back to asking first.
     func isTrusted(_ skill: Skill) -> Bool {
-        trusted[skill.id] == Self.fingerprint(of: skill)
+        !skill.manifest.requestsContext && trusted[skill.id] == Self.fingerprint(of: skill)
     }
 
     func setTrusted(_ isTrusted: Bool, _ skill: Skill) {

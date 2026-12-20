@@ -12,7 +12,7 @@ What works today:
 - **Emoji picker.** Control-Command-Space, or type `:` in the launcher. Picks paste into the app in front.
 - **Skills.** Type a request ("turn off my computer in 10 minutes") and choose Ask Claude. Claude Code writes a small script in a locked-down session that can't run anything. You read it on a review card, then run it. Next time, the same kind of request reuses the skill with new values.
 - **Panel skills.** Requests that want something on screen ("a 4-minute tea timer with big green numbers") become a small floating panel drawn with HTML, in a sandbox with no network and no file access.
-- **Skills window.** Browse, run, edit in your own editor, duplicate, export and import skills, and see every build and run.
+- **Skills window.** Browse, run, edit in your own editor, duplicate, export and import skills, and see build and run history.
 
 Quickly only ever launches the `claude` command you installed and signed in to. It never reads your sign-in, and nothing Claude writes runs until you have seen it.
 
@@ -41,6 +41,33 @@ Type or dictate `theme` followed by a description in the launcher, then press Re
 Try `theme Pine`, `theme Ink`, `theme Orbit` or `theme Monochrome` to preview a built-in design offline. Saved names work the same way. **Customize colors and launcher** lets you pick background, text and accent colors separately for light and dark appearances, plus a launcher typeface and corner shape. Quickly adjusts colors for contrast. **Undo** returns to the previous theme. **Reset** returns to Monochrome and keeps saved themes.
 
 The theme schema and contrast calculations live in QuicklyKit. ThemeStore resolves the selected theme into AppKit and SwiftUI styles and persists the library in user defaults. Themes cannot run scripts or load assets. Emoji, app icons and skill-authored panel content retain their own designs.
+
+## Customize a skill
+
+Open a saved skill and choose **Customize** in the library or press **⌘L** on its review card. Type a change or press **⇧⌘D** to dictate, then repeat to finish. Try “Add buttons for 5, 10 and 25 minutes and remember the last duration” or “Let me choose several images from Finder and preview their new names.”
+
+**Create Preview** sends the request to Claude Code with a working copy of the saved skill. Open the preview from the notification or the launcher. Try the fields, inspect the source and ask for another change if needed. **Apply Changes** saves a new version without running it. Any change resets trust. Use the version menu under Customize to undo the last change or restore the original. Older versions also appear in the library.
+
+### Inputs from your Mac
+
+Click a source beside a field to fill it for this run. Quickly can read text from the clipboard or the selected text in an app, use Finder selections, and fill in the frontmost app’s bundle ID or the current webpage URL. For text, app and URL context, bring up the launcher over the source app. Selected text needs Accessibility permission and support from the source app. Finder and browser tabs may require Automation permission. Web URLs are supported for Safari, Chrome, Edge, Brave, Arc and Vivaldi.
+
+Quickly never reads these sources just because a skill requests them. Context fields always get a review card. Inputs from the source buttons and file pickers stay out of the customization request and run history. Panel previews pause with private inputs. On Run the skill receives the values, so check its source and network access before sharing sensitive data.
+
+### Native fields for skill authors
+
+Add optional properties to the parameters in `skill.json`. Existing scripts keep the same argument format.
+
+| Property | Behavior |
+| --- | --- |
+| `control` | Use `slider` on an integer or number with `min` and `max`. For strings use `date` (yyyy-MM-dd), `time` (HH:mm), `color` (#RRGGBB), `multiple` (with `values`) or `files`. |
+| `suggestions`, `symbols` | Offer up to eight quick values or swatches. Map enum values to SF Symbol names for icon buttons. |
+| `advanced`, `visibleWhen` | Group extra inputs under Advanced options. A rule like `{"field":"mode","equals":"custom"}` depends on an always-visible enum or boolean. Hidden values and defaults are omitted. |
+| `remember` | Keep the last number, duration, enum, boolean or color locally for this version. An explicit request takes priority. |
+| `context` | Use `finder` on a file, folder or files control, `frontApp` on an app, or `clipboard`, `selection`, `frontApp` or `browserURL` on a plain string. Omit the default. |
+| `previewName` | Show proposed filenames using `{stem}`, `{ext}`, `{index}` (starting at 1) and field names such as `{prefix}`. This is a display template. The script implements the actual rename. |
+
+Multiple selections and file lists are JSON arrays encoded as a single string, limited to 100 distinct items and 32 KiB. Parse the argument as JSON to preserve punctuation and spaces in paths.
 
 ## On-device speech
 
