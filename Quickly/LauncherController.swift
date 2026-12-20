@@ -711,8 +711,9 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
                     || trimmed.lowercased().hasPrefix("api ") {
             files.stop()
             let text = trimmed.lowercased().hasPrefix("api ") && trimmed.lowercased() != "api connections" ? String(trimmed.dropFirst(4)) : ""
-            rows.append(LauncherRow(icon: .symbol("link"), title: text.isEmpty ? "API Connections" : "Build with connected APIs",
-                                    detail: "Connections", action: .connections(text)))
+            let browse = text.isEmpty || Connections.shared.services.contains { $0.isLabel(text) }
+            let title = browse ? "API Connections" : text.hasPrefix("https://") ? "Add API" : "Use connected APIs"
+            rows.append(LauncherRow(icon: .symbol("link"), title: title, detail: "Connections", action: .connections(text)))
             rows.append(LauncherRow(icon: .symbol("magnifyingglass"), title: "Search with Spotlight",
                                     detail: "Files", action: .spotlight(trimmed)))
         } else if let request = ThemeRequest.prompt(for: trimmed) {
@@ -738,9 +739,10 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             let connections = Connections.shared
             let matches = connections.matching(trimmed)
             let question = APIQuestion.wantsText(trimmed)
-            let showBuilder = !connections.services.isEmpty && (question || !matches.isEmpty)
+            let browse = matches.contains { $0.isLabel(trimmed) }
+            let offerConnections = !browse && !connections.services.isEmpty && (question || !matches.isEmpty)
             let saved = skills.skills(matching: trimmed, limit: 2)
-            let reserve = showBuilder ? 1 : 0
+            let reserve = offerConnections ? 1 : 0
             let hits = catalog.search(trimmed, limit: max(0, Self.maxRows - rows.count - 3 - saved.count - reserve))
             for hit in hits {
                 rows.append(LauncherRow(icon: hit.item.iconPath.map { .file($0) } ?? .symbol("app.dashed"),
@@ -766,12 +768,16 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             } else {
                 IconCache.shared.warm(found.map(\.path))
             }
-            if showBuilder {
-                rows.append(LauncherRow(icon: .symbol("link"), title: "Build with connected APIs", detail: "Connections", action: .connections(trimmed)))
+            if offerConnections {
+                rows.append(LauncherRow(icon: .symbol("link"), title: "Use connected APIs", detail: "Connections", action: .connections(trimmed)))
             }
             let serviceNames = matches.map(\.name).joined(separator: " + ")
             let title = matches.isEmpty ? "Ask Claude" : (question ? "Get an answer from " : "Use ") + serviceNames
-            rows.append(LauncherRow(icon: .symbol(matches.isEmpty ? "sparkles" : "link"), title: title, detail: "⌘↩", action: .ask(trimmed)))
+            if browse {
+                rows.append(LauncherRow(icon: .symbol("link"), title: "View " + serviceNames, detail: "Connections", action: .connections(trimmed)))
+            } else {
+                rows.append(LauncherRow(icon: .symbol(matches.isEmpty ? "sparkles" : "link"), title: title, detail: "⌘↩", action: .ask(trimmed)))
+            }
             // A sentence is a request, not an app's name. So is anything no app matches.
             let words = trimmed.split(separator: " ").count
             if command == nil, !isAnswered, words >= 3 || (question && !matches.isEmpty) || (hits.isEmpty && saved.isEmpty && found.isEmpty) {

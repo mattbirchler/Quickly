@@ -1,21 +1,24 @@
-# Building connected skills
+# API connections
 
-A connected skill is a regular Quickly panel. Claude Code writes HTML, CSS and JavaScript for the interface and declares the API calls in the skill manifest. Quickly sends the requests. The same skill can show an interactive dashboard, answer a question with live data and supply a compact widget for Home.
+## Save an API for later
 
-## From a question to a reusable skill
+1. Open **Settings → Connections**, or type **api** in Quickly. Choose **Add API** if you already have a connection.
+2. Give the API a name and enter an HTTPS endpoint, such as `https://api.example.org/v2` or `https://api.example.org/v2/items`. You can include a link to public documentation. Check the host carefully. This is where Quickly will send authenticated requests when you use the API.
+3. Choose an access method. **Bearer** adds the prefix for you. **Authorization** uses the whole supplied header value. **X-API-Key** sends the key in that header. **No key** works for public data. Use a scoped key and enter it only in the secure field.
+4. Click **Continue**. Describe what the API can do and list practical uses, one per line. With a public documentation URL, **Suggest from docs** sends the public document to Claude to draft empty fields. Review the suggestions before saving. Optional topics like `orders, shipments` help the launcher match questions.
+5. Click **Save API**. Your connection stays in the list until you need it. Saving never contacts the API, calls Claude, starts a build or changes Home. **Edit details** lets you update the context later without replacing your key.
 
-1. Open **Settings → Connections**, or type `api` in Quickly. Enter a name, public documentation URL and API origin. Check the origin carefully. For a route like `https://api.example.org/v2/items`, enter `https://api.example.org`. The path belongs in the skill.
-2. Choose the authentication header. **Bearer** adds the prefix for you. **Authorization** uses the whole supplied header value. **X-API-Key** sends the key in that header. **None** works for public data. Use a scoped key and enter it only in the secure field.
-3. Add optional topics like `orders, shipments`. They let the launcher associate a question with this service even if you omit its name.
-4. Select one or more connections. Choose **Ask** to get a text answer. For a reusable panel, choose **Build Skill**. Try “Make a dashboard that compares open orders from both stores. Include a warehouse picker, a daily chart and a widget I can pin.” You can also type `api` followed by a description in the launcher.
-5. Click **Watch** to see progress in Activity. Open the finished build, inspect the routes and controls, and request any changes. The preview uses sample data. Run it and review the native permission dialog before reading real data.
-6. Use the panel’s pin button or **⌘K → Pin Widget to Home** after it publishes a summary. Rearrange widgets in **Home → Pins**. Select a widget and use **⌘K** to refresh, copy its value or unpin it.
+Quickly keeps keys in the Mac’s Keychain. When you use a connection, Claude Code receives your request, connection name, endpoint, description, examples and any public docs. Keep credentials out of these fields. For a service without public docs, describe the supported methods and routes so Quickly can plan requests. Documentation can be public HTML, Markdown or OpenAPI over HTTPS. Use a final URL with no redirects, query string or fragment.
 
-The builder receives the description, selected service names, origins and public documentation. Quickly reads public HTML, Markdown or OpenAPI files over HTTPS. For a JavaScript-only documentation site, link to its raw specification. Use the final URL with no redirects, query string or fragment. Quickly saves keys separately in the Mac’s Keychain. Keep credentials out of names, URLs, topics, prompts and skill inputs.
+## Use a saved connection
+
+Choose **Use…** on a saved API. Select any additional APIs you want to include. Choose **Ask** for a text answer or **Build Skill** for a reusable panel. You can also type `api` followed by a request in the launcher.
+
+For example, you might ask for a dashboard comparing open orders from two stores, with a warehouse picker and a daily chart. Click **Watch** to see progress in Activity. Review the routes and controls before running. A panel can publish a Home widget that you pin from the panel or with **⌘K → Pin Widget to Home**.
 
 ## One-time questions
 
-Ask a question in the launcher with the connection’s name or topics, or choose **Ask** in Connections. A direct question takes precedence over a saved panel for that service. The answer card shows progress, offers Copy and closes with Escape. No skill is created. Ask for a widget or panel explicitly when you want a reusable interface.
+Ask a question in the launcher with the connection’s name or topics, or choose **Use… → Ask** in Connections. A direct question takes precedence over a saved panel for that service. The answer card shows progress, offers Copy and closes with Escape. No skill is created. Ask for a widget or panel explicitly when you want a reusable interface.
 
 Quickly asks Claude Code to propose up to five GET routes using the public documentation. Inspect the routes on first use. To allow them once, turn off **Remember these routes for future questions**. Saved question grants are separate from skill grants. Reset both with **Connections → … → Revoke Read Permissions**.
 

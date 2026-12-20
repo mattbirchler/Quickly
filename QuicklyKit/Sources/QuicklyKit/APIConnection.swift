@@ -13,15 +13,58 @@ public struct APIConnection: Identifiable, Codable, Sendable, Equatable {
     }
     public let id: UUID
     public let name: String
-    public let docs: String
+    public private(set) var docs: String
     public let origin: String
     public let auth: Auth
-    public let topics: String
+    public private(set) var topics: String
+    // Optional fields keep previously saved connections and their Keychain IDs valid.
+    private var endpointPath: String?
+    public private(set) var overview: String?
+    public private(set) var examples: [String]?
+
+    public var endpoint: String { origin + (endpointPath ?? "") }
+
+    /// A versioned base or specific resource is useful context for Claude.
+    /// Requests still use origin-relative paths, never a second copy of the prefix.
+    public init(name: String, endpoint: String, docs: String = "", auth: Auth) throws {
+        let url = try Self.https(endpoint.trimmingCharacters(in: .whitespacesAndNewlines))
+        let path = url.path(percentEncoded: true)
+        guard !path.hasPrefix("//"), var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+            throw APIProblem("Enter a valid HTTPS endpoint.")
+        }
+        parts.path = ""
+        guard let root = parts.string else { throw APIProblem("Enter a valid HTTPS endpoint.") }
+        try self.init(name: name, docs: docs.trimmingCharacters(in: .whitespacesAndNewlines), origin: root, auth: auth)
+        endpointPath = path == "/" || path.isEmpty ? nil : path
+    }
+
+    public func described(overview: String, examples: String, topics: String, docs: String) throws -> Self {
+        var copy = self
+        copy.docs = docs.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !copy.docs.isEmpty { _ = try Self.https(copy.docs) }
+        let summary = overview.trimmingCharacters(in: .whitespacesAndNewlines)
+        let uses = examples.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        guard summary.count <= 1000, uses.count <= 10, uses.allSatisfy({ $0.count <= 240 }) else {
+            throw APIProblem("Keep the description under 1,000 characters and add up to ten examples of 240 characters each.")
+        }
+        copy.overview = summary.isEmpty ? nil : summary
+        copy.examples = uses.isEmpty ? nil : uses
+        copy.topics = topics.trimmingCharacters(in: .whitespacesAndNewlines)
+        return copy
+    }
+
+    public var referenceHeader: String {
+        var lines = ["Connection: \(name)", "Origin: \(origin)", "Endpoint: \(endpoint)"]
+        if !docs.isEmpty { lines.append("Reference: " + docs) }
+        if let overview { lines.append("Description: " + overview) }
+        if let examples { lines.append("Example uses (context only): " + examples.joined(separator: " | ")) }
+        return lines.joined(separator: "\n")
+    }
 
     public init(name: String, docs: String, origin: String, auth: Auth, topics: String = "") throws {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard name.range(of: #"^[a-zA-Z][a-zA-Z0-9 _-]{0,47}$"#, options: .regularExpression) != nil else { throw APIProblem("Give the connection a short name.") }
-        _ = try Self.https(docs)
+        if !docs.isEmpty { _ = try Self.https(docs) }
         let address = try Self.https(origin)
         guard address.path.isEmpty || address.path == "/" else {
             throw APIProblem("Use just the API origin, such as https://api.example.com.")
@@ -33,6 +76,15 @@ public struct APIConnection: Identifiable, Codable, Sendable, Equatable {
         self.origin = root
         self.auth = auth
         self.topics = topics
+    }
+
+    /// Entering just a connection name or keyword opens the catalog. It
+    /// isn't a request to create or run something.
+    public func isLabel(_ text: String) -> Bool {
+        ([name] + topics.components(separatedBy: ",")).contains { label in
+            let term = label.trimmingCharacters(in: .whitespacesAndNewlines)
+            return !term.isEmpty && text.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare(term) == .orderedSame
+        }
     }
 
     public func matches(_ text: String) -> Bool {

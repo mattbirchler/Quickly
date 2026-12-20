@@ -58,8 +58,18 @@ private enum APIKeys {
             throw APIProblem("That name is already connected.")
         }
         try APIKeys.save(key.trimmingCharacters(in: .whitespacesAndNewlines), for: service)
-        if !services.contains(service) { services.append(service) }
-        else { revoke(service) }
+        if services.contains(where: { $0.id == service.id }) { revoke(service) }
+        else { services.insert(service, at: 0) }
+    }
+
+    /// Changing descriptive metadata never writes a key, changes the approved
+    /// origin or creates another entry for a service already used by skills.
+    func updateDetails(_ service: APIConnection) throws {
+        guard let index = services.firstIndex(where: { $0.id == service.id }),
+              services[index].origin == service.origin, services[index].auth == service.auth else {
+            throw APIProblem("This connection is no longer available.")
+        }
+        services[index] = service
     }
 
     func remove(_ service: APIConnection) throws {
@@ -83,17 +93,31 @@ private enum APIKeys {
         return services.filter { names.contains($0.name) || $0.matches(request) }
     }
 
-    /// Public docs are fetched independently, without any credentials. Markdown
-    /// in a job folder isn't copied into the skill when saving or exporting it.
+    nonisolated static func documentation(at address: String) async throws -> String {
+        let url = try APIConnection.https(address)
+        let data = try await APIClient.fetch(URLRequest(url: url))
+        return try APIReference.documentation(data)
+    }
+
+    /// Reference material is only prepared when the user asks a question or
+    /// requests a skill. Public docs requests never carry the account key.
     nonisolated static func reference(for services: [APIConnection]) async throws -> String {
         var reference = ""
         for service in services {
-            let url = try APIConnection.https(service.docs)
-            let data = try await APIClient.fetch(URLRequest(url: url))
-            let text = try APIReference.documentation(data)
-            reference += "\nConnection: \(service.name)\nOrigin: \(service.origin)\nReference: \(service.docs)\n\(text)\n"
+            reference += "\n" + service.referenceHeader + "\n"
+            if !service.docs.isEmpty { reference += try await documentation(at: service.docs) + "\n" }
         }
         return reference
+    }
+
+    static func suggestDetails(docs: String) async throws -> APIReference.Suggestions {
+        let text = try await documentation(at: docs)
+        try Task.checkCancellation()
+        let path = try await ClaudeService.shared.locate().get()
+        try Task.checkCancellation()
+        let cli = ClaudeCLI(executable: path, workingDirectory: AppDelegate.supportFolder.appendingPathComponent("claude"))
+        let reply = try await cli.run(APIReference.suggestionRequest(documentation: text)).get()
+        return try reply.decode(APIReference.Suggestions.self)
     }
 
     private func approve(_ endpoint: SkillAPI, service: APIConnection, session: PanelSession, path: String, body: String?) throws {

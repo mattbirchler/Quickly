@@ -45,11 +45,15 @@ Press **⌘K** or click the ⌘K button to see actions for the selected result. 
 
 Type **quit** or **restart** and press Return on **Quit Quickly** or **Restart Quickly**. Both commands are local to the app. Quickly asks first if it would interrupt a running skill, panel, or build.
 
-## Connected skills and widgets
+## API connections
 
-Type **api** to open **Settings → Connections**. Add a service’s public docs URL, API origin and key. Select one or more services and choose **Ask** for a copyable text answer or **Build Skill** for a reusable custom interface. In the launcher, ask a question using the connection name or one of its topics. Quickly handles the lookup without creating a skill. Questions only use GET requests. You can review the routes before allowing access.
+Type **api** or open **Settings → Connections**. Add a name and HTTPS endpoint, select the authentication method and enter a key if needed. A public documentation link is optional. On the next screen, describe what the API can do and add example uses, one per line. **Suggest from docs** can draft empty fields with Claude when you provide public docs.
 
-Quickly stores credentials in macOS Keychain. Claude Code uses your question and public docs to plan reads, then uses field names and types to select the answer. Quickly fills in the returned values on your Mac. Connected skills also support writes with confirmation for every change.
+**Save API** stores the connection for later and returns to your saved list. Saving makes no network requests and creates no skills or widgets. You can add or change descriptions, examples, docs and launcher topics through **Edit details**.
+
+When you want to do something, ask a question in the launcher using the connection name or one of its topics. You can also choose **Use…** on a saved API to select one or more services. **Ask** returns a copyable answer. **Build Skill** starts a reusable custom interface.
+
+Quickly stores credentials in macOS Keychain. Claude Code uses your request, connection details and any public docs to plan reads, then uses field names and types to select the answer. Quickly fills in the returned values on your Mac. Questions only use GET requests, with route approval. Connected skills also support writes with confirmation for every change.
 
 To follow a build, click **Watch** in Connections or Settings → Skills, type **activity** in the launcher, or choose **Activity** in the menu bar. The newest steps appear first, including file changes, Claude’s messages and validation. Review the finished skill or cancel a build there.
 

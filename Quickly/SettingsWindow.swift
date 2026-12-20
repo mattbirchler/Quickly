@@ -156,7 +156,7 @@ private struct SettingsView: View {
             case .dictation: "Speak into the launcher with Parakeet Ultra."
             case .emoji: "Customize the picker and how it inserts emoji."
             case .skills: "Manage how Quickly builds and runs your skills."
-            case .connections: "Use your APIs in custom skills and live widgets."
+            case .connections: "Save endpoints and describe what they can do."
             case .claude: "Connect Quickly to your local Claude installation."
             }
         }
