@@ -170,8 +170,8 @@ public struct MissLog: Codable, Equatable, Sendable {
     }
 }
 
-/// How fast the launcher has to be. `make bench` fails when a 95th
-/// percentile crosses its line, so a slowdown is caught the day it lands.
+/// How fast the launcher has to be. `make bench` fails when a number
+/// crosses its line, so a slowdown is caught the day it lands.
 public struct SpeedBudget: Sendable {
     public struct Line: Sendable {
         public var name: String
@@ -180,24 +180,38 @@ public struct SpeedBudget: Sendable {
         public var passed: Bool { measuredMS <= limitMS }
     }
 
-    /// About twice what this Mac measures today, and well inside the
-    /// targets in the build log (50 ms to show, 16 ms to answer a key).
-    public static let showP95 = 40.0
-    public static let searchP95 = 6.0
-    public static let emojiP95 = 6.0
+    /// One set of timings from the benchmark, in milliseconds.
+    public struct Sample: Sendable {
+        public var median: Double
+        public var p95: Double
+
+        public init(median: Double, p95: Double) {
+            self.median = median
+            self.p95 = p95
+        }
+    }
+
+    /// The 95th percentile has to stay inside the targets in the build log.
+    /// It moves a lot with whatever else the Mac is doing, so the median,
+    /// which doesn't, gets a tighter line of its own: about twice today's.
+    public static let show = Sample(median: 30, p95: 50)
+    public static let search = Sample(median: 3.5, p95: 16)
+    public static let emoji = Sample(median: 2.5, p95: 16)
 
     public var lines: [Line]
     public var passed: Bool { lines.allSatisfy(\.passed) }
 
-    public init(showP95: Double, searchP95: Double, emojiP95: Double) {
-        lines = [Line(name: "show", limitMS: Self.showP95, measuredMS: showP95),
-                 Line(name: "search", limitMS: Self.searchP95, measuredMS: searchP95),
-                 Line(name: "emoji", limitMS: Self.emojiP95, measuredMS: emojiP95)]
+    public init(show: Sample, search: Sample, emoji: Sample) {
+        lines = []
+        for (name, limit, measured) in [("show", Self.show, show), ("search", Self.search, search), ("emoji", Self.emoji, emoji)] {
+            lines.append(Line(name: name + " median", limitMS: limit.median, measuredMS: measured.median))
+            lines.append(Line(name: name + " p95", limitMS: limit.p95, measuredMS: measured.p95))
+        }
     }
 
     public var report: String {
         lines.map { line in
-            String(format: "%@ %@ p95 %.2f ms (budget %.0f ms)", line.passed ? "PASS" : "FAIL", line.name, line.measuredMS, line.limitMS)
+            String(format: "%@ %@ %.2f ms (budget %g ms)", line.passed ? "PASS" : "FAIL", line.name, line.measuredMS, line.limitMS)
         }.joined(separator: "\n") + "\n" + (passed ? "BUDGET OK" : "BUDGET EXCEEDED") + "\n"
     }
 }

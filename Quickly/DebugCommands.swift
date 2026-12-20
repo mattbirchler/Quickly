@@ -360,7 +360,8 @@ enum Benchmark {
         """, show.count, Perf.percentile(show, 0.5), Perf.percentile(show, 0.95), show.max() ?? 0,
         search.count, Perf.percentile(search, 0.5), Perf.percentile(search, 0.95), search.max() ?? 0,
         emoji.count, Perf.percentile(emoji, 0.5), Perf.percentile(emoji, 0.95), emoji.max() ?? 0)
-        let budget = SpeedBudget(showP95: Perf.percentile(show, 0.95), searchP95: Perf.percentile(search, 0.95), emojiP95: Perf.percentile(emoji, 0.95))
+        func sample(_ values: [Double]) -> SpeedBudget.Sample { .init(median: Perf.percentile(values, 0.5), p95: Perf.percentile(values, 0.95)) }
+        let budget = SpeedBudget(show: sample(show), search: sample(search), emoji: sample(emoji))
         try? (report + "\n" + budget.report).write(to: DebugCommands.folder.appendingPathComponent("bench.txt"), atomically: true, encoding: .utf8)
     }
 }

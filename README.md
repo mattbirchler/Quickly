@@ -69,7 +69,7 @@ After **Ask Claude**, the launcher stays on the build. Escape or clicking away s
 
 ## Speed budget
 
-`make bench` exits with an error when a 95th percentile crosses its line: 40 ms to show the launcher, 6 ms to answer a keystroke in search, 6 ms in the emoji grid. The limits live in `SpeedBudget` in QuicklyKit. Run it on a quiet Mac. A machine that is busy indexing will fail it.
+`make bench` exits with an error when a number crosses its line. The 95th percentile has to stay inside the targets: 50 ms to show the launcher and 16 ms to answer a keystroke in search or the emoji grid. That tail moves with whatever else the Mac is doing, so the median has a tighter line of its own: 30 ms to show, 3.5 ms for search and 2.5 ms for emoji, about twice what this Mac measures. The limits live in `SpeedBudget` in QuicklyKit.
 
 ## API connections
 

@@ -90,9 +90,12 @@ import Testing
     }
 
     @Test func theSpeedBudgetFailsOnASlowLine() {
-        #expect(SpeedBudget(showP95: 22, searchP95: 2.7, emojiP95: 2.7).passed)
-        let slow = SpeedBudget(showP95: 22, searchP95: 9, emojiP95: 2.7)
+        let fine = SpeedBudget.Sample(median: 1.8, p95: 7)
+        #expect(SpeedBudget(show: .init(median: 15, p95: 29), search: fine, emoji: fine).passed)
+        // A busy Mac stretches the tail. A slower median is the launcher's own doing.
+        let slow = SpeedBudget(show: .init(median: 15, p95: 29), search: .init(median: 4.2, p95: 9), emoji: fine)
         #expect(!slow.passed)
-        #expect(slow.report.contains("FAIL search"))
+        #expect(slow.report.contains("FAIL search median"))
+        #expect(slow.report.contains("PASS search p95"))
     }
 }
