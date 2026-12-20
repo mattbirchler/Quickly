@@ -571,6 +571,11 @@ final class SkillCenter {
         startQueued()
     }
 
+    /// For the debug commands: records a refusal on a draft, to try Allow Once without waiting for a real one.
+    func debugRefuse(_ id: String, _ denial: BuildDenial) {
+        update(id) { $0.denials.append(denial) }
+    }
+
     /// Lets one refused look through, exactly as it was asked for, for one
     /// more turn of the same session. Only for calls that read.
     func allowOnce(_ id: String, _ denial: BuildDenial) {
@@ -799,12 +804,15 @@ final class SkillCenter {
             $0.progress = ""
         }
         let request = job(id)?.request ?? ""
-        ToastCenter.shared.show(Toast(symbol: "exclamationmark.triangle.fill", title: "Couldn’t finish “\(request.shortened(to: 40))”",
-                                      message: message.firstLine, duration: 10))
+        if isWatched?(id) != true {
+            ToastCenter.shared.show(Toast(symbol: "exclamationmark.triangle.fill", title: "Couldn’t finish “\(request.shortened(to: 40))”",
+                                          message: message.firstLine, duration: 10))
+        }
         startQueued()
     }
 
     func announceReady(_ id: String, title: String) {
+        if isWatched?(id) == true { return }
         let kind = job(id)?.kind ?? .build
         let heading = kind == .fix ? "Fix ready: \(title)" : kind == .extend ? "Updated: \(title)" : "Ready: \(title)"
         ToastCenter.shared.show(Toast(
@@ -817,6 +825,9 @@ final class SkillCenter {
     /// Called when a build stops to ask its question. The launcher shows it
     /// if it's watching; otherwise a toast leads back to it.
     var onQuestion: ((String) -> Void)?
+    /// True while the launcher is open on this build. It shows the news
+    /// itself, and a toast would take the keyboard away from it.
+    var isWatched: ((String) -> Bool)?
 
     func review(_ id: String) {
         guard let job = job(id), job.state == .ready else { return }

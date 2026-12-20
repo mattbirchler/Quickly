@@ -247,7 +247,10 @@ private func skill(_ script: String, manifest: SkillManifest = power, in folder:
         #expect(can("#!/bin/zsh -f\n# open nothing\nquickly-result ok \"$(sw_vers -productVersion)\""))
         #expect(!can("#!/bin/zsh -f\nopen -a Safari\nquickly-result ok done"))
         #expect(!can("#!/bin/zsh -f\nosascript -e 'beep'\nquickly-result ok done"))
-        #expect(!can("#!/bin/zsh -f\ndate > ~/Desktop/now.txt\nquickly-result ok done"))
+        #expect(!can("#!/bin/zsh -f\nosascript -e 'tell application \"Finder\" to empty trash'\nquickly-result ok done"))
+        #expect(!can("#!/bin/zsh -f\ncp ~/a ~/b\nquickly-result ok done"))
+        #expect(can("#!/bin/zsh -f\nup=$(osascript -l JavaScript -e 'ObjC.import(\"Foundation\"); $.NSProcessInfo.processInfo.systemUptime')\nquickly-result ok \"$up\""))
+        #expect(can("#!/bin/zsh -f\nfree=$(df -h / 2>/dev/null | tail -1)\nquickly-result ok \"$free\""))
         #expect(!can("#!/bin/zsh -f\nquickly-result ok done", power))
     }
 

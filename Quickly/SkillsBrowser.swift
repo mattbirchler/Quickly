@@ -453,6 +453,10 @@ private struct ActivityDetail: View {
             BuildThread(request: job.request, asks: asks).groupPanel()
         } else if job.title != nil || job.request.count > 120 { fact("You asked for", job.request) }
         if let notes = job.report?.notes, !notes.isEmpty { fact("Claude’s notes", notes) }
+        if let proof = job.proof {
+            fact("Trial run in a sandbox", (proof.succeeded ? "It ran and said: " : "It reported a problem, which may be the sandbox’s doing: ")
+                 + (proof.message.isEmpty ? "nothing" : proof.message))
+        }
         if job.costUSD > 0 { let cost = job.costUSD; fact("Usage", cost.formatted(.currency(code: "USD").precision(.fractionLength(2)))) }
         if !job.denials.isEmpty {
             fact("Refused during the build", "Claude asked for these and Quickly said no.")

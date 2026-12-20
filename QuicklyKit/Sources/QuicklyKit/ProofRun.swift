@@ -23,7 +23,7 @@ public enum ProofSandbox {
     /// Tools that act on the Mac without writing a file or opening a
     /// socket, so the file and network rules alone wouldn't stop them.
     static let blockedTools = [
-        "/usr/bin/open", "/usr/bin/osascript", "/usr/bin/say", "/usr/bin/afplay", "/usr/bin/shortcuts", "/usr/bin/sudo",
+        "/usr/bin/open", "/usr/bin/say", "/usr/bin/afplay", "/usr/bin/shortcuts", "/usr/bin/sudo",
         "/usr/bin/pbcopy", "/usr/bin/killall", "/usr/bin/pkill", "/bin/kill", "/usr/bin/defaults", "/usr/bin/pmset",
         "/sbin/shutdown", "/sbin/reboot", "/sbin/halt", "/bin/launchctl", "/usr/sbin/networksetup", "/usr/sbin/diskutil",
         "/usr/bin/tmutil", "/usr/sbin/softwareupdate", "/usr/bin/automator", "/usr/bin/caffeinate", "/usr/sbin/screencapture",
@@ -38,18 +38,25 @@ public enum ProofSandbox {
 
     /// Words in a script that mean a trial run would be the real thing, or
     /// would say nothing useful with the sandbox in the way.
-    static let tellingWords = ["osascript", "open ", "pbcopy", "pbpaste", "say ", "afplay", "shortcuts ", "curl", "defaults write",
-                               "sleep ", "read ", "sudo", "kill", "rm ", "mv ", "cp ", "mkdir", "touch ", ">", "tee ", "launchctl",
-                               "pmset", "networksetup", "diskutil", "screencapture", "security ", "caffeinate", "quickly-event scheduled"]
+    static let tellingWords = ["open ", "pbcopy", "pbpaste", "say ", "afplay", "shortcuts ", "curl", "defaults write", "sleep ", "sudo",
+                               "kill", "rm ", "mv ", "cp ", "mkdir", "touch ", "tee ", "launchctl", "pmset", "networksetup", "diskutil",
+                               "screencapture", "security ", "caffeinate", "quickly-event scheduled",
+                               // AppleScript that shows something, waits, or talks to another app.
+                               "display ", "choose ", "set volume", "beep", "delay ", "tell app", "System Events", "do shell script",
+                               "the clipboard", "activate"]
 
     /// Only the plainest scripts: low risk by the manifest and by the scan,
     /// nothing to wait for, nothing to be granted, nothing from the user's
     /// screen, and none of the words above.
     public static func canProve(_ skill: Skill, risk: RiskReport) -> Bool {
         let manifest = skill.manifest
-        guard manifest.runner == .zsh, manifest.risk == .low, risk.level == .low, !manifest.needsAdmin, manifest.permissions.isEmpty,
+        // osascript alone reads as "controls other apps" to the scan. With no "tell application" in the
+        // script (see the words above) and Apple events shut off in the sandbox, it's only asking macOS a question.
+        let plain = risk.level == .low || risk.reasons == ["Controls other apps"]
+        guard manifest.runner == .zsh, manifest.risk == .low, plain, !manifest.needsAdmin, manifest.permissions.isEmpty,
               manifest.longRunning == nil, !manifest.requestsContext, !manifest.connected,
-              !manifest.parameters.contains(where: { [.file, .folder, .app].contains($0.type) }) else { return false }
+              // Finding an app goes through Launch Services, which the sandbox shuts off, so the run would fail for the wrong reason.
+              !manifest.parameters.contains(where: { $0.type == .app }) else { return false }
         let code = skill.script.split(separator: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("#") }.joined(separator: "\n")
         return !tellingWords.contains { code.contains($0) }
     }

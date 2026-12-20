@@ -722,15 +722,13 @@ private struct ReviewView: View {
                 }
                 .foregroundStyle(QuicklyStyle.secondary)
             }
-            if let proof = model.proof {
+            // A trial that failed says little: the sandbox itself may be why. Only a clean run is worth a line here.
+            if let proof = model.proof, proof.succeeded {
                 Label {
-                    Text(proof.succeeded
-                         ? (proof.message.isEmpty ? "Ran once in a sandbox with no network and no way to change anything. It finished without a word."
-                            : "Ran once in a sandbox with no network and no way to change anything, and said: “\(proof.message)”")
-                         : "A trial run in a sandbox didn’t finish. The sandbox may be the reason, so read the script before you rely on it."
-                           + (proof.message.isEmpty ? "" : " It said: “\(proof.message)”"))
+                    Text(proof.message.isEmpty ? "Ran once in a sandbox with no network and no way to change anything. It finished without a word."
+                         : "Ran once in a sandbox with no network and no way to change anything, and said: “\(proof.message)”")
                 } icon: {
-                    Image(systemName: proof.succeeded ? "checkmark.seal" : "testtube.2")
+                    Image(systemName: "checkmark.seal")
                 }
                 .foregroundStyle(QuicklyStyle.secondary)
             }
@@ -756,8 +754,8 @@ private struct ReviewView: View {
                         } icon: {
                             Image(systemName: "eye")
                         }
-                        Spacer(minLength: 4)
-                        Button("Allow Once") { actions.allowOnce(denial) }.controlSize(.small)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        Button("Allow Once") { actions.allowOnce(denial) }.controlSize(.small).fixedSize()
                             .help("Claude does only this, then updates the skill and brings it back for review.")
                     }
                 }

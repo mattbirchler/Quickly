@@ -49,6 +49,28 @@ enum DebugCommands {
         }
         listen("rewatch") { launcher.debugWatch(nil) }
         listen("pick") { launcher.debugPick() }
+        // Discards the drafts whose job ids are in type.txt, one per line.
+        listen("discard") {
+            let text = (try? String(contentsOf: folder.appendingPathComponent("type.txt"), encoding: .utf8)) ?? ""
+            for id in text.split(whereSeparator: \.isNewline) where SkillCenter.shared.job(String(id))?.state == .ready { SkillCenter.shared.discard(String(id)) }
+        }
+        // Records the command in type.txt as a refused Bash call on the newest draft.
+        listen("fakedenial") {
+            let text = ((try? String(contentsOf: folder.appendingPathComponent("type.txt"), encoding: .utf8)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if let job = SkillCenter.shared.jobs.first(where: { $0.state == .ready }) { SkillCenter.shared.debugRefuse(job.id, BuildDenial(tool: "Bash", what: text)) }
+        }
+        // Allows the first read-only refusal on the newest draft, as the card's Allow Once button does.
+        listen("allowfirst") {
+            guard let job = SkillCenter.shared.jobs.first(where: { $0.state == .ready }),
+                  let denial = job.denials.first(where: { $0.allowOnceRule != nil }) else { return log("allowfirst: nothing to allow") }
+            log("allowfirst: \(denial.allowOnceRule ?? "")")
+            SkillCenter.shared.allowOnce(job.id, denial)
+        }
+        // Sends the text in type.txt as a change request for the newest draft.
+        listen("askchange") {
+            let text = ((try? String(contentsOf: folder.appendingPathComponent("type.txt"), encoding: .utf8)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if let job = SkillCenter.shared.jobs.first(where: { $0.state == .ready }) { SkillCenter.shared.askForChanges(job.id, feedback: text) }
+        }
         listen("reviewnewest") {
             if let job = SkillCenter.shared.jobs.first(where: { $0.state == .ready }) { SkillCenter.shared.review(job.id) }
         }

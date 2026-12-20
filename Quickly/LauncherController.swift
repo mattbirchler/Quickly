@@ -89,9 +89,15 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
                 prewarmGrid()
             }
         }
-        panel.onResignKey = { [weak self] in self?.hide() }
+        panel.onResignKey = { [weak self] in
+            if DebugCommands.isInstalled, self?.watching != nil {
+                DebugCommands.log("\(Date().formatted(date: .omitted, time: .standard)) launcher lost the keyboard while following a build; front app: \(NSWorkspace.shared.frontmostApplication?.localizedName ?? "?") key window: \(NSApp.keyWindow?.title ?? "none")")
+            }
+            self?.hide()
+        }
         SkillCenter.shared.observe { [weak self] in self?.buildChanged() }
         SkillCenter.shared.onQuestion = { [weak self] id in self?.questionArrived(id) }
+        SkillCenter.shared.isWatched = { [weak self] id in self?.watching == id && self?.isVisible == true }
         panel.onDictate = { [weak self] in self?.dictate() }
         voice.onChange = { [weak self] in self?.updateVoiceButton() }
         voice.onLevel = { [weak self] in self?.waveform.append($0) }
@@ -1248,7 +1254,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         var selected = 0
         let name = job.title ?? job.sketch?.title ?? job.request.shortened(to: 52)
         // The field says what the launcher is busy with. Typing still starts a new search.
-        prompt.text = QueryField.placeholder(job.state == .asking ? "Type your own answer" : job.request.shortened(to: 44))
+        prompt.text = QueryField.placeholder(job.state == .asking ? "Type your own answer" : job.request.shortened(to: 34))
         switch job.state {
         case .asking:
             rows.append(LauncherRow(icon: .symbol("questionmark.bubble"), title: job.question?.text ?? "Claude has a question",
