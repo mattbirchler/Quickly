@@ -273,6 +273,27 @@ final class SkillCenter {
     }
 
     private var stateFile: URL { AppDelegate.supportFolder.appendingPathComponent("skill-state.json") }
+
+    // MARK: Known values
+
+    private var knownValuesFile: URL { AppDelegate.supportFolder.appendingPathComponent("known-values.json") }
+    /// What live panels reported as the real values of their text
+    /// parameters, by skill and parameter. Routing reads them so "Comfort
+    /// Zone" is known to be a show. They never change a skill's files.
+    private(set) lazy var knownValues: [String: [String: [KnownValue]]] =
+        (try? JSONDecoder().decode([String: [String: [KnownValue]]].self, from: Data(contentsOf: knownValuesFile))) ?? [:]
+
+    func setKnownValues(_ values: [KnownValue], parameter: String, for skillID: String) {
+        guard knownValues[skillID]?[parameter] != values else { return }
+        knownValues[skillID, default: [:]][parameter] = values.isEmpty ? nil : values
+        if knownValues[skillID]?.isEmpty == true { knownValues[skillID] = nil }
+        try? JSONEncoder().encode(knownValues).write(to: knownValuesFile, options: .atomic)
+    }
+
+    /// Manifests as the router sees them: with known values listed.
+    private func routable(_ manifests: [SkillManifest]) -> [SkillManifest] {
+        manifests.map { KnownValues.apply(knownValues[$0.id] ?? [:], to: $0) }
+    }
     private(set) lazy var states: [String: SkillState] = (try? JSONDecoder.withDates.decode([String: SkillState].self, from: Data(contentsOf: stateFile))) ?? [:]
     /// Skills that can't run as they are, with the exact reason.
     private(set) var brokenReasons: [String: String] = [:]
@@ -1068,7 +1089,7 @@ final class SkillCenter {
             return !question || manifest.connected
         }
         guard !manifests.isEmpty else { return question ? .answer : .build }
-        let candidates = SkillRouter.candidates(for: request, in: manifests)
+        let candidates = SkillRouter.candidates(for: request, in: routable(manifests))
         var routed: Routed?
         if AppleRouterModel.unavailableReason == nil {
             if let decision = try? await AppleRouterModel().route(request: request, candidates: candidates) {
@@ -1108,7 +1129,7 @@ final class SkillCenter {
     func isConfirmed(_ request: String, skillID: String, arguments: [String: SkillValue]) async -> Bool {
         guard usesClaudeFallback else { return true }
         guard case .success(let path) = await ClaudeService.shared.locate() else { return false }
-        let candidates = SkillRouter.candidates(for: request, in: skills.map(\.manifest))
+        let candidates = SkillRouter.candidates(for: request, in: routable(skills.map(\.manifest)))
         let cli = ClaudeCLI(executable: path, workingDirectory: AppDelegate.supportFolder.appendingPathComponent("claude"))
         guard let decision = try? await ClaudeRouterModel(claude: cli).route(request: request, candidates: candidates),
               case .reuse(let id, let second, _, _) = SkillRouter.resolve(decision, request: request, candidates: candidates) else { return false }

@@ -141,6 +141,74 @@ import Testing
     }
 }
 
+@Suite struct RouterKnownValueTests {
+    private let stats = SkillManifest(
+        id: "podcast-stats", title: "Podcast stats", description: "Download numbers for your shows.",
+        parameters: [
+            SkillParameter(name: "view", type: .choice, default: .string("summary"), values: ["summary", "episode"]),
+            SkillParameter(name: "episode", type: .string, default: .string("latest")),
+            SkillParameter(name: "days", type: .integer, default: .integer(30), min: 1, max: 3650),
+            SkillParameter(name: "show", type: .string, default: .string("")),
+        ],
+        summaryTemplate: "x", examples: ["how many downloads did I get this week"])
+
+    private var known: SkillManifest {
+        var stats = stats
+        stats.requests = [SkillAPI(name: "stats", connection: "Birchcast", method: .GET, path: "/shows/{slug}/stats")]
+        return KnownValues.apply(["show": [KnownValue(value: "abc", label: "A Better Computer"), KnownValue(value: "comfort-zone", label: "Comfort Zone")]], to: stats)
+    }
+
+    private func resolve(_ request: String, _ arguments: [String: String], kind: RouterDecision.Kind = .reuse) -> Routed {
+        SkillRouter.resolve(RouterDecision(decision: kind, skillID: "podcast-stats", arguments: arguments, confidence: 0.9),
+                            request: request, candidates: [known])
+    }
+
+    @Test func thePromptListsKnownValues() {
+        #expect(SkillRouter.prompt(request: "x", candidates: [known]).contains(#"show (text, known values: "A Better Computer", "Comfort Zone")"#))
+        #expect(SkillRouter.prompt(request: "x", candidates: [stats]).contains("show (text)"))
+    }
+
+    @Test func aNamedShowIsFilledInWhenTheModelDropsIt() {
+        #expect(resolve("comfort zone downloads last 30 days", ["days": "30"])
+            == .reuse(skillID: "podcast-stats", arguments: ["days": .integer(30), "show": .string("comfort-zone")], missing: ["view", "episode"], confidence: 0.9))
+    }
+
+    @Test func aShowGivenToTheWrongParameterMoves() {
+        #expect(resolve("how many downloads did comfort zone get this month", ["episode": "comfort zone", "days": "30"])
+            == .reuse(skillID: "podcast-stats", arguments: ["show": .string("comfort-zone")], missing: ["view", "episode", "days"], confidence: 0.9))
+    }
+
+    @Test func aLabelBecomesItsValue() {
+        #expect(resolve("birchcast stats for Comfort Zone", ["show": "Comfort Zone", "view": "summary"])
+            == .reuse(skillID: "podcast-stats", arguments: ["view": .string("summary"), "show": .string("comfort-zone")], missing: ["episode", "days"], confidence: 0.9))
+    }
+
+    @Test func withoutKnownValuesNothingIsGuessed() {
+        let routed = SkillRouter.resolve(RouterDecision(decision: .reuse, skillID: "podcast-stats", arguments: ["days": "30"], confidence: 0.9),
+                                         request: "comfort zone downloads last 30 days", candidates: [stats])
+        #expect(routed == .reuse(skillID: "podcast-stats", arguments: ["days": .integer(30)], missing: ["view", "episode", "show"], confidence: 0.9))
+    }
+
+    @Test func panelsReportCleanValues() {
+        let raw: [Any] = [["value": "comfort-zone", "label": "  Comfort\nZone "], "abc", ["value": "abc"], ["label": "no value"], 42, ["value": ""]]
+        #expect(KnownValues.sanitize(raw, parameter: "show", in: stats)
+            == [KnownValue(value: "comfort-zone", label: "Comfort Zone"), KnownValue(value: "abc", label: "abc")])
+        #expect(KnownValues.sanitize(raw, parameter: "days", in: stats) == nil)
+        #expect(KnownValues.sanitize(raw, parameter: "nope", in: stats) == nil)
+    }
+
+    @Test func applyingKnownValuesLeavesOthersAlone() {
+        #expect(known.parameters.first { $0.name == "episode" } == stats.parameters.first { $0.name == "episode" })
+        #expect(KnownValues.apply([:], to: stats) == stats)
+    }
+
+    @Test func aRequestWithNoNumberDoesNotInventOne() {
+        #expect(!ArgumentReader.statesANumber("how many downloads this month"))
+        #expect(ArgumentReader.statesANumber("restart tomorrow morning at 7"))
+        #expect(ArgumentReader.statesANumber("shut down in forty minutes"))
+    }
+}
+
 @Suite struct RouterSecondOpinionTests {
     private let power = SkillManifest(id: "power-after-delay", title: "Power action after a delay", description: "Shut down, restart or sleep this Mac after a number of minutes.",
                                       summaryTemplate: "x", examples: ["turn off my computer in 10 minutes", "restart in an hour", "shut down after 45 minutes"])
