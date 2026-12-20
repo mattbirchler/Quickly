@@ -245,7 +245,7 @@ final class SkillCenter {
             if let problem = SkillValidator.syntaxProblem(of: skill) { reasons[skill.id] = problem }
         }
         brokenReasons = reasons
-        SkillShortcuts.shared.sync(skills)
+        ItemShortcuts.shared.sync(skills)
     }
 
     private func saveStates() {
@@ -293,7 +293,7 @@ final class SkillCenter {
     func delete(_ skill: Skill) {
         do { try store.delete(id: skill.id) } catch { return }
         HomeStore.shared.removePinEverywhere("skill:" + skill.id)
-        SkillShortcuts.shared.clear(skill.id)
+        ItemShortcuts.shared.clear(skill.id)
         trusted[skill.id] = nil
         saveTrust()
         reloadSkills()

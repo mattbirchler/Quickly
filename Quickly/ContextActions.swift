@@ -1,0 +1,159 @@
+import AppKit
+import QuicklyKit
+
+extension ActionList {
+    static func general(hide: @escaping () -> Void = {}) -> Self {
+        var menu = Self(title: "Quickly")
+        menu.add("Settings", "gearshape") { (NSApp.delegate as? AppDelegate)?.showPreferences(home: false) }
+        menu.home()
+        menu.add("Open Skills", "bolt") { hide(); SkillsBrowserController.shared.show() }
+        menu.add("Show Activity", "clock") { hide(); SkillsBrowserController.shared.showActivity() }
+        for command in [LauncherCommand.restart, .quit] {
+            menu.add(command.rawValue, command.symbol) { hide(); command.perform() }
+        }
+        return menu
+    }
+
+    private mutating func home() {
+        add("Customize Home", "slider.horizontal.3") { (NSApp.delegate as? AppDelegate)?.showPreferences(home: true) }
+    }
+
+    static func launcher(_ row: LauncherRow, catalog: AppCatalog, hide: @escaping () -> Void,
+                         pick: @escaping (Bool) -> Void) -> Self {
+        var menu = Self(title: row.title)
+        switch row.action {
+        case .open(let app):
+            if app.bundleID == Bundle.main.bundleIdentifier { return .general(hide: hide) }
+            menu.add("Open", "arrow.up.right.square") { pick(false) }
+            if app.kind == .app {
+                if let process = catalog.runningApp(app) {
+                    menu.add("Quit " + app.title, "power") {
+                        hide()
+                        if !process.isTerminated && !process.terminate() { notify("Couldn’t quit " + app.title) }
+                    }
+                }
+                menu.pin(app.id, active: true)
+                menu.shortcut(app.id)
+                menu.fileTools(app.url.path, hide: hide)
+            }
+        case .skill(let id), .reviewChoice(let id):
+            guard let skill = SkillCenter.shared.skills.first(where: { $0.id == id }) else { return .general(hide: hide) }
+            if case .skill = row.action { menu.add("Run Skill", "play") { pick(false) } }
+            menu.add("Review Inputs", "list.bullet.rectangle") { pick(true) }
+            menu.skillTools(skill, active: true, hide: hide)
+        case .file(let path):
+            menu.add("Open File", "doc") { pick(false) }
+            menu.fileTools(path, hide: hide)
+        case .website(let url):
+            menu.add("Open Website", "globe") { pick(false) }
+            menu.add("Copy URL", "link") { copy(url.absoluteString); hide() }
+        case .event:
+            menu.add("Open Event", "calendar") { pick(false) }
+            menu.add("Copy Event Title", "doc.on.doc") { copy(row.title); hide() }
+        case .copy:
+            menu.add("Copy Result", "equal.circle") { pick(false) }
+        case .ask, .spotlight, .build, .theme, .skills, .review:
+            menu.add(row.title, "arrow.turn.down.left") { pick(false) }
+        case .cancelRun:
+            menu.add("Cancel Run", "stop.circle") { pick(false) }
+            menu.add("Show Activity", "clock") { hide(); SkillsBrowserController.shared.showActivity() }
+        case .command(let command):
+            menu.add(command.rawValue, command.symbol) { pick(false) }
+            menu.add("Settings", "gearshape") { (NSApp.delegate as? AppDelegate)?.showPreferences(home: false) }
+        case .note:
+            return .general(hide: hide)
+        }
+        if let key = row.homeKey, !key.hasPrefix("event:"), !key.hasPrefix("site:") {
+            menu.add(HomeStore.shared.hidden.contains(key) ? "Allow on Home" : "Hide from Home", "eye.slash") {
+                HomeStore.shared.toggleHidden(key)
+            }
+        }
+        menu.home()
+        return menu
+    }
+
+    private mutating func fileTools(_ path: String, hide: @escaping () -> Void) {
+        add("Show in Finder", "folder") {
+            hide()
+            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
+        }
+        add("Copy Path", "doc.on.doc") { Self.copy(path); hide() }
+    }
+
+    private mutating func skillTools(_ skill: Skill, active: Bool = false, hide: @escaping () -> Void = {}) {
+        pin("skill:" + skill.id, active: active)
+        shortcut(skill.id)
+        add("Customize Skill", "slider.horizontal.3") { hide(); ReviewWindowController.shared.show(skill: skill, customize: true) }
+        if active {
+            add("Open in Skills", "bolt") { hide(); SkillsBrowserController.shared.show(selecting: skill.id) }
+        }
+        add("Open in Editor", "square.and.pencil") { hide(); SkillsBrowserController.shared.openInEditor(skill) }
+        add("Show in Finder", "folder") { hide(); SkillsBrowserController.shared.reveal(skill) }
+    }
+
+    static func library(_ skill: Skill) -> Self {
+        var menu = Self(title: skill.manifest.title)
+        menu.add("Run Skill", "play") { SkillCenter.shared.launch(skill) }
+        menu.add("Review Inputs", "list.bullet.rectangle") { ReviewWindowController.shared.show(skill: skill) }
+        menu.skillTools(skill)
+        menu.add("Duplicate Skill", "plus.square.on.square") { SkillsBrowserController.shared.duplicate(skill) }
+        menu.add("Export Skill…", "square.and.arrow.up") { SkillsBrowserController.shared.export(skill) }
+        return menu
+    }
+
+    static func review(_ model: ReviewModel) -> Self {
+        let card = ReviewWindowController.shared
+        var menu = Self(title: model.skill.manifest.title)
+        if !model.isImport && !model.customizing && !model.customizationDraft && !model.dictating, case .success = model.checked {
+            menu.add("Run Skill", "play", "⌘↩") { card.run() }
+        }
+        menu.add(model.showsScript ? "Hide Script" : "Show Script", "terminal", "⌘D") { model.showsScript.toggle() }
+        if !model.isDraft && !model.isImport {
+            menu.pin("skill:" + model.skill.id, active: false)
+            menu.shortcut(model.skill.id)
+            menu.add("Customize Skill", "slider.horizontal.3", "⌘L") { model.customizing = true; model.feedbackFocusTick += 1 }
+            menu.add("Show in Finder", "folder") { SkillsBrowserController.shared.reveal(model.skill) }
+        }
+        menu.add("Close", "xmark") { card.cancel() }
+        return menu
+    }
+
+    static func panel(_ session: PanelSession) -> Self {
+        var menu = Self(title: session.skill.manifest.title)
+        menu.add("Open in Skills", "bolt") { SkillsBrowserController.shared.show(selecting: session.skill.id) }
+        menu.pin("skill:" + session.skill.id, active: false)
+        menu.shortcut(session.skill.id)
+        menu.add("Close Panel", "xmark") { PanelHost.shared.close(session.id) }
+        return menu
+    }
+
+    static func activity(_ item: SkillsBrowserModel.Activity) -> Self {
+        var menu = Self(title: item.title)
+        let center = SkillCenter.shared
+        switch item.kind {
+        case .job(let job):
+            if job.state == .ready { menu.add("Review", "doc") { center.review(job.id) } }
+            if job.state == .building || job.state == .queued { menu.add("Cancel Build", "stop.circle") { center.cancelBuild(job.id) } }
+            menu.add("Show Transcript", "folder") {
+                NSWorkspace.shared.activateFileViewerSelecting([center.folder(for: job).appendingPathComponent("transcript.jsonl")])
+            }
+        case .run(let run):
+            if let skill = center.skills.first(where: { $0.id == run.skillID }) {
+                menu.add("Run Again…", "arrow.clockwise") { ReviewWindowController.shared.show(skill: skill, arguments: run.arguments) }
+                menu.add("Open in Skills", "bolt") { SkillsBrowserController.shared.show(selecting: skill.id) }
+            }
+            if !run.message.isEmpty { menu.add("Copy Result", "doc.on.doc") { copy(run.message) } }
+        }
+        return menu
+    }
+
+    static func emoji(_ emoji: Emoji, text: String, insert: @escaping () -> Void, tones: @escaping () -> Void,
+                      hide: @escaping () -> Void) -> Self {
+        var menu = Self(title: text + "  " + emoji.name)
+        menu.add(Paster.isAllowed ? "Paste Emoji" : "Copy Emoji", "face.smiling", perform: insert)
+        if Paster.isAllowed { menu.add("Copy Emoji", "doc.on.doc") { copy(text); hide() } }
+        if emoji.hasTones { menu.add("Choose Skin Tone", "hand.raised", perform: tones) }
+        menu.add("Copy Name", "textformat") { copy(emoji.name); hide() }
+        return menu
+    }
+}

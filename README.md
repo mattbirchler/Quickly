@@ -35,7 +35,19 @@ Option-Space opens the launcher. Change it under Settings in the menu bar item.
 
 To sign with your own team, put `DEVELOPMENT_TEAM` and `QUICKLY_BUNDLE_PREFIX` in `Config/Local.xcconfig`.
 
+## Actions
+
+Press **⌘K** or click the ⌘K button to see actions for the selected result. Type to filter, use ↑ and ↓ to select, and press Return. Escape or ⌘K takes you back to your original query.
+
+- Apps can be opened, quit when running, pinned, assigned a global shortcut, or revealed in Finder. Quit sends the app its normal quit request.
+- Skills can be run, reviewed, pinned, customized, assigned shortcuts, or opened in the library or editor. The same trust and input checks apply.
+- Files, web pages, events, emoji, answers, running panels, review cards, and Activity entries offer their own actions. With nothing selected, ⌘K shows Quickly commands.
+
+Type **quit** or **restart** and press Return on **Quit Quickly** or **Restart Quickly**. Both commands are local to the app. Quickly asks first if it would interrupt a running skill, panel, or build.
+
 ## Themes
+
+[Instrument Sans](https://github.com/Instrument/instrument-sans) is bundled under the [SIL Open Font License](Quickly/Fonts/InstrumentSans-OFL.txt). It is the default for Quickly, toasts, and generated panels. Panel controls inherit it offline and explicit skill styles take precedence. Code and logs use a monospaced face.
 
 Type or dictate `theme` followed by a description in the launcher, then press Return. You can also open Settings → Themes. A design request sends the description and current draft to Claude Code with tools disabled. Quickly reads a JSON theme and previews both appearances. A follow-up request refines that draft. Only **Apply** saves and activates the result.
 

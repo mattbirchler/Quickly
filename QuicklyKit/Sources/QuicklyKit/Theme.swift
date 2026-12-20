@@ -104,7 +104,7 @@ public struct ThemePalette: Codable, Equatable, Sendable {
 
 /// A theme is data only. No executable code, HTML, file paths or remote assets.
 public struct QuicklyTheme: Codable, Equatable, Sendable {
-    public enum Typeface: String, Codable, Sendable, CaseIterable { case system, rounded, serif, mono }
+    public enum Typeface: String, Codable, Sendable, CaseIterable { case instrument, system, rounded, serif, mono }
     public enum Corners: String, Codable, Sendable, CaseIterable { case crisp, soft, round }
     public var name: String
     public var light, dark: ThemePalette
@@ -113,7 +113,7 @@ public struct QuicklyTheme: Codable, Equatable, Sendable {
 
     public static let monochrome = Self(name: "Monochrome",
         light: .init(background: 0xFCFCFC, text: 0x202020, accent: 0x141414),
-        dark: .init(background: 0x191919, text: 0xEDEDED, accent: 0xFAFAFA), font: .system, corners: .soft)
+        dark: .init(background: 0x191919, text: 0xEDEDED, accent: 0xFAFAFA), font: .instrument, corners: .soft)
     public static let presets = [
         monochrome,
         Self(name: "Pine", light: .init(background: 0xF4FAF6, text: 0x142F25, accent: 0x006446),
@@ -137,6 +137,15 @@ public struct ThemeLibrary: Codable, Equatable, Sendable {
     public private(set) var previous: QuicklyTheme?
     public private(set) var saved: [QuicklyTheme] = []
     public init() {}
+
+    /// Upgrade only the exact built-in preset. Named custom themes that
+    /// requested the macOS system font must keep it.
+    public mutating func updateBuiltInTypeface() {
+        var original = QuicklyTheme.monochrome
+        original.font = .system
+        if active == original { active = .monochrome }
+        if previous == original { previous = .monochrome }
+    }
 
     public var choices: [QuicklyTheme] { QuicklyTheme.presets + saved }
 

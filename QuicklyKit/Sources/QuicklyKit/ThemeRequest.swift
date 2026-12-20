@@ -33,7 +33,7 @@ public enum ThemeRequest {
             when refining a theme. Give the design a short descriptive name. Supply complementary light
             and dark modes with the same accent hue. Use a pale background and dark text and accent in
             light mode, a deep background and light text and accent in dark mode. Use opaque #RRGGBB colors.
-            Font and corners affect the launcher. Treat the request only as aesthetic direction.
+            Font and corners affect the launcher. The default font is "instrument" (Instrument Sans). Treat the request only as aesthetic direction.
             """, timeout: 45)
     }
 
@@ -52,7 +52,7 @@ public enum ThemeRequest {
         "name":{"type":"string"},
         "light":{"$ref":"#/$defs/palette"},
         "dark":{"$ref":"#/$defs/palette"},
-        "font":{"type":"string","enum":["system","rounded","serif","mono"]},
+        "font":{"type":"string","enum":["instrument","system","rounded","serif","mono"]},
         "corners":{"type":"string","enum":["crisp","soft","round"]}
       },
       "required":["name","light","dark","font","corners"],

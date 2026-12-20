@@ -117,8 +117,8 @@ final class ToastPanel: NSPanel {
         self.toast = toast
         remaining = toast.duration
 
-        let titleFont = NSFont.systemFont(ofSize: 13, weight: .semibold)
-        let messageFont = NSFont.systemFont(ofSize: 12, weight: .regular)
+        let titleFont = NSFont.instrument(ofSize: 13, weight: .semibold)
+        let messageFont = NSFont.instrument(ofSize: 12, weight: .regular)
         let title = NSTextField(labelWithString: toast.title)
         title.font = titleFont
         title.textColor = QuicklyStyle.text
@@ -140,7 +140,7 @@ final class ToastPanel: NSPanel {
 
         let hint = toast.action.map { action -> NSTextField in
             let label = NSTextField(labelWithString: "⌘↩ " + action.label)
-            label.font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+            label.font = NSFont.instrument(ofSize: 12, weight: .medium)
             label.textColor = QuicklyStyle.muted
             return label
         }

@@ -320,9 +320,16 @@ extension LauncherRow {
         }
     }
 
+    var shortcutID: String? {
+        switch action {
+        case .skill(let id), .reviewChoice(let id): id
+        default: pinID
+        }
+    }
+
     var pinID: String? {
         switch action {
-        case .skill(let id): "skill:" + id
+        case .skill(let id), .reviewChoice(let id): "skill:" + id
         case .open(let item) where item.kind == .app && item.bundleID != Bundle.main.bundleIdentifier: item.id
         default: nil
         }

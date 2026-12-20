@@ -13,22 +13,22 @@ struct HomeSectionEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 13) {
             HStack {
-                Text(section.id.title).font(.system(size: 16, weight: .semibold))
+                Text(section.id.title).font(.instrument(size: 16, weight: .semibold))
                 Spacer()
                 Button("Done", action: close).buttonStyle(ActionStyle(kind: .primary))
             }
             HomeSample(section: section)
             source
             if let problem {
-                Text(problem).font(.caption).foregroundStyle(QuicklyStyle.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(problem).font(.instrument(size: 11)).foregroundStyle(QuicklyStyle.secondary).fixedSize(horizontal: false, vertical: true)
             }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: 4), spacing: 6) {
                 ForEach(LauncherHome.Style.allCases, id: \.self) { style in
                     let selected = section.presentation == style
                     Button { section.choose(style) } label: {
                         VStack(spacing: 6) {
-                            Image(systemName: style.symbol).font(.system(size: 16, weight: .medium)).frame(height: 19)
-                            Text(style.rawValue).font(.system(size: 11, weight: .medium)).lineLimit(1).minimumScaleFactor(0.85)
+                            Image(systemName: style.symbol).font(.instrument(size: 16, weight: .medium)).frame(height: 19)
+                            Text(style.rawValue).font(.instrument(size: 11, weight: .medium)).lineLimit(1).minimumScaleFactor(0.85)
                         }
                         .foregroundStyle(selected ? QuicklyStyle.canvas : QuicklyStyle.ink)
                         .frame(maxWidth: .infinity).padding(.vertical, 8)
@@ -84,7 +84,7 @@ struct HomeSectionEditor: View {
             if access == .fullAccess {
                 window
             } else {
-                Text("Show upcoming events from Calendar. Quickly only reads events.").font(.caption)
+                Text("Show upcoming events from Calendar. Quickly only reads events.").font(.instrument(size: 11))
                 Button(access == .notDetermined ? "Allow Calendar access…" : "Calendar privacy settings…") {
                     if access == .notDetermined {
                         Task {
@@ -98,11 +98,11 @@ struct HomeSectionEditor: View {
                 }
             }
         case .sites:
-            Text("Choose History.db (Safari), History (Chromium) or places.sqlite (Firefox). Only the latest page per site appears.").font(.caption)
+            Text("Choose History.db (Safari), History (Chromium) or places.sqlite (Firefox). Only the latest page per site appears.").font(.instrument(size: 11))
                 .fixedSize(horizontal: false, vertical: true)
             location(section.browserFile, label: "Choose history file", directory: false)
         case .skills:
-            Text("Ranked by runs recorded locally. Private runs don’t count.").font(.caption)
+            Text("Ranked by runs recorded locally. Private runs don’t count.").font(.instrument(size: 11))
         default: EmptyView()
         }
     }

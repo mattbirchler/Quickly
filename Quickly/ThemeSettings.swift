@@ -31,7 +31,7 @@ struct ThemeSettings: View {
             }
             if let failure = editor.failure {
                 Label(failure, systemImage: "exclamationmark.triangle")
-                    .font(.system(size: 12, weight: .medium)).textSelection(.enabled)
+                    .font(.instrument(size: 12, weight: .medium)).textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
             }
             HStack(spacing: 12) {
@@ -41,7 +41,7 @@ struct ThemeSettings: View {
             HStack(spacing: 6) {
                 picker
                 if changed {
-                    Text("Preview").font(.caption).foregroundStyle(QuicklyStyle.secondary)
+                    Text("Preview").font(.instrument(size: 11)).foregroundStyle(QuicklyStyle.secondary)
                 }
                 Spacer(minLength: 2)
                 if changed {
@@ -68,13 +68,13 @@ struct ThemeSettings: View {
                     Image(systemName: "slider.horizontal.3")
                     Text("Customize colors and launcher").fontWeight(.medium)
                     Spacer()
-                    Image(systemName: editing ? "chevron.up" : "chevron.down").font(.caption)
+                    Image(systemName: editing ? "chevron.up" : "chevron.down").font(.instrument(size: 11))
                 }.contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             if editing { controls.disabled(editor.designing) }
             Text("In Quickly, type “theme” followed by a description. Claude receives the description and draft theme. Presets and manual edits work offline.")
-                .font(.system(size: 12)).foregroundStyle(QuicklyStyle.secondary)
+                .font(.instrument(size: 12)).foregroundStyle(QuicklyStyle.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .onAppear { dark = scheme == .dark }
@@ -93,7 +93,7 @@ struct ThemeSettings: View {
         } label: {
             HStack {
                 Text(editor.draft.name.isEmpty ? "Untitled" : editor.draft.name).lineLimit(1)
-                Image(systemName: "chevron.up.chevron.down").font(.caption).accessibilityHidden(true)
+                Image(systemName: "chevron.up.chevron.down").font(.instrument(size: 11)).accessibilityHidden(true)
             }
         }
         .menuStyle(.button).menuIndicator(.hidden)
@@ -115,7 +115,7 @@ struct ThemeSettings: View {
                     .inputStyle().frame(maxWidth: 220)
             }
             if !editor.draft.validName {
-                Text("Use a name between 1 and 40 characters.").font(.caption)
+                Text("Use a name between 1 and 40 characters.").font(.instrument(size: 11))
             }
             SettingRow("Colors") {
                 ChoiceBar(selection: $dark, items: [("Light", false), ("Dark", true)])
@@ -131,11 +131,11 @@ struct ThemeSettings: View {
             let rendered = colors.resolved(dark: dark)
             if rendered.background != colors.background || rendered.text != colors.text || rendered.accent != colors.accent {
                 Label("Quickly adjusted the preview for contrast. Apply uses the same colors.", systemImage: "eye")
-                    .font(.caption).foregroundStyle(QuicklyStyle.secondary)
+                    .font(.instrument(size: 11)).foregroundStyle(QuicklyStyle.secondary)
             }
             Divider()
             SettingRow("Launcher type") {
-                ChoiceBar(selection: $editor.draft.font, items: QuicklyTheme.Typeface.allCases.map { ($0.rawValue.capitalized, $0) })
+                ChoiceBar(selection: $editor.draft.font, items: QuicklyTheme.Typeface.allCases.map { ($0 == .instrument ? "Instrument Sans" : $0.rawValue.capitalized, $0) })
             }
             SettingRow("Corners") {
                 ChoiceBar(selection: $editor.draft.corners, items: QuicklyTheme.Corners.allCases.map { ($0.rawValue.capitalized, $0) })
@@ -168,7 +168,7 @@ private struct ThemeSample: View {
         let palette = (dark ? theme.dark : theme.light).resolved(dark: dark)
         let radius = theme.corners.radius * 0.7
         VStack(alignment: .leading, spacing: 7) {
-            Text(dark ? "Dark" : "Light").font(.system(size: 12, weight: .medium))
+            Text(dark ? "Dark" : "Light").font(.instrument(size: 12, weight: .medium))
                 .foregroundStyle(QuicklyStyle.secondary)
             VStack(spacing: 0) {
                 HStack {
@@ -189,7 +189,7 @@ private struct ThemeSample: View {
                     Image(systemName: "sparkles")
                     Text("Ask Claude").font(Font(theme.font.face(size: 12)))
                     Spacer()
-                    Text("⌘↩").font(.caption)
+                    Text("⌘↩").font(.instrument(size: 11))
                 }.foregroundStyle(palette.muted.color).padding(.horizontal, 13).padding(.bottom, 11)
             }
             .foregroundStyle(palette.text.color)

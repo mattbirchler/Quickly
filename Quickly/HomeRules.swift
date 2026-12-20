@@ -65,7 +65,7 @@ struct HomeRules: View {
                     }
                 }.groupPanel()
                 Text("For a Focus, choose this layout in System Settings → Focus → Focus Filters → Quickly. A Focus filter takes priority. With no conditions, only a Focus can activate this layout.")
-                    .font(.caption).foregroundStyle(QuicklyStyle.secondary).fixedSize(horizontal: false, vertical: true)
+                    .font(.instrument(size: 11)).foregroundStyle(QuicklyStyle.secondary).fixedSize(horizontal: false, vertical: true)
                 Button("Delete layout…", role: .destructive) { deleting = true }
                     .alert("Delete this layout?", isPresented: $deleting) {
                         Button("Cancel", role: .cancel) {}
@@ -74,12 +74,12 @@ struct HomeRules: View {
             }
             Text("Layout priority").fontWeight(.semibold)
             Text("Quickly checks layouts in order when it opens. Default applies when none match.")
-                .font(.caption).foregroundStyle(QuicklyStyle.secondary).fixedSize(horizontal: false, vertical: true)
+                .font(.instrument(size: 11)).foregroundStyle(QuicklyStyle.secondary).fixedSize(horizontal: false, vertical: true)
             ForEach(home.profiles) { profile in
                 let index = home.profiles.firstIndex { $0.id == profile.id } ?? 0
                 HStack {
                     Button(profile.name.isEmpty ? "Untitled" : profile.name) { home.editingID = profile.id }
-                    if !profile.enabled { Text("Off").font(.caption) }
+                    if !profile.enabled { Text("Off").font(.instrument(size: 11)) }
                     Spacer()
                     Button("Move up", systemImage: "chevron.up") { home.profiles.swapAt(index, index - 1) }
                         .labelStyle(.iconOnly).disabled(index == 0)

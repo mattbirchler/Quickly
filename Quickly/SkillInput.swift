@@ -104,7 +104,7 @@ struct SkillInput: View {
                 }
             }
             if let issue {
-                Text(issue).font(.caption).foregroundStyle(QuicklyStyle.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(issue).font(.instrument(size: 11)).foregroundStyle(QuicklyStyle.secondary).fixedSize(horizontal: false, vertical: true)
             }
             if field.control == .files || field.type == .file && field.previewName != nil {
                 fileList
@@ -272,7 +272,7 @@ struct SkillInput: View {
                     Button { update(paths.filter { $0 != path }) } label: { Image(systemName: "xmark.circle") }
                         .buttonStyle(.plain).accessibilityLabel("Remove " + url.lastPathComponent)
                 }
-            }.font(.caption)
+            }.font(.instrument(size: 11))
         }
         if paths.count > 4 {
             Button(expanded ? "Show fewer" : "Show all \(paths.count) files") { expanded.toggle() }

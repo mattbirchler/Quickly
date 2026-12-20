@@ -92,6 +92,15 @@ final class SkillsBrowserController: NSObject, NSWindowDelegate {
     private let model = SkillsBrowserModel()
     var savedSkills: [Skill] { model.skills }
 
+    var focusedActions: ActionList? {
+        if model.showsActivity {
+            guard let item = model.activity.first(where: { $0.id == model.activitySelection }) ?? model.activity.first else { return nil }
+            return .activity(item)
+        }
+        guard let skill = model.shown.first(where: { $0.id == model.selection }) ?? model.shown.first else { return nil }
+        return .library(skill)
+    }
+
     var windowNumber: Int { window?.windowNumber ?? 0 }
 
     func show(selecting id: String? = nil, activity: Bool = false) {
@@ -231,7 +240,7 @@ private struct SkillsBrowserView: View {
                 rows
                 Divider()
                 Text(model.showsActivity ? "\(model.activity.count) builds and runs" : "\(model.shown.count) of \(model.skills.count) skills")
-                    .font(.system(size: 11, weight: .medium)).foregroundStyle(QuicklyStyle.secondary)
+                    .font(.instrument(size: 11, weight: .medium)).foregroundStyle(QuicklyStyle.secondary)
                     .padding(.horizontal, 18).padding(.bottom, 14)
             }
             .padding(.top, 12)
@@ -280,9 +289,9 @@ private struct SkillsBrowserView: View {
                     if model.showsActivity {
                         ForEach(model.activity) { item in
                             row(item.id, selected: item.id == current, symbol: item.symbol) {
-                                Text(item.title).font(.system(size: 13, weight: .medium)).lineLimit(1)
+                                Text(item.title).font(.instrument(size: 13, weight: .medium)).lineLimit(1)
                                 Text(item.status + "  ·  " + item.date.formatted(.relative(presentation: .named)))
-                                    .font(.system(size: 11)).foregroundStyle(QuicklyStyle.secondary).lineLimit(1)
+                                    .font(.instrument(size: 11)).foregroundStyle(QuicklyStyle.secondary).lineLimit(1)
                             }
                         }
                     } else {
@@ -294,7 +303,7 @@ private struct SkillsBrowserView: View {
                         ForEach(model.unreadable, id: \.folder) { broken in
                             VStack(alignment: .leading, spacing: 4) {
                                 Label(broken.folder.lastPathComponent, systemImage: "exclamationmark.triangle")
-                                Text(broken.message).font(.caption).foregroundStyle(QuicklyStyle.secondary)
+                                Text(broken.message).font(.instrument(size: 11)).foregroundStyle(QuicklyStyle.secondary)
                             }.groupPanel()
                         }
                     }
@@ -312,7 +321,7 @@ private struct SkillsBrowserView: View {
     private func row<Content: View>(_ id: String, selected: Bool, symbol: String, @ViewBuilder content: () -> Content) -> some View {
         return Button { select(id) } label: {
             HStack(spacing: 10) {
-                Image(systemName: symbol).font(.system(size: 14)).frame(width: 30, height: 30).plate()
+                Image(systemName: symbol).font(.instrument(size: 14)).frame(width: 30, height: 30).plate()
                 VStack(alignment: .leading, spacing: 3, content: content)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }.contentShape(Rectangle())
@@ -367,8 +376,8 @@ private struct ActivityDetail: View {
 
     private func fact(_ label: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(label).font(.system(size: 12, weight: .semibold)).foregroundStyle(QuicklyStyle.secondary)
-            Text(value).font(.system(size: 13)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            Text(label).font(.instrument(size: 12, weight: .semibold)).foregroundStyle(QuicklyStyle.secondary)
+            Text(value).font(.instrument(size: 13)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
         }.groupPanel()
     }
 
@@ -410,7 +419,7 @@ private struct ActivityDetail: View {
         }
         if let detail = run.detail, !detail.isEmpty { code(detail) }
         if !run.logTail.isEmpty {
-            Text("What it printed").font(.system(size: 12, weight: .semibold)).foregroundStyle(QuicklyStyle.secondary)
+            Text("What it printed").font(.instrument(size: 12, weight: .semibold)).foregroundStyle(QuicklyStyle.secondary)
             code(run.logTail.suffix(40).joined(separator: "\n"))
         }
         if let skill = SkillCenter.shared.skills.first(where: { $0.id == run.skillID }) {
@@ -427,25 +436,25 @@ private struct SkillRow: View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 5) {
                 Text(skill.manifest.title)
-                    .font(.system(size: 13, weight: .medium))
+                    .font(.instrument(size: 13, weight: .medium))
                     .lineLimit(1)
-                if let combo = SkillShortcuts.shared.assignments[skill.id] {
+                if let combo = ItemShortcuts.shared.assignments[skill.id] {
                     Spacer(minLength: 0)
-                    Text(combo.display).font(.system(size: 11, weight: .medium))
+                    Text(combo.display).font(.instrument(size: 11, weight: .medium))
                         .foregroundStyle(QuicklyStyle.secondary).fixedSize()
                 }
             }
             HStack(spacing: 4) {
                 ForEach(badges, id: \.self) { badge in
                     Text(badge)
-                        .font(.system(size: 10, weight: .medium))
+                        .font(.instrument(size: 10, weight: .medium))
                         .padding(.horizontal, 5)
                         .padding(.vertical, 1)
                         .background(QuicklyStyle.ink.opacity(0.09), in: Capsule())
                 }
                 if let last = SkillCenter.shared.states[skill.id]?.lastRun {
                     Text("Ran " + last.formatted(.relative(presentation: .named)))
-                        .font(.system(size: 11))
+                        .font(.instrument(size: 11))
                         .foregroundStyle(QuicklyStyle.secondary)
                         .lineLimit(1)
                 }
@@ -512,7 +521,7 @@ private struct SkillDetail: View {
     private func broken(_ problem: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Label("This skill won’t run until its script is fixed.", systemImage: "exclamationmark.triangle.fill")
-                .font(.system(size: 13, weight: .medium))
+                .font(.instrument(size: 13, weight: .medium))
             Text(problem).font(.system(size: 11.5, design: .monospaced)).textSelection(.enabled)
         }
         .padding(12)
@@ -549,7 +558,7 @@ private struct SkillDetail: View {
             .fixedSize()
             Spacer()
             if manifest.requestsContext {
-                Label("Always review", systemImage: "hand.raised").font(.caption)
+                Label("Always review", systemImage: "hand.raised").font(.instrument(size: 11))
             } else {
                 Toggle("Trusted", isOn: Binding(get: { SkillCenter.shared.isTrusted(skill) }, set: { SkillCenter.shared.setTrusted($0, skill) }))
                     .controlSize(.small)
@@ -559,7 +568,7 @@ private struct SkillDetail: View {
     }
 
     private var shortcut: some View {
-        let shortcuts = SkillShortcuts.shared
+        let shortcuts = ItemShortcuts.shared
         let combo = shortcuts.assignments[skill.id]
         let note = shortcutError ?? (shortcuts.unavailable.contains(skill.id) ? "Shortcut unavailable. Record a different combination." : nil)
         return HStack(spacing: 10) {
@@ -567,7 +576,7 @@ private struct SkillDetail: View {
             VStack(alignment: .leading, spacing: 4) {
                 heading("Global shortcut")
                 Text(note ?? shortcutHint)
-                    .font(.system(size: 12, weight: note == nil ? .regular : .medium))
+                    .font(.instrument(size: 12, weight: note == nil ? .regular : .medium))
                     .foregroundStyle(note == nil ? QuicklyStyle.secondary : QuicklyStyle.ink)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -596,7 +605,7 @@ private struct SkillDetail: View {
     }
 
     private func heading(_ text: String) -> some View {
-        Text(text).font(.system(size: 13, weight: .semibold)).padding(.bottom, 4)
+        Text(text).font(.instrument(size: 13, weight: .semibold)).padding(.bottom, 4)
     }
 
     private var parameters: some View {
@@ -605,8 +614,8 @@ private struct SkillDetail: View {
             Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 14, verticalSpacing: 5) {
                 ForEach(manifest.parameters, id: \.name) { parameter in
                     GridRow {
-                        Text(parameter.displayLabel).font(.system(size: 13, weight: .medium))
-                        Text(describe(parameter)).font(.system(size: 13)).foregroundStyle(QuicklyStyle.secondary)
+                        Text(parameter.displayLabel).font(.instrument(size: 13, weight: .medium))
+                        Text(describe(parameter)).font(.instrument(size: 13)).foregroundStyle(QuicklyStyle.secondary)
                     }
                 }
             }
@@ -641,7 +650,7 @@ private struct SkillDetail: View {
             ForEach(manifest.examples, id: \.self) { example in
                 HStack(spacing: 6) {
                     Image(systemName: "text.quote").foregroundStyle(QuicklyStyle.secondary).accessibilityHidden(true)
-                    Text(example).font(.system(size: 13))
+                    Text(example).font(.instrument(size: 13))
                     Spacer()
                     Button {
                         SkillCenter.shared.setExamples(manifest.examples.filter { $0 != example }, for: skill)
@@ -676,16 +685,16 @@ private struct SkillDetail: View {
             heading("Risk and permissions")
             Text((risk.level == .high ? "High risk" : risk.level == .medium ? "Medium risk" : "Low risk")
                  + (risk.reasons.isEmpty ? "" : ": " + risk.reasons.joined(separator: ". ") + "."))
-                .font(.system(size: 13))
+                .font(.instrument(size: 13))
             if !manifest.permissions.isEmpty {
                 Text("macOS may ask you to allow: " + manifest.permissions.joined(separator: ", "))
-                    .font(.system(size: 13))
+                    .font(.instrument(size: 13))
                     .foregroundStyle(QuicklyStyle.secondary)
             }
             let versions = actions.versions(of: skill)
             if !versions.isEmpty {
                 HStack(spacing: 8) {
-                    Text("Earlier versions:").font(.system(size: 13)).foregroundStyle(QuicklyStyle.secondary)
+                    Text("Earlier versions:").font(.instrument(size: 13)).foregroundStyle(QuicklyStyle.secondary)
                     ForEach(versions, id: \.self) { version in
                         Button("Restore \(version)") { actions.restore(skill, version: version) }
                             .controlSize(.small)

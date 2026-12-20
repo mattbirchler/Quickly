@@ -44,6 +44,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
     private var resultsHeight: CGFloat = 0
     private let content = FlippedView()
     private let field = QueryField()
+    private let prompt = QueryPrompt()
     private let mark = NSImageView()
     private var prompts = LauncherPrompts()
     private let history = LauncherHistory.shared
@@ -58,6 +59,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
     private let results = ResultsView()
     private let scroller = NSScrollView()
     private let homeButton = NSButton()
+    private let actionsButton = NSButton()
     private var showingHome = false
     private let footer = NSTextField(labelWithString: "")
     private var hideGeneration = 0
@@ -152,7 +154,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         content.needsDisplay = true
         field.font = QueryField.textFont
         field.textColor = QuicklyStyle.text
-        field.placeholderAttributedString = QueryField.placeholder(mode == .emoji ? "Search emoji" : prompts.current)
+        prompt.text = QueryField.placeholder(mode == .emoji ? "Search emoji" : prompts.current)
         mark.contentTintColor = QuicklyStyle.highlight
         divider.fillColor = QuicklyStyle.text.withAlphaComponent(0.13)
         preview.font = QueryField.textFont
@@ -183,7 +185,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         divider.setAccessibilityElement(false)
         footer.cell?.setAccessibilityElement(false)
         setFieldLabel("Search apps, files and skills")
-        footer.font = .monospacedDigitSystemFont(ofSize: 10, weight: .regular)
+        footer.font = .instrument(ofSize: 10, weight: .regular)
         footer.textColor = .tertiaryLabelColor
         footer.alignment = .right
         mark.wantsLayer = true
@@ -194,12 +196,14 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         content.addSubview(mark)
         content.addSubview(editorContainer)
         editorContainer.addSubview(field)
+        prompt.setAccessibilityElement(false)
+        editorContainer.addSubview(prompt)
         preview.font = QueryField.textFont
         preview.lineBreakMode = .byTruncatingHead
         preview.usesSingleLineMode = true
         preview.isHidden = true
         content.addSubview(preview)
-        historyLabel.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+        historyLabel.font = .instrument(ofSize: 12, weight: .medium)
         historyLabel.alignment = .center
         historyLabel.toolTip = "↑ Older entries   ↓ Newer entries"
         historyLabel.isHidden = true
@@ -220,6 +224,15 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         homeButton.action = #selector(customizeHome)
         homeButton.isHidden = true
         content.addSubview(homeButton)
+        actionsButton.isBordered = false
+        actionsButton.wantsLayer = true
+        actionsButton.layer?.cornerRadius = 9
+        actionsButton.title = "⌘K"
+        actionsButton.toolTip = "Actions (⌘K)"
+        actionsButton.setAccessibilityLabel("Actions")
+        actionsButton.target = self
+        actionsButton.action = #selector(showActions)
+        content.addSubview(actionsButton)
         updateVoiceButton()
         content.addSubview(divider)
         scroller.drawsBackground = false
@@ -331,7 +344,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             HomeStore.shared.beginSession()
             prompts.advance()
         }
-        field.placeholderAttributedString = QueryField.placeholder(mode == .emoji ? "Search emoji" : prompts.current)
+        prompt.text = QueryField.placeholder(mode == .emoji ? "Search emoji" : prompts.current)
         let wasVisible = isVisible
         isVisible = true
         if mode != self.mode {
@@ -473,7 +486,13 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         homeButton.contentTintColor = QuicklyStyle.muted
         let width = voice.active ? 166.0 : 76.0
         voiceButton.frame = NSRect(x: Self.width - width - 22, y: 21, width: width, height: 36)
-        homeButton.frame = NSRect(x: voiceButton.frame.minX - 49, y: 22, width: 34, height: 34)
+        actionsButton.isHidden = voice.active
+        actionsButton.frame = NSRect(x: voiceButton.frame.minX - 53, y: 21, width: 44, height: 36)
+        actionsButton.layer?.backgroundColor = QuicklyStyle.text.withAlphaComponent(0.065).cgColor
+        actionsButton.attributedTitle = NSAttributedString(string: "⌘K", attributes: [
+            .font: NSFont.instrument(ofSize: 13, weight: .medium), .foregroundColor: QuicklyStyle.muted
+        ])
+        homeButton.frame = NSRect(x: actionsButton.frame.minX - 39, y: 22, width: 34, height: 34)
         layoutQuery()
         let metering = voice.phase == .listening || voice.phase == .decoding
         if waveform.isHidden == metering {
@@ -487,7 +506,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
     }
 
     private func layoutQuery() {
-        var trailing = (homeButton.isHidden ? voiceButton : homeButton).frame.minX
+        var trailing = (voice.active ? voiceButton : homeButton.isHidden ? actionsButton : homeButton).frame.minX
         historyLabel.isHidden = history.position == 0 || voice.active
         if !historyLabel.isHidden {
             historyLabel.textColor = QuicklyStyle.muted
@@ -496,10 +515,11 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             historyLabel.frame = NSRect(x: trailing - 89, y: 31, width: 84, height: 17)
             trailing = historyLabel.frame.minX
         }
-        let lineHeight = ceil(QueryField.textFont.ascender - QueryField.textFont.descender + QueryField.textFont.leading)
+        let lineHeight = ceil(max(field.intrinsicContentSize.height, QueryField.textFont.ascender - QueryField.textFont.descender + QueryField.textFont.leading))
         editorContainer.frame = NSRect(x: 69, y: ((Self.fieldHeight - lineHeight) / 2).rounded(),
                                         width: trailing - 80, height: lineHeight)
         field.frame = editorContainer.bounds
+        prompt.frame = editorContainer.bounds
         preview.frame = editorContainer.frame
     }
 
@@ -641,6 +661,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
     }
 
     private func update(query: String) {
+        prompt.isHidden = !query.isEmpty
         var rows: [LauncherRow] = []
         let trimmed = query.trimmingCharacters(in: .whitespaces)
         setHome(mode == .launcher && trimmed.isEmpty)
@@ -672,6 +693,11 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             rows.append(LauncherRow(icon: .symbol("magnifyingglass"), title: "Search with Spotlight",
                                     detail: "Files", action: .spotlight(trimmed)))
         } else {
+            let command = LauncherCommand(query: trimmed)
+            if let command {
+                rows.append(LauncherRow(icon: .symbol(command.symbol), title: command.rawValue,
+                                        detail: "Quickly", action: .command(command)))
+            }
             var isAnswered = false
             if let answer = Calculator.answer(for: trimmed) {
                 isAnswered = true
@@ -707,7 +733,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             rows.append(LauncherRow(icon: .symbol("sparkles"), title: "Ask Claude", detail: "⌘↩", action: .ask(trimmed)))
             // A sentence is a request, not an app's name. So is anything no app matches.
             let words = trimmed.split(separator: " ").count
-            if !isAnswered, words >= 3 || (hits.isEmpty && saved.isEmpty && found.isEmpty) {
+            if command == nil, !isAnswered, words >= 3 || (hits.isEmpty && saved.isEmpty && found.isEmpty) {
                 selected = saved.isEmpty ? rows.count - 1 : hits.count
                 // A request is being typed: have the on-device model loaded
                 // by the time Return is pressed.
@@ -755,6 +781,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             hideNow()
             return
         }
+        if case .command = results.selectedRow?.action { return activate(row: results.selection) }
         if case .theme = results.selectedRow?.action { return activate(row: results.selection) }
         guard let row = askRow else { return }
         activate(row: row)
@@ -805,13 +832,36 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         footer.isHidden = !hasList || Self.footerHeight == 0
     }
 
+    @objc func showActions() {
+        guard isVisible, !voice.active else { return }
+        let top = panel.convertToScreen(glass.frame)
+        let origin = NSPoint(x: top.maxX - 13, y: top.maxY - Self.fieldHeight + 6)
+        let menu: ActionList
+        if showsGrid, let selected = grid.selectedEmoji {
+            menu = .emoji(selected, text: emoji.shown(selected), insert: { [weak self] in self?.insert(selected) },
+                          tones: { [weak self] in _ = self?.grid.showTones() }, hide: hideNow)
+        } else if !showsGrid, let row = results.selectedRow {
+            let query = field.stringValue
+            movedSelection = true
+            menu = .launcher(row, catalog: catalog, hide: hideNow, pick: { [weak self] review in
+                self?.activate(row, query: query, review: review)
+            })
+        } else {
+            menu = .general(hide: hideNow)
+        }
+        ActionMenu.shared.show(menu, in: panel, anchor: origin)
+    }
+
     // MARK: Picking
 
     private func activate(row index: Int, review: Bool = false) {
         guard !voice.active else { return }
         guard results.rows.indices.contains(index) else { return }
-        let row = results.rows[index]
-        let query = field.stringValue
+        activate(results.rows[index], query: field.stringValue, review: review)
+    }
+
+    private func activate(_ row: LauncherRow, query: String, review: Bool = false) {
+        guard isVisible, !voice.active else { return }
         if mode == .launcher, !query.isEmpty {
             history.submit(query)
             if !historyLabel.isHidden { layoutQuery() }
@@ -857,6 +907,10 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             NSWorkspace.shared.open(URL(fileURLWithPath: path))
         case .theme(let description):
             onTheme?(description)
+            return
+        case .command(let command):
+            hideNow()
+            command.perform()
             return
         case .skills:
             hideNow()
@@ -909,6 +963,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
                 rows.append(LauncherRow(icon: .symbol("sparkles"), title: "Build a new skill for this", action: .build(request)))
                 if !stillHere { show(.launcher) }
                 field.stringValue = ""
+                prompt.isHidden = false
                 setHome(false)
                 results.show(rows)
                 layoutContent(listHeight: ResultsView.height(for: rows.count))
@@ -930,6 +985,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
     /// The panel is free at once: typing starts a new search.
     private func showNote(_ text: String, staysFor seconds: Double = 2.8) {
         field.stringValue = ""
+        prompt.isHidden = false
         setHome(false)
         results.show([LauncherRow(icon: .symbol("sparkles"), title: text, action: .note)])
         layoutContent(listHeight: ResultsView.height(for: 1))

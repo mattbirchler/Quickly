@@ -100,6 +100,19 @@ final class QueryField: NSTextField {
     required init?(coder: NSCoder) { fatalError() }
 }
 
+/// The field editor can retain a previous session's placeholder when the
+/// launcher switches modes. Keep the prompt beside the editor and let all
+/// pointer and accessibility interaction pass through to the actual field.
+final class QueryPrompt: NSView {
+    var text = NSAttributedString() { didSet { needsDisplay = true } }
+    override var isFlipped: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override func draw(_ dirtyRect: NSRect) {
+        let y = ((bounds.height - text.size().height) / 2).rounded()
+        text.draw(at: NSPoint(x: 3, y: y))
+    }
+}
+
 /// A local shortcut that stays visible while typing. Clicking it should
 /// leave the insertion point and selected text in the field editor.
 final class VoiceButton: NSButton {
@@ -122,7 +135,7 @@ final class VoiceButton: NSButton {
         let ink = listening ? QuicklyStyle.surface : QuicklyStyle.highlight
         contentTintColor = ink
         attributedTitle = NSAttributedString(string: " " + caption, attributes: [
-            .font: NSFont.systemFont(ofSize: 13, weight: .medium), .foregroundColor: ink
+            .font: NSFont.instrument(ofSize: 13, weight: .medium), .foregroundColor: ink
         ])
         toolTip = help + " (⌘D)"
         setAccessibilityLabel(toolTip)

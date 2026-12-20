@@ -75,9 +75,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         emojiHotkeys = HotkeyCenter(key: "emojiHotkey", default: .controlCommandSpace) { [weak self] time in
             self?.launcher.toggle(.emoji, at: time)
         }
-        SkillShortcuts.shared.connect(launcher: hotkeys, emoji: emojiHotkeys) { [weak self] skill in
-            self?.launcher.hide()
-            SkillCenter.shared.launch(skill)
+        ItemShortcuts.shared.connect(launcher: hotkeys, emoji: emojiHotkeys) { [weak self] target in
+            self?.launcher.hideNow()
+            switch target {
+            case .skill(let skill): SkillCenter.shared.launch(skill)
+            case .app(let item): self?.catalog.open(item, query: "")
+            }
         }
         settings = SettingsWindowController(launcher: launcher, hotkeys: hotkeys, emojiHotkeys: emojiHotkeys, emoji: emoji)
         launcher.onHome = { [weak self] in self?.settings.showHome() }
@@ -87,6 +90,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 HomeStore.shared.focusID = filter.layout.flatMap { UUID(uuidString: $0.id) }
             }
         }
+        ActionMenu.shared.install { [weak self] window in self?.showActions(in: window) }
         buildStatusItem()
         SkillCenter.shared.showReview = { ReviewWindowController.shared.show(job: $0) }
         SkillCenter.shared.observe { [weak self] in self?.skillsChanged() }
@@ -100,6 +104,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    private func showActions(in window: NSWindow) {
+        guard window.attachedSheet == nil, NSApp.modalWindow == nil else { return }
+        if window.windowNumber == launcher.windowNumber { launcher.showActions(); return }
+        let menu: ActionList?
+        if window.delegate === SkillsBrowserController.shared {
+            menu = SkillsBrowserController.shared.focusedActions
+        } else if window is ReviewPanel, let model = ReviewWindowController.shared.model {
+            menu = .review(model)
+        } else if let session = PanelHost.shared.open.first(where: { $0.window === window }) {
+            menu = .panel(session)
+        } else if window.delegate === AnswerWindowController.shared {
+            menu = AnswerWindowController.shared.actions
+        } else if window.windowNumber == settings.windowNumber {
+            menu = .general()
+        } else { return }
+        ActionMenu.shared.show(menu ?? .general(), in: window)
+    }
+
+    func showPreferences(home: Bool) {
+        if home { settings.showHome() } else { settings.show() }
+    }
+
     /// Never shown (the app has no menu bar), but without an Edit menu the
     /// text field wouldn't get Command-V, Command-A and friends.
     private func buildMainMenu() {
@@ -108,7 +134,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         app.submenu = NSMenu()
         app.submenu?.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",").target = self
         app.submenu?.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
-        app.submenu?.addItem(withTitle: "Quit Quickly", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        app.submenu?.addItem(withTitle: "Quit Quickly", action: #selector(quitQuickly), keyEquivalent: "q").target = self
         main.addItem(app)
         let edit = NSMenuItem()
         let editMenu = NSMenu(title: "Edit")
@@ -127,7 +153,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func buildStatusItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         statusItem.button?.imagePosition = .imageLeading
-        statusItem.button?.font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+        statusItem.button?.font = NSFont.instrument(ofSize: 12, weight: .medium)
         statusItem.button?.image = QuicklyStyle.mark(size: 18)
         let menu = NSMenu()
         menu.delegate = self
@@ -142,14 +168,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(withTitle: "Check Claude Code", action: #selector(checkClaude), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",").target = self
         menu.addItem(.separator())
-        menu.addItem(withTitle: "Quit Quickly", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        menu.addItem(withTitle: "Quit Quickly", action: #selector(quitQuickly), keyEquivalent: "q").target = self
         for (action, symbol) in [(#selector(openLauncher), "magnifyingglass"), (#selector(openEmojiPicker), "face.smiling"),
                                  (#selector(openSkills), "bolt"), (#selector(checkClaude), "terminal"),
-                                 (#selector(openSettings), "gearshape"), (#selector(NSApplication.terminate(_:)), "power")] {
+                                 (#selector(openSettings), "gearshape"), (#selector(quitQuickly), "power")] {
             menu.items.first { $0.action == action }?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
         }
         statusItem.menu = menu
     }
+
+    @objc private func quitQuickly() { LauncherCommand.quit.perform() }
 
     @objc private func openSettings() {
         settings.show()

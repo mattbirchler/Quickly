@@ -120,7 +120,12 @@ final class PanelSession: NSObject, WKURLSchemeHandler, WKScriptMessageHandlerWi
         }
         var name = String(url.path.dropFirst())
         if name.isEmpty { name = skill.manifest.entry }
-        guard !name.contains("/"), !name.hasPrefix("."), var data = files[name] else {
+        var data: Data
+        if let font = InstrumentSans.fontData(for: name) {
+            data = font
+        } else if !name.contains("/"), !name.hasPrefix("."), let file = files[name] {
+            data = file
+        } else {
             blocked.append(url.absoluteString)
             task.didFailWithError(URLError(.fileDoesNotExist))
             return
@@ -128,7 +133,7 @@ final class PanelSession: NSObject, WKURLSchemeHandler, WKScriptMessageHandlerWi
         let policy = PanelKit.contentSecurityPolicy(network: skill.manifest.network ?? [])
         if name == skill.manifest.entry {
             // The policy goes in the page as well as on the response, so it holds however the page is read.
-            data = Data("<meta http-equiv=\"Content-Security-Policy\" content=\"\(policy)\">\n".utf8) + data
+            data = Data("<meta http-equiv=\"Content-Security-Policy\" content=\"\(policy)\">\n\(PanelKit.typography)\n".utf8) + data
         }
         let type = PanelKit.mimeType(for: name)
         let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: [

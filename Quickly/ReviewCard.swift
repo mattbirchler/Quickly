@@ -393,7 +393,7 @@ private struct ChoiceControl: View {
                                 if let symbol = parameter.symbols?[value] { Image(systemName: symbol) }
                                 Text(title)
                             }
-                                .font(.system(size: 13, weight: .semibold))
+                                .font(.instrument(size: 13, weight: .semibold))
                                 .fixedSize()
                                 .padding(.horizontal, 11)
                                 .frame(minWidth: 54, maxWidth: .infinity, minHeight: 29)
@@ -412,7 +412,7 @@ private struct ChoiceControl: View {
                                 Text(label(value)).fixedSize(horizontal: false, vertical: true)
                                 Spacer(minLength: 0)
                             }
-                            .font(.system(size: 13, weight: .medium))
+                            .font(.instrument(size: 13, weight: .medium))
                             .padding(.horizontal, 10).padding(.vertical, 7)
                             .background(selection == value ? QuicklyStyle.selection : Color.clear, in: RoundedRectangle(cornerRadius: 7))
                             .contentShape(Rectangle())
@@ -433,7 +433,7 @@ private struct ChoiceControl: View {
                         Text(selection.isEmpty ? "Choose…" : label(selection))
                             .fixedSize(horizontal: false, vertical: true)
                         Spacer()
-                        Image(systemName: "chevron.up.chevron.down").font(.caption)
+                        Image(systemName: "chevron.up.chevron.down").font(.instrument(size: 11))
                     }
                 }
                 .menuStyle(.button).menuIndicator(.hidden)
@@ -454,7 +454,7 @@ private struct KeyHint: View {
 
     var body: some View {
         Text(keys)
-            .font(.system(size: 11, weight: .medium))
+            .font(.instrument(size: 11, weight: .medium))
             .opacity(0.8)
             .fixedSize()
             .accessibilityHidden(true)
@@ -483,7 +483,7 @@ private struct ReviewView: View {
                     if !manifest.parameters.isEmpty { arguments }
                     if model.hasPrivateInput {
                         Label("The skill gets these inputs when you run it. Quickly skips Activity for this run.", systemImage: "lock")
-                            .font(.caption).foregroundStyle(QuicklyStyle.secondary)
+                            .font(.instrument(size: 11)).foregroundStyle(QuicklyStyle.secondary)
                     }
                     HStack(alignment: .firstTextBaseline, spacing: 14) {
                         facts.frame(maxWidth: .infinity, alignment: .leading)
@@ -509,6 +509,7 @@ private struct ReviewView: View {
                 .padding(.vertical, 14)
                 .background { Rectangle().fill(QuicklyStyle.ink.opacity(0.025)) }
         }
+        .font(.instrument(size: 13))
         .foregroundStyle(QuicklyStyle.ink)
         .tint(QuicklyStyle.accent)
         .buttonStyle(ActionStyle())
@@ -554,7 +555,7 @@ private struct ReviewView: View {
             Group {
                 if model.isImport || model.isDraft {
                     Image(systemName: model.isImport ? "square.and.arrow.down" : manifest.isPanel ? "macwindow" : "terminal")
-                        .font(.system(size: 18, weight: .medium))
+                        .font(.instrument(size: 18, weight: .medium))
                         .frame(width: 38, height: 38)
                         .plate(radius: 10)
                 } else {
@@ -568,16 +569,16 @@ private struct ReviewView: View {
                     let status = model.isImport ? "Shared skill" : model.kind == .fix ? "Proposed fix"
                         : model.kind == .extend ? "Updated skill" : "New skill"
                     Text(status + "  ·  " + manifest.title)
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.instrument(size: 12, weight: .medium))
                         .foregroundStyle(QuicklyStyle.secondary)
                 }
                 let summary = model.summary
                 Text(summary.isEmpty ? manifest.title : summary)
-                    .font(.system(size: 20, weight: .semibold))
+                    .font(.instrument(size: 20, weight: .semibold))
                     .accessibilityAddTraits(.isHeader)
                 if !model.notes.isEmpty {
                     Text(model.notes)
-                        .font(.system(size: 13))
+                        .font(.instrument(size: 13))
                         .foregroundStyle(QuicklyStyle.secondary)
                 }
             }
@@ -594,7 +595,7 @@ private struct ReviewView: View {
         // Keep related fields aligned. When a prompt needs more than a
         // short label column, put the labels above the inputs as a group.
         let labelWidth: CGFloat = 108
-        let font = NSFont.systemFont(ofSize: 13, weight: .medium)
+        let font = NSFont.instrument(ofSize: 13, weight: .medium)
         let stacked = model.visibleParameters.contains {
             ($0.displayLabel as NSString).size(withAttributes: [.font: font]).width > labelWidth
         }
@@ -614,7 +615,7 @@ private struct ReviewView: View {
                         if let problem = model.problem(for: parameter) {
                             Text(problem)
                                 .foregroundStyle(QuicklyStyle.secondary)
-                                .font(.system(size: 11, weight: .medium))
+                                .font(.instrument(size: 11, weight: .medium))
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
@@ -631,7 +632,7 @@ private struct ReviewView: View {
                 rows(advanced ? extra : extra.filter { model.problem(for: $0) != nil })
             }
         }
-        .font(.system(size: 13))
+        .font(.instrument(size: 13))
     }
 
     @ViewBuilder
@@ -655,7 +656,7 @@ private struct ReviewView: View {
         }
         let high = model.risk.level == .high
         return Label(title, systemImage: symbol)
-            .font(.system(size: 11, weight: .semibold))
+            .font(.instrument(size: 11, weight: .semibold))
             .foregroundStyle(high ? QuicklyStyle.canvas : QuicklyStyle.ink)
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
@@ -713,7 +714,7 @@ private struct ReviewView: View {
                 .help(model.denials.map { $0.tool + ": " + $0.what }.joined(separator: "\n"))
             }
         }
-        .font(.system(size: 12))
+        .font(.instrument(size: 12))
         .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -722,16 +723,16 @@ private struct ReviewView: View {
     private var preview: some View {
         if manifest.isPanel, model.hasPrivateInput {
             Label("Panel preview paused to keep your inputs private.", systemImage: "eye.slash")
-                .font(.caption).foregroundStyle(QuicklyStyle.secondary)
+                .font(.instrument(size: 11)).foregroundStyle(QuicklyStyle.secondary)
             if let domains = manifest.network, !domains.isEmpty {
-                Text("This panel can reach " + domains.joined(separator: ", ")).font(.caption)
+                Text("This panel can reach " + domains.joined(separator: ", ")).font(.instrument(size: 11))
             }
         } else if manifest.isPanel, case .success(let checked) = model.checked {
             let size = PanelSession.size(for: manifest)
             let scale = min(1, 500 / size.width, 220 / size.height)
             VStack(alignment: .leading, spacing: 6) {
                 Text("Preview")
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.instrument(size: 12, weight: .semibold))
                     .foregroundStyle(QuicklyStyle.secondary)
                 ZStack {
                     PanelPreview(skill: model.skill, arguments: checked)
@@ -746,7 +747,7 @@ private struct ReviewView: View {
                 Text(manifest.network?.isEmpty == false
                      ? "This page can reach: " + manifest.network!.joined(separator: ", ")
                      : "This page can’t reach the network or your files.")
-                    .font(.system(size: 11))
+                    .font(.instrument(size: 11))
                     .foregroundStyle(QuicklyStyle.secondary)
             }
         }
@@ -773,7 +774,7 @@ private struct ReviewView: View {
                         .plate()
                     } else {
                         Text("Not text (\((model.skill.extras[name] ?? Data()).count.formatted(.byteCount(style: .file))))")
-                            .font(.system(size: 11))
+                            .font(.instrument(size: 11))
                             .foregroundStyle(QuicklyStyle.secondary)
                     }
                 }
@@ -787,7 +788,7 @@ private struct ReviewView: View {
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 9, weight: .bold))
+                    .font(.instrument(size: 9, weight: .bold))
                     .rotationEffect(.degrees(model.showsScript ? 90 : 0))
                 Text(manifest.isPanel ? "Source" : "Script")
                 KeyHint("⌘D")
@@ -819,7 +820,7 @@ private struct ReviewView: View {
     private var diff: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("What changed")
-                .font(.system(size: 12, weight: .semibold))
+                .font(.instrument(size: 12, weight: .semibold))
                 .foregroundStyle(QuicklyStyle.secondary)
             ScrollView {
                 VStack(alignment: .leading, spacing: 1) {
@@ -841,7 +842,7 @@ private struct ReviewView: View {
     private var customization: some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack {
-                Label("Customize skill", systemImage: "slider.horizontal.3").font(.headline)
+                Label("Customize skill", systemImage: "slider.horizontal.3").font(.instrument(size: 13, weight: .semibold))
                 Spacer()
                 let library = SkillsBrowserController.shared
                 let versions = library.versions(of: model.skill)
@@ -854,7 +855,7 @@ private struct ReviewView: View {
             }
             requestField
             Text("Claude edits a copy. You can try the changes before you apply them.")
-                .font(.caption).foregroundStyle(QuicklyStyle.secondary)
+                .font(.instrument(size: 11)).foregroundStyle(QuicklyStyle.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(13).plate(radius: 12)
@@ -892,7 +893,7 @@ private struct ReviewView: View {
             .help(model.dictating ? "Finish dictation (⇧⌘D)" : "Dictate changes (⇧⌘D)")
             .accessibilityLabel(model.dictating ? "Finish dictation" : "Dictate changes")
         }
-        .font(.system(size: 13))
+        .font(.instrument(size: 13))
         .onChange(of: model.dictateTick) { dictateChanges() }
         .onDisappear { voice.cancel() }
     }
@@ -938,7 +939,7 @@ private struct ReviewView: View {
                 .disabled(model.dictating)
             } else if model.isImport {
                 Text(model.replacesExisting ? "A skill with this ID already exists." : "Asks before every run.")
-                    .font(.system(size: 12))
+                    .font(.instrument(size: 12))
                     .foregroundStyle(QuicklyStyle.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
@@ -955,7 +956,7 @@ private struct ReviewView: View {
                 .fixedSize()
             } else {
                 if manifest.requestsContext {
-                    Label("Review every run", systemImage: "hand.raised").font(.caption)
+                    Label("Review every run", systemImage: "hand.raised").font(.instrument(size: 11))
                 } else {
                     Toggle(isOn: $model.trust) {
                         HStack(spacing: 6) { Text("Trust skill"); KeyHint("⌘T").foregroundStyle(QuicklyStyle.secondary) }

@@ -45,7 +45,7 @@ import Testing
             try ThemeRequest.decode(ClaudeReply(text: "", structured: Data(text.utf8), costUSD: 0, sessionID: nil, durationMS: 0))
         }
         #expect(try decode(json) == .monochrome)
-        for (key, invalid) in [("#FCFCFC", "#123"), ("#FCFCFC", "#zzzzzz"), ("system", "path"),
+        for (key, invalid) in [("#FCFCFC", "#123"), ("#FCFCFC", "#zzzzzz"), ("instrument", "path"),
                                ("soft", "1000"), ("Monochrome", "   ")] {
             #expect(throws: ClaudeFailure.self) { try decode(json.replacingOccurrences(of: key, with: invalid)) }
         }

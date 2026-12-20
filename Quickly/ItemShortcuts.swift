@@ -6,25 +6,39 @@ import QuicklyKit
 /// Shortcuts belong to this Mac. A skill file cannot install a shortcut,
 /// and recording one never changes trust.
 @Observable
-final class SkillShortcuts {
-    static let shared = SkillShortcuts()
+final class ItemShortcuts {
+    static let shared = ItemShortcuts()
 
+    // Keep existing skill bindings. AppCatalog IDs start with "app:",
+    // a prefix that is not valid in skill identifiers.
     private let file = AppDelegate.supportFolder.appendingPathComponent("skill-shortcuts.json")
     private(set) var assignments: [String: KeyCombo]
     private(set) var unavailable: Set<String> = []
     private var launcher: HotkeyCenter?
     private var emoji: HotkeyCenter?
-    private var invoke: ((Skill) -> Void)?
-    private var skills: [Skill] = []
+    enum Target {
+        case skill(Skill)
+        case app(SearchItem)
+        var title: String {
+            switch self {
+            case .skill(let skill): skill.manifest.title
+            case .app(let app): app.title
+            }
+        }
+    }
+    private var invoke: ((Target) -> Void)?
+    private var skills: [String: Target] = [:]
+    private var apps: [String: Target] = [:]
+    private func target(_ id: String) -> Target? { skills[id] ?? apps[id] }
     private var registrations: [String: Hotkey] = [:]
     private var held: Set<String> = []
-    private var recording = false
+    private(set) var recording = false
 
     private init() {
         assignments = (try? JSONDecoder().decode([String: KeyCombo].self, from: Data(contentsOf: file))) ?? [:]
     }
 
-    func connect(launcher: HotkeyCenter, emoji: HotkeyCenter, invoke: @escaping (Skill) -> Void) {
+    func connect(launcher: HotkeyCenter, emoji: HotkeyCenter, invoke: @escaping (Target) -> Void) {
         self.launcher = launcher
         self.emoji = emoji
         self.invoke = invoke
@@ -33,10 +47,19 @@ final class SkillShortcuts {
 
     /// Keep registrations across edits, but always invoke the current version.
     func sync(_ skills: [Skill]) {
-        self.skills = skills
-        let ids = Set(skills.map(\.id))
-        registrations = registrations.filter { ids.contains($0.key) }
-        held.formIntersection(ids)
+        self.skills = Dictionary(skills.map { ($0.id, Target.skill($0)) }, uniquingKeysWith: { first, _ in first })
+        reconcile()
+    }
+
+    func syncApps(_ items: [SearchItem]) {
+        let installed = items.filter { $0.kind == .app && $0.bundleID != Bundle.main.bundleIdentifier }
+        apps = Dictionary(installed.map { ($0.id, Target.app($0)) }, uniquingKeysWith: { first, _ in first })
+        reconcile()
+    }
+
+    private func reconcile() {
+        registrations = registrations.filter { target($0.key) != nil }
+        held.formIntersection(registrations.keys)
         restore()
     }
 
@@ -60,9 +83,12 @@ final class SkillShortcuts {
     }
 
     func conflict(_ combo: KeyCombo, except id: String? = nil) -> String? {
-        if let skill = skills.first(where: { $0.id != id && assignments[$0.id] == combo }) {
-            return "\(combo.display) already runs “\(skill.manifest.title)”."
+        for (key, saved) in assignments where key != id && saved == combo {
+            if let owner = target(key) {
+                return "\(combo.display) is assigned to “\(owner.title)”."
+            }
         }
+        if combo == KeyCombo(keyCode: UInt16(kVK_ANSI_K), flags: .command) { return "⌘K opens Actions in Quickly." }
         if combo == KeyCombo(keyCode: UInt16(kVK_ANSI_D), flags: .command) { return "⌘D starts dictation in Quickly." }
         if combo.modifiers == UInt32(cmdKey), [kVK_Return, kVK_Escape].contains(Int(combo.keyCode)) {
             return "\(combo.display) is reserved for Quickly notifications."
@@ -73,7 +99,7 @@ final class SkillShortcuts {
     /// Try registering before replacing the saved binding. A failed edit
     /// leaves the previous shortcut available when recording finishes.
     func assign(_ combo: KeyCombo, to id: String) -> String? {
-        guard skills.contains(where: { $0.id == id }) else { return "This skill is no longer available." }
+        guard target(id) != nil else { return "This item is no longer available." }
         if combo == launcher?.combo { return "\(combo.display) already opens Quickly." }
         if combo == emoji?.combo { return "\(combo.display) already opens the emoji picker." }
         if let problem = conflict(combo, except: id) { return problem }
@@ -96,6 +122,9 @@ final class SkillShortcuts {
 
     private func save(_ combo: KeyCombo?, for id: String) -> Bool {
         var updated = assignments
+        // If an app was removed and its key was deliberately reassigned,
+        // reinstalling the app must not break the new owner's shortcut.
+        if let combo { updated = updated.filter { $0.value != combo || $0.key == id } }
         updated[id] = combo
         do { try JSONEncoder().encode(updated).write(to: file, options: .atomic) }
         catch { return false }
@@ -106,9 +135,8 @@ final class SkillShortcuts {
     private func restore() {
         guard !recording, invoke != nil else { return }
         var failed = Set<String>()
-        for skill in skills {
-            let id = skill.id
-            guard let combo = assignments[id], registrations[id] == nil else { continue }
+        for (id, combo) in assignments {
+            guard target(id) != nil, registrations[id] == nil else { continue }
             if combo != launcher?.combo, combo != emoji?.combo, conflict(combo, except: id) == nil,
                let key = register(combo, for: id) {
                 registrations[id] = key
@@ -123,8 +151,8 @@ final class SkillShortcuts {
         guard combo.modifiers & UInt32(cmdKey | optionKey | controlKey) != 0 else { return nil }
         return Hotkey(combo, onRelease: { [weak self] _ in self?.held.remove(id) }) { [weak self] _ in
             guard let self, !recording, held.insert(id).inserted,
-                  let skill = skills.first(where: { $0.id == id }) else { return }
-            invoke?(skill)
+                  let current = target(id) else { return }
+            invoke?(current)
         }
     }
 }

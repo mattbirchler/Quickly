@@ -39,6 +39,11 @@ final class AppCatalog {
         item.bundleID.map { running[$0] != nil } ?? false
     }
 
+    func runningApp(_ item: SearchItem) -> NSRunningApplication? {
+        if let id = item.bundleID, let app = running[id], !app.isTerminated { return app }
+        return NSWorkspace.shared.runningApplications.first { $0.bundleURL == item.url && !$0.isTerminated }
+    }
+
     // MARK: Opening
 
     func open(_ item: SearchItem, query: String) {
@@ -96,6 +101,7 @@ final class AppCatalog {
                 guard let self else { return }
                 self.panes = panes
                 self.datesAdded = dates
+                ItemShortcuts.shared.syncApps(apps)
                 HomeStore.shared.setApps(apps, history: self.frecency, dates: dates)
                 let items = apps + panes
                 if items != self.index.items { self.index.replace(with: items) }

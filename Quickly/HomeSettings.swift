@@ -31,7 +31,7 @@ struct HomeSettings: View {
                     HStack {
                         Image(systemName: "rectangle.stack")
                         Text(profile.map { $0.name.isEmpty ? "Untitled" : $0.name } ?? "Default").lineLimit(1)
-                        Image(systemName: "chevron.down").font(.caption)
+                        Image(systemName: "chevron.down").font(.instrument(size: 11))
                     }
                 }.menuStyle(.button).menuIndicator(.hidden).accessibilityLabel("Edit layout")
                 Button("New layout", systemImage: "plus") { home.addProfile(); tab = .rules }
@@ -84,7 +84,7 @@ struct HomeSettings: View {
                 } label: { Label("Add section", systemImage: "plus") }
                 .menuStyle(.button).menuIndicator(.hidden).fixedSize().disabled(disabled.isEmpty)
                 Spacer()
-                Text("Pins take priority. Each item appears once.").font(.caption).foregroundStyle(QuicklyStyle.secondary)
+                Text("Pins take priority. Each item appears once.").font(.instrument(size: 11)).foregroundStyle(QuicklyStyle.secondary)
             }
             Divider()
             SettingRow("App history") {
@@ -93,7 +93,7 @@ struct HomeSettings: View {
             Text(home.useMacHistory
                  ? "Counts launches on this Mac while Quickly runs, starting with open apps. Switching back clears these local counts."
                  : "Recent and most used come from Quickly. Choose This Mac to count launches from other places too.")
-                .font(.caption).foregroundStyle(QuicklyStyle.secondary).fixedSize(horizontal: false, vertical: true)
+                .font(.instrument(size: 11)).foregroundStyle(QuicklyStyle.secondary).fixedSize(horizontal: false, vertical: true)
         } else {
             Text("Search only. Your sections and pins are saved. Pending reviews and running skills still appear when needed.")
                 .foregroundStyle(QuicklyStyle.secondary).fixedSize(horizontal: false, vertical: true)
@@ -109,7 +109,7 @@ struct HomeSettings: View {
         }
         if home.editorLayout.pins.isEmpty {
             Text("Select an app or skill in Quickly and press ⌘P to pin it here.")
-                .foregroundStyle(QuicklyStyle.secondary).font(.system(size: 12))
+                .foregroundStyle(QuicklyStyle.secondary).font(.instrument(size: 12))
         } else {
             let items = available
             VStack(spacing: 0) {
@@ -119,7 +119,7 @@ struct HomeSettings: View {
                         orderButtons(key, in: $home.editorLayout.pins, title: pin.title)
                         pin
                         Spacer()
-                        if home.hidden.contains(key) { Text("Hidden").font(.caption) }
+                        if home.hidden.contains(key) { Text("Hidden").font(.instrument(size: 11)) }
                         icon("minus.circle", "Unpin " + pin.title) { home.editorLayout.togglePin(key) }
                     }.padding(.vertical, 6)
                 }
@@ -203,7 +203,7 @@ struct HomeSettings: View {
 
     private func icon(_ symbol: String, _ title: String, selected: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 11, weight: .semibold))
+            Image(systemName: symbol).font(.instrument(size: 11, weight: .semibold))
                 .frame(width: 24, height: 23)
                 .foregroundStyle(selected ? QuicklyStyle.canvas : QuicklyStyle.secondary)
                 .background(selected ? QuicklyStyle.accent : .clear, in: RoundedRectangle(cornerRadius: 5))
@@ -223,7 +223,7 @@ struct HomeSettings: View {
                         let options = matches.filter { $0.id.hasPrefix(prefix) }
                         if !options.isEmpty {
                             Text(prefix == "skill:" ? "Skills" : "Apps")
-                                .foregroundStyle(QuicklyStyle.secondary).font(.caption).padding(.leading, 10).padding(.top, 5)
+                                .foregroundStyle(QuicklyStyle.secondary).font(.instrument(size: 11)).padding(.leading, 10).padding(.top, 5)
                             ForEach(options) { pin in
                                 let pinned = home.editorLayout.pins.contains(pin.id)
                                 Button { home.hidden.remove(pin.id); home.editorLayout.togglePin(pin.id) } label: {
@@ -243,7 +243,7 @@ struct HomeSettings: View {
                 }
             }
             HStack {
-                Text("\(home.editorLayout.pins.count) pinned").font(.caption)
+                Text("\(home.editorLayout.pins.count) pinned").font(.instrument(size: 11))
                 Spacer()
                 Button("Done") { adding = false }.buttonStyle(ActionStyle(kind: .primary))
             }

@@ -78,7 +78,7 @@ struct ActionStyle: ButtonStyle {
         let fill: Color = primary ? QuicklyStyle.accent : Color.primary.opacity(kind == .secondary ? 0.065 : 0)
         let shape = RoundedRectangle(cornerRadius: kind == .row ? 9 : 7)
         configuration.label
-            .font(.system(size: 12, weight: configuration.role == .destructive ? .bold : .medium))
+            .font(.instrument(size: 12, weight: configuration.role == .destructive ? .bold : .medium))
             .foregroundStyle(ink)
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
@@ -123,7 +123,7 @@ struct SwitchStyle: ToggleStyle {
     func makeBody(configuration: Configuration) -> some View {
         Button { configuration.isOn.toggle() } label: {
             HStack(spacing: 8) {
-                configuration.label.font(.system(size: 13))
+                configuration.label.font(.instrument(size: 13))
                 Capsule().fill(configuration.isOn ? QuicklyStyle.accent : QuicklyStyle.ink.opacity(0.22))
                     .frame(width: 31, height: 18)
                     .overlay(alignment: configuration.isOn ? .trailing : .leading) {
@@ -148,7 +148,7 @@ struct PageHeading: View {
                 if let artwork {
                     Image(nsImage: artwork.image(size: 44))
                 } else {
-                    Image(systemName: symbol).font(.system(size: 20, weight: .medium))
+                    Image(systemName: symbol).font(.instrument(size: 20, weight: .medium))
                         .foregroundStyle(QuicklyStyle.accent)
                         .frame(width: 44, height: 44)
                         .background {
@@ -161,8 +161,8 @@ struct PageHeading: View {
             }
             .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.system(size: 22, weight: .semibold)).accessibilityAddTraits(.isHeader)
-                Text(subtitle).font(.system(size: 13)).foregroundStyle(QuicklyStyle.secondary)
+                Text(title).font(.instrument(size: 22, weight: .semibold)).accessibilityAddTraits(.isHeader)
+                Text(subtitle).font(.instrument(size: 13)).foregroundStyle(QuicklyStyle.secondary)
             }
             .fixedSize(horizontal: false, vertical: true)
         }
@@ -185,7 +185,7 @@ extension View {
     }
 
     func quicklyWindow() -> some View {
-        font(.system(size: 13))
+        font(.instrument(size: 13))
             .buttonStyle(ActionStyle())
             .toggleStyle(SwitchStyle())
             .foregroundStyle(QuicklyStyle.ink)

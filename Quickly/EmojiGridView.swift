@@ -43,7 +43,7 @@ final class EmojiGridView: NSView {
     init(store: EmojiStore) {
         self.store = store
         super.init(frame: .zero)
-        message.font = .systemFont(ofSize: 13)
+        message.font = .instrument(ofSize: 13)
         message.textColor = .secondaryLabelColor
         message.alignment = .center
         message.isHidden = true
@@ -483,8 +483,8 @@ private final class EmojiCellsView: NSView {
 
 /// The line under the grid: what's selected, and the keys that act on it.
 private final class EmojiBarView: NSView {
-    private static let nameFont = NSFont.systemFont(ofSize: 13, weight: .regular)
-    private static let hintFont = NSFont.systemFont(ofSize: 12, weight: .medium)
+    private static let nameFont = NSFont.instrument(ofSize: 13, weight: .regular)
+    private static let hintFont = NSFont.instrument(ofSize: 12, weight: .medium)
     private static var hints: [String: TextLine] = [:]
 
     private var name = ""

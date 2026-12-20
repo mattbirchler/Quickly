@@ -32,7 +32,7 @@ final class RecorderButton: NSButton {
         self.combo = combo
         self.onChange = onChange
         isBordered = false
-        font = .systemFont(ofSize: 13, weight: .medium)
+        font = .instrument(ofSize: 13, weight: .medium)
         toolTip = "Click to record a shortcut"
         target = self
         action = #selector(toggleRecording)
@@ -58,7 +58,7 @@ final class RecorderButton: NSButton {
         Self.active?.stop()
         Self.active = self
         title = "Press keys…"
-        SkillShortcuts.shared.suspend()
+        ItemShortcuts.shared.suspend()
         NotificationCenter.default.addObserver(self, selector: #selector(cancelRecording),
                                               name: NSWindow.didResignKeyNotification, object: window)
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
@@ -88,7 +88,7 @@ final class RecorderButton: NSButton {
         NotificationCenter.default.removeObserver(self, name: NSWindow.didResignKeyNotification, object: nil)
         title = shortcutTitle
         if let new { onChange(new) }
-        SkillShortcuts.shared.resume()
+        ItemShortcuts.shared.resume()
     }
 
     override func viewDidMoveToWindow() {

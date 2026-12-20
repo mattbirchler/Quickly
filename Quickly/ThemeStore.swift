@@ -26,9 +26,10 @@ extension QuicklyTheme.Corners {
 
 extension QuicklyTheme.Typeface {
     func face(size: CGFloat, weight: NSFont.Weight = .regular) -> NSFont {
+        if self == .instrument { return .instrument(ofSize: size, weight: weight) }
         let base = NSFont.systemFont(ofSize: size, weight: weight)
         let design: NSFontDescriptor.SystemDesign = switch self {
-        case .system: .default
+        case .instrument, .system: .default
         case .rounded: .rounded
         case .serif: .serif
         case .mono: .monospaced
@@ -74,7 +75,8 @@ struct ThemeStyle {
 
     private init() {
         let saved = UserDefaults.standard.data(forKey: Self.key)
-        let library = saved.flatMap { try? JSONDecoder().decode(ThemeLibrary.self, from: $0) } ?? ThemeLibrary()
+        var library = saved.flatMap { try? JSONDecoder().decode(ThemeLibrary.self, from: $0) } ?? ThemeLibrary()
+        library.updateBuiltInTypeface()
         self.library = library
         style = ThemeStyle(library.active)
     }

@@ -27,6 +27,7 @@ struct LauncherRow {
         case cancelRun(String)
         /// Open the skills browser.
         case skills
+        case command(LauncherCommand)
         case theme(String)
         /// A file or folder: Return opens it, Command-Return shows it in Finder.
         case file(String)
@@ -173,8 +174,8 @@ final class ResultsView: NSView, NSViewToolTipOwner {
 
     // MARK: Drawing
 
-    private static let detailFont = NSFont.systemFont(ofSize: 12, weight: .regular)
-    private static let hintFont = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+    private static let detailFont = NSFont.instrument(ofSize: 12, weight: .regular)
+    private static let hintFont = NSFont.instrument(ofSize: 12, weight: .medium)
 
     /// Marks the characters of a title that the query matched.
     private static let matchKey = NSAttributedString.Key("QuicklyMatch")
@@ -220,7 +221,7 @@ final class ResultsView: NSView, NSViewToolTipOwner {
         if let geometry {
             for heading in geometry.headings {
                 (heading.text as NSString).draw(at: NSPoint(x: 22, y: heading.y), withAttributes: [
-                    .font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: QuicklyStyle.muted
+                    .font: NSFont.instrument(ofSize: 12, weight: .semibold), .foregroundColor: QuicklyStyle.muted
                 ])
             }
         }
@@ -322,7 +323,7 @@ final class ResultsView: NSView, NSViewToolTipOwner {
         let side = (box.width - size) / 2
         if !centered || side >= hintWidth || layout == .widget {
             let attributes: [NSAttributedString.Key: Any] = [
-                .font: NSFont.monospacedDigitSystemFont(ofSize: centered ? 10 : 11, weight: .medium),
+                .font: NSFont.instrument(ofSize: centered ? 10 : 11, weight: .medium),
                 .foregroundColor: active ? QuicklyStyle.highlight : QuicklyStyle.muted
             ]
             let x = box.maxX - (centered ? 5 : 10) - (hint as NSString).size(withAttributes: attributes).width
@@ -333,7 +334,7 @@ final class ResultsView: NSView, NSViewToolTipOwner {
         style.alignment = centered ? .center : .left
         style.lineBreakMode = .byTruncatingTail
         let secondary: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 11), .foregroundColor: QuicklyStyle.muted, .paragraphStyle: style
+            .font: NSFont.instrument(ofSize: 11), .foregroundColor: QuicklyStyle.muted, .paragraphStyle: style
         ]
         var title = NSRect(x: icon.maxX + 8, y: box.midY - 8, width: max(1, box.maxX - icon.maxX - 20 - hintWidth), height: 18)
         if centered {
@@ -349,7 +350,7 @@ final class ResultsView: NSView, NSViewToolTipOwner {
             title.size.width -= length + 12
         }
         (row.title as NSString).draw(in: title, withAttributes: [
-            .font: NSFont.systemFont(ofSize: centered && layout != .tiles ? 12 : 13, weight: layout == .tiles || layout == .widget ? .semibold : .medium),
+            .font: NSFont.instrument(ofSize: centered && layout != .tiles ? 12 : 13, weight: layout == .tiles || layout == .widget ? .semibold : .medium),
             .foregroundColor: QuicklyStyle.text, .paragraphStyle: style
         ])
     }
@@ -376,17 +377,18 @@ final class ResultsView: NSView, NSViewToolTipOwner {
         shape.stroke()
         shape.addClip()
 
-        var shortcut: String?
+        let shortcut: String?
+        let shortcuts = ItemShortcuts.shared
+        if let key = row.shortcutID, !shortcuts.unavailable.contains(key) {
+            shortcut = shortcuts.assignments[key]?.display
+        } else { shortcut = nil }
         let size = CGFloat(section.size)
         let centered = !section.showsLabels
         let artSize = min(box.height - (centered ? 10 : 24), size * 1.75)
         let art = NSRect(x: centered ? box.midX - artSize / 2 : box.maxX - artSize + 4,
                          y: centered ? box.midY - artSize / 2 : box.minY - 7, width: artSize, height: artSize)
         switch row.action {
-        case .skill(let id):
-            if !SkillShortcuts.shared.unavailable.contains(id) {
-                shortcut = SkillShortcuts.shared.assignments[id]?.display
-            }
+        case .skill:
             VeilArt(title: row.title).draw(in: art, ink: ink, paper: QuicklyStyle.surface)
         default:
             drawIcon(row.icon, in: NSRect(x: centered ? box.midX - size / 2 : box.maxX - size - 10,
@@ -404,7 +406,7 @@ final class ResultsView: NSView, NSViewToolTipOwner {
         let style = NSMutableParagraphStyle()
         style.lineBreakMode = .byTruncatingTail
         (row.title as NSString).draw(in: NSRect(x: box.minX + 14, y: box.maxY - 31, width: box.width - 28, height: 19),
-                                    withAttributes: [.font: NSFont.systemFont(ofSize: 14, weight: .medium),
+                                    withAttributes: [.font: NSFont.instrument(ofSize: 14, weight: .medium),
                                                      .foregroundColor: ink, .paragraphStyle: style])
     }
 

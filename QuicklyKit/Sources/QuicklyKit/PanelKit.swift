@@ -29,6 +29,16 @@ public enum PanelKit {
         ].joined(separator: "; ")
     }
 
+    /// Applied before author styles. Explicit typography in the skill wins.
+    public static let typography = """
+    <style>
+    @font-face {font-family:"Instrument Sans"; font-weight:400 700; src:url("/.quickly/InstrumentSans.ttf") format("truetype")}
+    @font-face {font-family:"Instrument Sans"; font-weight:400 700; font-style:italic; src:url("/.quickly/InstrumentSans-Italic.ttf") format("truetype")}
+    :where(html) {font-family:"Instrument Sans",system-ui,sans-serif}
+    :where(button,input,select,textarea) {font-family:inherit}
+    </style>
+    """
+
     public static func mimeType(for name: String) -> String {
         switch (name as NSString).pathExtension.lowercased() {
         case "html": "text/html"
@@ -41,6 +51,7 @@ public enum PanelKit {
         case "gif": "image/gif"
         case "webp": "image/webp"
         case "woff2": "font/woff2"
+        case "ttf": "font/ttf"
         case "mp3": "audio/mpeg"
         case "wav": "audio/wav"
         case "m4a": "audio/mp4"
@@ -137,7 +148,7 @@ public enum PanelKit {
       html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
       body {
         display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
-        font: 600 15px -apple-system, system-ui; color: white;
+        font: 600 15px "Instrument Sans", system-ui; color: white;
         -webkit-user-select: none; cursor: default;
         text-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
       }
@@ -188,7 +199,9 @@ public enum PanelKit {
     \(typeFile)
 
     Rules for the page:
-    - Nothing loads from outside the skill's folder: no CDN scripts, web fonts or remote images. Use -apple-system fonts.
+    - Use the built-in Instrument Sans for interface text, controls and numbers unless the user requests another typeface. \
+    It is already available offline. Inherit it or use font-family: "Instrument Sans", system-ui, sans-serif. \
+    Use font-variant-numeric: tabular-nums for timers. Do not download fonts, scripts or remote images.
     - localStorage, cookies and IndexedDB are wiped every run. Use quickly.storage for anything to remember.
     - No alert, confirm, prompt, window.open or navigation. They do nothing.
     - Put values from quickly.args on the page with textContent or as checked CSS values (CSS.supports("color", value)), \

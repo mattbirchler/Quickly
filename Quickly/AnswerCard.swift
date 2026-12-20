@@ -7,6 +7,7 @@ import SwiftUI
 final class AnswerWindowController: NSObject, NSWindowDelegate {
     static let shared = AnswerWindowController()
     private var window: NSWindow?
+    private(set) var actions: ActionList?
 
     private struct Reply: Decodable {
         let answer: String
@@ -34,6 +35,11 @@ final class AnswerWindowController: NSObject, NSWindowDelegate {
 
     func show(question: String, answer: String) {
         window?.close()
+        var list = ActionList(title: "Answer")
+        list.add("Copy Answer", "doc.on.doc") { ActionList.copy(answer) }
+        list.add("Copy Question", "questionmark.bubble") { ActionList.copy(question) }
+        list.add("Close Answer", "xmark") { [weak self] in self?.window?.close() }
+        actions = list
         let host = NSHostingController(rootView: AnswerView(question: question, answer: answer) { [weak self] in self?.window?.close() })
         host.sizingOptions = [.preferredContentSize]
         let window = NSWindow(contentViewController: host)
@@ -53,6 +59,7 @@ final class AnswerWindowController: NSObject, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         window = nil
+        actions = nil
     }
 }
 
@@ -64,10 +71,10 @@ private struct AnswerView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Label(question, systemImage: "sparkles")
-                .font(.system(size: 15, weight: .semibold))
+                .font(.instrument(size: 15, weight: .semibold))
                 .fixedSize(horizontal: false, vertical: true)
             Text(answer)
-                .font(.system(size: 15))
+                .font(.instrument(size: 15))
                 .lineSpacing(3)
                 .textSelection(.enabled)
                 .groupPanel()

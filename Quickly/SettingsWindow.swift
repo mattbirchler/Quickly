@@ -127,7 +127,7 @@ private struct SettingsView: View {
 
     /// - Returns: a note to show when the shortcut couldn't be used, or "".
     private func record(_ new: KeyCombo, for center: HotkeyCenter, other: HotkeyCenter, otherName: String) -> String {
-        if let problem = SkillShortcuts.shared.conflict(new) { return problem }
+        if let problem = ItemShortcuts.shared.conflict(new) { return problem }
         if new == other.combo { return "\(new.display) already opens \(otherName)." }
         return center.change(to: new) ? "" : "\(new.display) is in use by another app."
     }
@@ -212,7 +212,7 @@ private struct SettingsView: View {
             } label: {
                 HStack(spacing: 7) {
                     Label(page.rawValue, systemImage: page.symbol)
-                    Image(systemName: "chevron.down").font(.caption)
+                    Image(systemName: "chevron.down").font(.instrument(size: 11))
                 }
             }
             .menuStyle(.button).menuIndicator(.hidden).fixedSize()
@@ -228,7 +228,7 @@ private struct SettingsView: View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 9) {
                 Image(nsImage: QuicklyStyle.mark(size: 20)).foregroundStyle(QuicklyStyle.accent)
-                Text("Quickly").font(.system(size: 16, weight: .semibold))
+                Text("Quickly").font(.instrument(size: 16, weight: .semibold))
             }
             .padding(.leading, 10).padding(.bottom, 18)
             ForEach(Page.allCases, id: \.self) { item in
@@ -238,7 +238,7 @@ private struct SettingsView: View {
                         Text(item.rawValue)
                         Spacer()
                     }
-                    .font(.system(size: 13, weight: item == page ? .semibold : .medium))
+                    .font(.instrument(size: 13, weight: item == page ? .semibold : .medium))
                     .padding(.vertical, 3)
                     .contentShape(Rectangle())
                 }
@@ -274,13 +274,13 @@ private struct SettingsView: View {
 
     private func section<Content: View>(_ title: String, @ViewBuilder _ content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 9) {
-            Text(title).font(.system(size: 13, weight: .semibold)).padding(.leading, 2)
+            Text(title).font(.instrument(size: 13, weight: .semibold)).padding(.leading, 2)
             VStack(alignment: .leading, spacing: 11, content: content).groupPanel()
         }
     }
 
     private func note(_ message: String) -> some View {
-        Text(message).font(.system(size: 12)).foregroundStyle(QuicklyStyle.secondary)
+        Text(message).font(.instrument(size: 12)).foregroundStyle(QuicklyStyle.secondary)
             .lineSpacing(2).fixedSize(horizontal: false, vertical: true)
     }
 
