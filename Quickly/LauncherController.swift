@@ -9,7 +9,7 @@ import QuicklyKit
 /// Nothing on this path touches the disk, the network or another process.
 final class LauncherController: NSObject, NSTextFieldDelegate {
     static let width: CGFloat = 680
-    static let fieldHeight: CGFloat = 58
+    static let fieldHeight: CGFloat = 78
     static let maxRows = 8
     /// Clear space around the glass, inside the window, for the shadow.
     static let margin: CGFloat = 56
@@ -40,8 +40,12 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
     private let glass = NSView()
     private let voice = Dictation()
     private let voiceButton = VoiceButton()
+    private let waveform = VoiceWaveform()
+    private var resultsHeight: CGFloat = 0
     private let content = FlippedView()
     private let field = QueryField()
+    private let mark = NSImageView()
+    private var prompts = LauncherPrompts()
     private let history = LauncherHistory.shared
     private let historyLabel = NSTextField(labelWithString: "")
     private let editorContainer = NSView()
@@ -86,6 +90,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         panel.onResignKey = { [weak self] in self?.hide() }
         panel.onDictate = { [weak self] in self?.dictate() }
         voice.onChange = { [weak self] in self?.updateVoiceButton() }
+        voice.onLevel = { [weak self] in self?.waveform.append($0) }
         voice.onPreview = { [weak self] in self?.previewDictation($0) }
         voice.onText = { [weak self] in self?.insertDictation($0) }
         panel.onQuickPick = { [weak self] in self?.activate(row: $0) }
@@ -142,13 +147,15 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
 
     private func refreshTheme() {
         ResultsView.refreshSymbols()
-        let radius = ThemeStore.shared.style.radius
+        let radius = QuicklyStyle.launcherRadius
         glass.layer?.cornerRadius = radius
         (panel.contentView as? ShadowView)?.cornerRadius = radius
         content.needsDisplay = true
         field.font = QueryField.textFont
         field.textColor = QuicklyStyle.text
-        field.placeholderAttributedString = QueryField.placeholder(mode == .emoji ? "Search emoji" : "Search or calculate")
+        field.placeholderAttributedString = QueryField.placeholder(mode == .emoji ? "Search emoji" : prompts.current)
+        mark.contentTintColor = QuicklyStyle.highlight
+        divider.fillColor = QuicklyStyle.text.withAlphaComponent(0.13)
         preview.font = QueryField.textFont
         updateVoiceButton()
         grid.applyTheme()
@@ -157,13 +164,13 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
 
     private func buildViews() {
         glass.wantsLayer = true
-        glass.layer?.cornerRadius = ThemeStore.shared.style.radius
+        glass.layer?.cornerRadius = QuicklyStyle.launcherRadius
         glass.layer?.masksToBounds = true
         content.autoresizingMask = [.width, .height]
         glass.addSubview(content)
         panel.setContentSize(Self.windowSize)
         let root = ShadowView(frame: NSRect(origin: .zero, size: Self.windowSize))
-        root.cornerRadius = ThemeStore.shared.style.radius
+        root.cornerRadius = QuicklyStyle.launcherRadius
         root.onClickOutside = { [weak self] in self?.hide() }
         root.addSubview(glass)
         panel.contentView = root
@@ -171,7 +178,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         field.delegate = self
         divider.boxType = .custom
         divider.borderWidth = 0
-        divider.fillColor = NSColor.labelColor.withAlphaComponent(0.10)
+        divider.fillColor = QuicklyStyle.text.withAlphaComponent(0.13)
         divider.isHidden = true
         // Decoration and the development timing line: nothing for VoiceOver to stop on.
         divider.setAccessibilityElement(false)
@@ -180,6 +187,11 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         footer.font = .monospacedDigitSystemFont(ofSize: 10, weight: .regular)
         footer.textColor = .tertiaryLabelColor
         footer.alignment = .right
+        mark.image = QuicklyStyle.mark(size: 29)
+        mark.frame = NSRect(x: 24, y: 24, width: 29, height: 29)
+        mark.contentTintColor = QuicklyStyle.highlight
+        mark.setAccessibilityElement(false)
+        content.addSubview(mark)
         content.addSubview(editorContainer)
         editorContainer.addSubview(field)
         preview.font = QueryField.textFont
@@ -195,6 +207,10 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         voiceButton.target = self
         voiceButton.action = #selector(dictate)
         content.addSubview(voiceButton)
+        waveform.frame = NSRect(x: 24, y: Self.fieldHeight, width: Self.width - 48, height: 94)
+        waveform.isHidden = true
+        waveform.setAccessibilityElement(false)
+        content.addSubview(waveform)
         homeButton.image = NSImage(systemSymbolName: "slider.horizontal.3", accessibilityDescription: "Customize Home")
         homeButton.imagePosition = .imageOnly
         homeButton.isBordered = false
@@ -311,12 +327,15 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         voice.cancel()
         showStarted = time
         hideGeneration += 1
-        if mode == .launcher { HomeStore.shared.beginSession() }
+        if mode == .launcher {
+            HomeStore.shared.beginSession()
+            prompts.advance()
+        }
+        field.placeholderAttributedString = QueryField.placeholder(mode == .emoji ? "Search emoji" : prompts.current)
         let wasVisible = isVisible
         isVisible = true
         if mode != self.mode {
             self.mode = mode
-            field.placeholderAttributedString = QueryField.placeholder(mode == .emoji ? "Search emoji" : "Search or calculate")
             setFieldLabel(mode == .emoji ? "Search emoji" : "Search apps, files and skills")
         }
         if mode == .emoji { grid.pickLabel = Paster.isAllowed ? "Paste" : "Copy" }
@@ -384,8 +403,10 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         let screen = NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main
         guard let screen else { return }
         let height = Self.windowSize.height
-        let top = screen.frame.maxY - screen.frame.height * 0.4 + Self.fieldHeight / 2 + Self.margin
-        let origin = NSPoint(x: (screen.frame.midX - panel.frame.width / 2).rounded(), y: (top - height).rounded())
+        let visible = screen.visibleFrame
+        let desired = screen.frame.maxY - screen.frame.height * 0.4 + Self.fieldHeight / 2 + Self.margin
+        let top = min(visible.maxY + Self.margin - 10, max(desired, visible.minY + height - Self.margin + 10))
+        let origin = NSPoint(x: (visible.midX - panel.frame.width / 2).rounded(), y: (top - height).rounded())
         if panel.frame.origin != origin { panel.setFrameOrigin(origin) }
     }
 
@@ -456,12 +477,18 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             editorContainer.alphaValue = 1
         }
         voiceButton.display(voice.phase, progress: progress, held: dictatingByHold)
-        homeButton.isHidden = !showingHome || voice.active || !HomeStore.shared.activeLayout.enabled
+        homeButton.isHidden = !showingHome || voice.active
         homeButton.contentTintColor = QuicklyStyle.muted
-        let width = voice.active ? 162.0 : 68.0
-        voiceButton.frame = NSRect(x: Self.width - width - 15, y: 13, width: width, height: 32)
-        homeButton.frame = NSRect(x: voiceButton.frame.minX - 40, y: 13, width: 32, height: 32)
+        let width = voice.active ? 166.0 : 76.0
+        voiceButton.frame = NSRect(x: Self.width - width - 22, y: 21, width: width, height: 36)
+        homeButton.frame = NSRect(x: voiceButton.frame.minX - 49, y: 22, width: 34, height: 34)
         layoutQuery()
+        let metering = voice.phase == .listening || voice.phase == .decoding
+        if waveform.isHidden == metering {
+            waveform.isHidden = !metering
+            waveform.reset()
+            layoutContent(listHeight: resultsHeight)
+        }
         if voice.phase == .listening {
             Spoken.say(dictatingByHold ? "Listening. Release to finish." : "Listening. Command D to finish.", in: voiceButton)
         }
@@ -474,12 +501,12 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             historyLabel.textColor = QuicklyStyle.muted
             historyLabel.stringValue = "↑  \(history.position) / \(history.entries.count)  ↓"
             historyLabel.setAccessibilityLabel("History entry \(history.position) of \(history.entries.count)")
-            historyLabel.frame = NSRect(x: trailing - 89, y: 21, width: 84, height: 17)
+            historyLabel.frame = NSRect(x: trailing - 89, y: 31, width: 84, height: 17)
             trailing = historyLabel.frame.minX
         }
         let lineHeight = ceil(QueryField.textFont.ascender - QueryField.textFont.descender + QueryField.textFont.leading)
-        editorContainer.frame = NSRect(x: 22, y: ((Self.fieldHeight - lineHeight) / 2).rounded(),
-                                        width: trailing - 32, height: lineHeight)
+        editorContainer.frame = NSRect(x: 69, y: ((Self.fieldHeight - lineHeight) / 2).rounded(),
+                                        width: trailing - 80, height: lineHeight)
         field.frame = editorContainer.bounds
         preview.frame = editorContainer.frame
     }
@@ -615,7 +642,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
     }
 
     private func setHome(_ visible: Bool) {
-        let showButton = visible && !voice.active && HomeStore.shared.activeLayout.enabled
+        let showButton = visible && !voice.active
         guard visible != showingHome || homeButton.isHidden == showButton else { return }
         showingHome = visible
         updateVoiceButton()
@@ -629,11 +656,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             showEmoji(matching: mode == .emoji ? trimmed : String(trimmed.dropFirst()))
             return
         }
-        if showsGrid {
-            showsGrid = false
-            grid.isHidden = true
-            scroller.isHidden = false
-        }
+        showsGrid = false
         var selected = 0
         let skills = SkillCenter.shared
         if trimmed.isEmpty {
@@ -750,14 +773,16 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         if !showsGrid {
             showsGrid = true
             results.show([])
-            scroller.isHidden = true
-            grid.isHidden = false
             grid.pickLabel = Paster.isAllowed ? "Paste" : "Copy"
         }
         layoutContent(listHeight: EmojiGridView.height)
     }
 
-    private func layoutContent(listHeight: CGFloat) {
+    private func layoutContent(listHeight requested: CGFloat) {
+        resultsHeight = requested
+        let listHeight = waveform.isHidden ? requested : waveform.frame.height
+        scroller.isHidden = showsGrid || !waveform.isHidden
+        grid.isHidden = !showsGrid || !waveform.isHidden
         let hasList = listHeight > 0
         let height = Self.fieldHeight + listHeight + (hasList ? Self.footerHeight : 0)
         // The window is always as tall as the longest list, and only the
@@ -1002,12 +1027,20 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
 /// A plain view with its origin at the top left.
 final class FlippedView: NSView {
     override func draw(_ dirtyRect: NSRect) {
-        let radius = ThemeStore.shared.style.radius - 0.5
+        let radius = QuicklyStyle.launcherRadius - 0.5
         let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: radius, yRadius: radius)
+        // Opaque paper under the highlights keeps wallpaper and windows
+        // out of the contrast calculation, even with Reduce Transparency off.
         QuicklyStyle.surface.setFill()
         path.fill()
-        NSColor.labelColor.withAlphaComponent(0.13).setStroke()
+        let ink = QuicklyStyle.text
+        NSGradient(colors: [ink.withAlphaComponent(0.062), ink.withAlphaComponent(0.008),
+                            ink.withAlphaComponent(0.032)])?.draw(in: path, angle: 32)
+        ink.withAlphaComponent(0.20).setStroke()
         path.stroke()
+        path.addClip()
+        NSGradient(starting: NSColor.white.withAlphaComponent(0.28), ending: .clear)?
+            .draw(in: NSRect(x: 0, y: 0, width: bounds.width, height: 1.5), angle: 90)
     }
 
     override var isFlipped: Bool { true }

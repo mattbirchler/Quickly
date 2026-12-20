@@ -5,8 +5,6 @@ import AppKit
 final class IconCache {
     static let shared = IconCache()
 
-    /// Rows draw icons at 28 points; this covers a 2x display.
-    nonisolated static let pixels = 64
 
     private var images: [String: CGImage] = [:]
     private var requested = Set<String>()
@@ -53,7 +51,12 @@ final class IconCache {
     }
 
     private nonisolated static func render(_ path: String) -> CGImage? {
-        let icon = NSWorkspace.shared.icon(forFile: path)
+        // Home draws apps at up to 52 pt. Keep file search thumbnails
+        // at the 32 pt row size so a large result set stays inexpensive.
+        let app = path.hasSuffix(".app")
+        let pixels = app ? 104 : 64
+        let sourcePath = app ? URL(fileURLWithPath: path).resolvingSymlinksInPath().path : path
+        let icon = NSWorkspace.shared.icon(forFile: sourcePath)
         var rect = CGRect(x: 0, y: 0, width: pixels, height: pixels)
         guard let source = icon.cgImage(forProposedRect: &rect, context: nil, hints: nil),
               let context = CGContext(data: nil, width: pixels, height: pixels, bitsPerComponent: 8, bytesPerRow: 0,

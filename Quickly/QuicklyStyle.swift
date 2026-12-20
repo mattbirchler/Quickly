@@ -16,6 +16,7 @@ enum Appearance: String, CaseIterable {
 
 enum QuicklyStyle {
     private static var style: ThemeStyle { ThemeStore.shared.style }
+    static var launcherRadius: CGFloat { ThemeStore.shared.library.active.corners == .soft ? 28 : style.radius }
     static var surface: NSColor { style.background }
     static var text: NSColor { style.text }
     static var muted: NSColor { style.muted }
@@ -140,13 +141,25 @@ struct PageHeading: View {
     let symbol: String
     let title: String
     let subtitle: String
+    var artwork: VeilArt?
     var body: some View {
         HStack(alignment: .top, spacing: 13) {
-            Image(systemName: symbol).font(.system(size: 20, weight: .medium))
-                .foregroundStyle(QuicklyStyle.accent)
-                .frame(width: 44, height: 44)
-                .plate(radius: 12)
-                .accessibilityHidden(true)
+            Group {
+                if let artwork {
+                    Image(nsImage: artwork.image(size: 44))
+                } else {
+                    Image(systemName: symbol).font(.system(size: 20, weight: .medium))
+                        .foregroundStyle(QuicklyStyle.accent)
+                        .frame(width: 44, height: 44)
+                        .background {
+                            LinearGradient(colors: [QuicklyStyle.ink.opacity(0.12), QuicklyStyle.ink.opacity(0.025)],
+                                           startPoint: .topLeading, endPoint: .bottomTrailing)
+                                .clipShape(.rect(cornerRadius: 14))
+                        }
+                        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(QuicklyStyle.line))
+                }
+            }
+            .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text(title).font(.system(size: 22, weight: .semibold)).accessibilityAddTraits(.isHeader)
                 Text(subtitle).font(.system(size: 13)).foregroundStyle(QuicklyStyle.secondary)

@@ -89,7 +89,6 @@ final class QueryField: NSTextField {
         lineBreakMode = .byClipping
         cell?.isScrollable = true
         cell?.wraps = false
-        placeholderAttributedString = Self.placeholder("Search or calculate")
         setAccessibilityLabel("Quickly")
     }
 
@@ -109,7 +108,7 @@ final class VoiceButton: NSButton {
 
     func display(_ phase: Dictation.Phase, progress: String?, held: Bool) {
         let (symbol, caption, help): (String, String, String) = switch phase {
-        case .idle: ("mic.fill", "⌘D", "Dictate into Quickly")
+        case .idle: ("mic", "⌘D", "Dictate into Quickly")
         case .authorizing: ("mic", "Microphone…", "Waiting for microphone access")
         case .preparing: ("waveform", progress ?? "Preparing…", "Cancel dictation")
         case .listening: ("stop.circle.fill", held ? "Release to finish" : "Listening   ⌘D", "Stop and insert text")
@@ -133,7 +132,43 @@ final class VoiceButton: NSButton {
     override func draw(_ dirtyRect: NSRect) {
         let opacity: CGFloat = listening ? (isHighlighted ? 0.87 : 1) : (isHighlighted ? 0.17 : 0.085)
         QuicklyStyle.highlight.withAlphaComponent(opacity).setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: 9, yRadius: 9).fill()
+        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 11, yRadius: 11)
+        path.fill()
+        QuicklyStyle.text.withAlphaComponent(0.15).setStroke()
+        path.stroke()
         super.draw(dirtyRect)
+    }
+}
+
+/// The most recent microphone levels grow out from the center of the
+/// launcher. Only the normalised levels are held here, never speech.
+final class VoiceWaveform: NSView {
+    private var levels = [CGFloat](repeating: 0, count: 48)
+
+    func reset() {
+        levels = Array(repeating: 0, count: levels.count)
+        needsDisplay = true
+    }
+
+    func append(_ sample: Float) {
+        levels.removeLast()
+        levels.insert(CGFloat(sample) * 0.7 + levels[0] * 0.3, at: 0)
+        needsDisplay = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let step = bounds.width / CGFloat(levels.count * 2)
+        let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        for (index, sample) in levels.enumerated() {
+            let fraction = CGFloat(index) / CGFloat(levels.count)
+            let amplitude = still ? 0.32 + 0.24 * cos(fraction * 18) : sample
+            let height = 4 + amplitude * (bounds.height - 28) * (1 - fraction)
+            QuicklyStyle.highlight.withAlphaComponent(0.93 - fraction * 0.65).setFill()
+            for sign: CGFloat in [-1, 1] {
+                let x = bounds.midX + sign * (CGFloat(index) + 0.5) * step
+                let bar = NSRect(x: x - 1.8, y: bounds.midY - height / 2, width: 3.6, height: height)
+                NSBezierPath(roundedRect: bar, xRadius: 1.8, yRadius: 1.8).fill()
+            }
+        }
     }
 }

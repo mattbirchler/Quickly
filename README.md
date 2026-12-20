@@ -6,7 +6,7 @@ Press a global hotkey, type a few letters, and switch to an app. Anything that i
 
 What works today:
 
-- **Launcher.** Apps, System Settings panes, math, unit conversion, and files by name. Option-Space opens it.
+- **Launcher.** Apps, System Settings panes, math, unit conversion, and files by name. Option-Space opens it. Veil uses an opaque surface in light and dark mode. A new prompt appears each time the launcher opens, with all 12 phrases shown before any repeat.
 - **Launcher history.** Press ↑ on the first result or an empty launcher to recall an earlier entry. Keep pressing ↑ for older entries, or ↓ for newer ones and your original draft. Edit the text or press Return to use it. Quickly keeps the last 50 distinct submissions on this Mac. Clear history or turn it off in **Settings → General → Launcher history**.
 - **Dictation.** Hold Space after pressing Option-Space, speak, then release Space. If you change your launcher shortcut, hold that shortcut instead. For hands-free dictation, click the microphone or press Command-D in Quickly, then repeat to finish. Escape cancels. A preview appears as you speak. The final text replaces the selection in one edit and waits for you to pick a result.
 - **Appearance.** Settings → General follows the system by default. Monochrome is the default theme. Type `theme` to customize Quickly or preview a new design with `theme warm paper with serif type`.
@@ -48,10 +48,10 @@ The theme schema and contrast calculations live in QuicklyKit. ThemeStore resolv
 Press **⌘,** in Quickly or click the sliders next to the microphone to open **Settings → Home**. Choose **Search only** for a bare field or **Show sections** to arrange the space below it. Typing replaces Home with search results. Clear the field to return. Pending reviews and running skills stay accessible in either mode.
 
 - **Pinned** holds apps and saved skills in your chosen order. Select a result and press **⌘P**, right-click it, or use the pin button in Skills. You can also search for pins with **Add** in Home settings. Pinned skills follow the same trust rules as search results.
-- **Recently opened** and **Most used** use your local Quickly picks by default. The optional **This Mac** setting counts application launches while Quickly runs, beginning with currently open apps. It stores app identifiers, counts and launch times locally. Switching back to Quickly clears that separate history.
+- **Recent apps** and **Most used** use your local Quickly picks by default. The optional **This Mac** setting counts application launches while Quickly runs, beginning with currently open apps. It stores app identifiers, counts and launch times locally. Switching back to Quickly clears that separate history.
 - **Recently added** uses the date an app was added to `/Applications` or `~/Applications`. Replacing an app during an update can change that date.
 
-Use **Sections → Add section** to choose what to show. Select a section to preview the style and adjust its item count, icon size, spacing, labels, heading and number of columns. Icon strip, grid, compact list, buttons, large tiles and widget layouts use the same keyboard navigation. Widgets add details such as launch counts, file ages or event times.
+Use **Sections → Add section** to choose what to show. Select a section to preview the style and adjust its item count, icon size, spacing, labels, heading and number of columns. The **Cards** layout pairs each skill with a monochrome illustration and shows its global shortcut when assigned. Cards, icon strips, grids, compact lists, buttons, large tiles and widgets share the same keyboard navigation. Widgets add details such as launch counts, file ages or event times.
 
 Pins take priority, then sections fill in order. Each item appears once. Empty sections disappear until they have something to show. Use **Hidden** or right-click an app, skill or file to exclude it across layouts. Hidden items remain searchable. Use arrow keys or Tab to navigate, Return to open, or ⌘1–9 to jump directly to an item.
 

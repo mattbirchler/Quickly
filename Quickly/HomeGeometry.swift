@@ -10,14 +10,18 @@ struct HomeGeometry {
     private var lines: [Range<Int>] = []
 
     init(rows: [LauncherRow], width: CGFloat) {
-        let inset: CGFloat = 12
-        var y: CGFloat = 6
+        let inset: CGFloat = 17
+        var y: CGFloat = 10
         var start = 0
         while start < rows.count {
             let section = rows[start].home
             if let section, section.showsHeading {
-                headings.append((section.id.title, y + 6))
-                y += 26
+                let skillPins = section.id == .pinned && rows[start...].prefix { $0.home == section }.allSatisfy { row in
+                    if case .skill = row.action { return true }
+                    return false
+                }
+                headings.append((skillPins ? "Pinned skills" : section.id.title, y + 7))
+                y += 31
             }
             let columns = section?.columnCount ?? 1
             let itemHeight: CGFloat
@@ -26,6 +30,7 @@ struct HomeGeometry {
                 let gap = CGFloat(section.gap)
                 switch section.presentation {
                 case .widget: itemHeight = max(56, size + 16) + gap
+                case .cards: itemHeight = size + (section.showsLabels ? 57 : 30) + gap
                 case .buttons: itemHeight = size + 16 + gap
                 case .compact: itemHeight = size + 8 + gap
                 default: itemHeight = size + (section.showsLabels ? 30 : 12) + gap
@@ -47,7 +52,7 @@ struct HomeGeometry {
             }
             y += 6
         }
-        height = y + 4
+        height = y + 10
     }
 
     func vertical(from index: Int, delta: Int) -> Int {

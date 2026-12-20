@@ -41,7 +41,7 @@ final class HomeStore {
 
     private init() {
         let json = defaults.string(forKey: Self.key) ?? ""
-        var saved = (try? JSONDecoder().decode(LauncherHome.self, from: Data(json.utf8))) ?? LauncherHome()
+        var saved = (try? JSONDecoder().decode(LauncherHome.self, from: Data(json.utf8))) ?? .veil
         saved.normalize()
         layout = saved
         hidden = Set(defaults.stringArray(forKey: "homeHidden") ?? [])

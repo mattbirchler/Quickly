@@ -9,7 +9,7 @@ public struct LauncherHome: Codable, Equatable, Sendable {
         public var title: String {
             switch self {
             case .pinned: "Pinned"
-            case .recent: "Recently opened"
+            case .recent: "Recent apps"
             case .frequent: "Most used"
             case .installed: "Recently added"
             case .running: "Running apps"
@@ -22,7 +22,7 @@ public struct LauncherHome: Codable, Equatable, Sendable {
     }
 
     public enum Style: String, CaseIterable, Codable, Sendable {
-        case strip = "Icon strip", grid = "Grid", compact = "Compact list", buttons = "Buttons", tiles = "Large tiles", widget = "Widget"
+        case strip = "Icon strip", grid = "Grid", compact = "Compact list", buttons = "Buttons", tiles = "Large tiles", widget = "Widget", cards = "Cards"
         public var defaultColumns: Int {
             switch self {
             case .strip: 8
@@ -31,6 +31,7 @@ public struct LauncherHome: Codable, Equatable, Sendable {
             case .buttons: 2
             case .tiles: 4
             case .widget: 2
+            case .cards: 3
             }
         }
         public var maxColumns: Int {
@@ -40,7 +41,7 @@ public struct LauncherHome: Codable, Equatable, Sendable {
             case .compact: 1
             case .buttons: 4
             case .tiles: 5
-            case .widget: 3
+            case .widget, .cards: 3
             }
         }
         public var vertical: Bool { self == .grid || self == .tiles || self == .strip }
@@ -52,6 +53,7 @@ public struct LauncherHome: Codable, Equatable, Sendable {
             case .buttons: 24
             case .tiles: 46
             case .widget: 28
+            case .cards: 48
             }
         }
     }
@@ -76,15 +78,18 @@ public struct LauncherHome: Codable, Equatable, Sendable {
             if let style { return style }
             if list { return .compact }
             switch id {
-            case .pinned, .skills: return .buttons
+            case .pinned, .skills: return .cards
             case .events: return .widget
             case .files, .sites: return .compact
             default: return .grid
             }
         }
         public var columnCount: Int { min(presentation.maxColumns, max(1, columns ?? presentation.defaultColumns)) }
-        public var size: Int { min(52, max(18, iconSize ?? presentation.defaultSize)) }
-        public var gap: Int { min(10, max(0, spacing ?? 4)) }
+        public var size: Int {
+            let standard = id == .recent && style == nil && !list ? 52 : presentation.defaultSize
+            return min(52, max(18, iconSize ?? standard))
+        }
+        public var gap: Int { min(10, max(0, spacing ?? (presentation == .cards ? 10 : 4))) }
         public var showsLabels: Bool { labels ?? (presentation != .strip) }
         public var showsHeading: Bool { heading ?? true }
         public var windowDays: Int { max(0, min(365, days ?? (id == .events ? 1 : 0))) }
@@ -110,6 +115,19 @@ public struct LauncherHome: Codable, Equatable, Sendable {
     public var pins: [String] = []
 
     public init() {}
+
+    /// Only used for new installations. Stored layouts retain their own
+    /// source order, enabled sections, limits and explicit style choices.
+    public static var veil: Self {
+        var home = Self()
+        if let recent = home.sections.firstIndex(where: { $0.id == .recent }) {
+            var section = home.sections.remove(at: recent)
+            section.columns = 7
+            section.limit = 7
+            home.sections.insert(section, at: 0)
+        }
+        return home
+    }
 
     public mutating func togglePin(_ id: String) {
         if pins.contains(id) {

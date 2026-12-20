@@ -86,6 +86,14 @@ private actor Microphone {
         try engine.start()
     }
 
+    /// Only read the last 50 ms. The audio tap has no drawing work.
+    func recentLevel() -> Float {
+        samples.withLock { audio in
+            let peak = audio.suffix(800).reduce(Float(0)) { max($0, abs($1)) }
+            return min(1, sqrt(peak * 2))
+        }
+    }
+
     func snapshot() -> [Float] {
         samples.withLock { $0 }
     }
@@ -105,6 +113,8 @@ final class Dictation {
     enum Phase: Equatable { case idle, authorizing, preparing, listening, decoding }
     private(set) var phase = Phase.idle { didSet { onChange?() } }
     var onChange: (() -> Void)?
+    var onLevel: ((Float) -> Void)?
+    private var meter: Task<Void, Never>?
     var onPreview: ((String) -> Void)?
     var onText: ((String) -> Void)?
     private var mic: Microphone?
@@ -165,6 +175,16 @@ final class Dictation {
                 #endif
                 try Task.checkCancellation()
                 phase = .listening
+                if let onLevel, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                    meter = Task {
+                        while !Task.isCancelled {
+                            let level = await input.recentLevel()
+                            guard !Task.isCancelled else { break }
+                            onLevel(level)
+                            try? await Task.sleep(for: .milliseconds(50))
+                        }
+                    }
+                }
                 startPreview(input)
                 try await Task.sleep(for: .seconds(90))
                 finish()
@@ -207,6 +227,8 @@ final class Dictation {
     }
 
     private func endPreview() {
+        meter?.cancel()
+        meter = nil
         preview?.cancel()
         preview = nil
     }

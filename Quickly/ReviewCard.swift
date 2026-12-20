@@ -513,20 +513,24 @@ private struct ReviewView: View {
         .tint(QuicklyStyle.accent)
         .buttonStyle(ActionStyle())
         .toggleStyle(SwitchStyle())
-        .frame(width: 600)
-        .background(QuicklyStyle.canvas)
-        .clipShape(RoundedRectangle(cornerRadius: 22))
-        .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(QuicklyStyle.line))
+        .frame(width: min(654, (NSScreen.main?.visibleFrame.width ?? 800) - 72))
+        .background {
+            QuicklyStyle.canvas.overlay {
+                LinearGradient(colors: [QuicklyStyle.ink.opacity(0.05), .clear], startPoint: .topLeading, endPoint: .center)
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: QuicklyStyle.launcherRadius))
+        .overlay(RoundedRectangle(cornerRadius: QuicklyStyle.launcherRadius).strokeBorder(QuicklyStyle.ink.opacity(0.19)))
         // The window draws no shadow of its own: a borderless window's shadow is square.
         // This one follows the card, and is cut away behind it so it can't darken the card.
         .background {
-            RoundedRectangle(cornerRadius: 22)
+            RoundedRectangle(cornerRadius: QuicklyStyle.launcherRadius)
                 .fill(.black)
                 .shadow(color: .black.opacity(0.32), radius: 18, y: 8)
                 .mask {
                     Rectangle()
                         .padding(-60)
-                        .overlay { RoundedRectangle(cornerRadius: 22).blendMode(.destinationOut) }
+                        .overlay { RoundedRectangle(cornerRadius: QuicklyStyle.launcherRadius).blendMode(.destinationOut) }
                         .compositingGroup()
                 }
         }
@@ -547,12 +551,18 @@ private struct ReviewView: View {
 
     private var header: some View {
         HStack(alignment: .center, spacing: 12) {
-            Image(systemName: model.isImport ? "square.and.arrow.down" : manifest.isPanel ? "macwindow" : "terminal")
-                .font(.system(size: 18, weight: .medium))
-                .frame(width: 38, height: 38)
-                .plate(radius: 10)
-                .accessibilityHidden(true)
-                .help(manifest.title)
+            Group {
+                if model.isImport || model.isDraft {
+                    Image(systemName: model.isImport ? "square.and.arrow.down" : manifest.isPanel ? "macwindow" : "terminal")
+                        .font(.system(size: 18, weight: .medium))
+                        .frame(width: 38, height: 38)
+                        .plate(radius: 10)
+                } else {
+                    Image(nsImage: VeilArt(title: manifest.title).image(size: 60))
+                }
+            }
+            .accessibilityHidden(true)
+            .help(manifest.title)
             VStack(alignment: .leading, spacing: 4) {
                 if model.isImport || model.isDraft {
                     let status = model.isImport ? "Shared skill" : model.kind == .fix ? "Proposed fix"

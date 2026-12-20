@@ -48,8 +48,8 @@ struct LauncherRow {
 /// The results list. It draws itself: eight rows of text and icons take a
 /// fraction of a millisecond, with no view per row and no layout pass.
 final class ResultsView: NSView, NSViewToolTipOwner {
-    static let rowHeight: CGFloat = 40
-    static let padding: CGFloat = 6
+    static let rowHeight: CGFloat = 46
+    static let padding: CGFloat = 9
 
     private(set) var rows: [LauncherRow] = []
     private(set) var selection = 0
@@ -234,10 +234,10 @@ final class ResultsView: NSView, NSViewToolTipOwner {
             if i == selection {
                 QuicklyStyle.selected.setFill()
                 let radius = (ThemeStore.shared.style.radius * 0.45).rounded()
-                NSBezierPath(roundedRect: frame.insetBy(dx: 8, dy: 1), xRadius: radius, yRadius: radius).fill()
+                NSBezierPath(roundedRect: frame.insetBy(dx: 10, dy: 1), xRadius: radius, yRadius: radius).fill()
             }
 
-            let iconRect = NSRect(x: 20, y: frame.midY - 14, width: 28, height: 28)
+            let iconRect = NSRect(x: 22, y: frame.midY - 16, width: 32, height: 32)
             drawIcon(row.icon, in: iconRect, context: context)
             if row.isRunning {
                 // Like the Dock: a small dot says it's open.
@@ -259,7 +259,7 @@ final class ResultsView: NSView, NSViewToolTipOwner {
                 detail.draw(in: context, rightEdge: right, midY: frame.midY, color: QuicklyStyle.muted.cgColor)
                 right -= detail.width + 12
             }
-            titles[i].draw(in: context, x: 60, midY: frame.midY, maxWidth: right - 60, color: label)
+            titles[i].draw(in: context, x: 65, midY: frame.midY, maxWidth: right - 65, color: label)
         }
     }
 
@@ -293,14 +293,18 @@ final class ResultsView: NSView, NSViewToolTipOwner {
         let layout = section.presentation
         let gap = CGFloat(section.gap) / 2
         let box = frame.insetBy(dx: gap, dy: gap)
-        let radius = min(13, ThemeStore.shared.style.radius * 0.55)
+        if layout == .cards {
+            drawIllustration(row, index: index, box: box, section: section, in: context)
+            return
+        }
+        let radius = min(15, ThemeStore.shared.style.radius * 0.65)
         let shape = NSBezierPath(roundedRect: box, xRadius: radius, yRadius: radius)
         if active || [.buttons, .tiles, .widget].contains(layout) {
             (active ? QuicklyStyle.selected : QuicklyStyle.text.withAlphaComponent(0.05)).setFill()
             shape.fill()
         }
-        if layout == .widget {
-            QuicklyStyle.text.withAlphaComponent(0.1).setStroke()
+        if layout == .widget || active {
+            QuicklyStyle.text.withAlphaComponent(active ? 0.18 : 0.1).setStroke()
             shape.stroke()
         }
         let size = min(CGFloat(section.size), box.width - 12)
@@ -348,6 +352,60 @@ final class ResultsView: NSView, NSViewToolTipOwner {
             .font: NSFont.systemFont(ofSize: centered && layout != .tiles ? 12 : 13, weight: layout == .tiles || layout == .widget ? .semibold : .medium),
             .foregroundColor: QuicklyStyle.text, .paragraphStyle: style
         ])
+    }
+
+    private func drawIllustration(_ row: LauncherRow, index: Int, box: NSRect,
+                                  section: LauncherHome.Section, in context: CGContext) {
+        context.saveGState()
+        defer { context.restoreGState() }
+        let active = selection == index
+        let ink = QuicklyStyle.text
+        let radius = min(17, QuicklyStyle.launcherRadius * 0.65)
+        let shape = NSBezierPath(roundedRect: box.insetBy(dx: 0.5, dy: 0.5), xRadius: radius, yRadius: radius)
+        if active {
+            QuicklyStyle.selected.setFill()
+            shape.fill()
+        } else {
+            QuicklyStyle.surface.setFill()
+            shape.fill()
+            NSGradient(starting: ink.withAlphaComponent(0.08), ending: ink.withAlphaComponent(0.025))?
+                .draw(in: shape, angle: 37)
+        }
+        ink.withAlphaComponent(active ? 0.45 : 0.16).setStroke()
+        shape.lineWidth = active ? 1.5 : 1
+        shape.stroke()
+        shape.addClip()
+
+        var shortcut: String?
+        let size = CGFloat(section.size)
+        let centered = !section.showsLabels
+        let artSize = min(box.height - (centered ? 10 : 24), size * 1.75)
+        let art = NSRect(x: centered ? box.midX - artSize / 2 : box.maxX - artSize + 4,
+                         y: centered ? box.midY - artSize / 2 : box.minY - 7, width: artSize, height: artSize)
+        switch row.action {
+        case .skill(let id):
+            if !SkillShortcuts.shared.unavailable.contains(id) {
+                shortcut = SkillShortcuts.shared.assignments[id]?.display
+            }
+            VeilArt(title: row.title).draw(in: art, ink: ink, paper: QuicklyStyle.surface)
+        default:
+            drawIcon(row.icon, in: NSRect(x: centered ? box.midX - size / 2 : box.maxX - size - 10,
+                                          y: centered ? box.midY - size / 2 : box.minY + 8,
+                                          width: size, height: size), context: context)
+        }
+        let hint = shortcut ?? (active ? "↩" : index < 9 ? "⌘" + String(index + 1) : "")
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: Self.hintFont, .foregroundColor: active ? QuicklyStyle.highlight : QuicklyStyle.muted
+        ]
+        if box.minX + 18 + (hint as NSString).size(withAttributes: attributes).width < art.minX {
+            (hint as NSString).draw(at: NSPoint(x: box.minX + 14, y: box.minY + 13), withAttributes: attributes)
+        }
+        guard section.showsLabels else { return }
+        let style = NSMutableParagraphStyle()
+        style.lineBreakMode = .byTruncatingTail
+        (row.title as NSString).draw(in: NSRect(x: box.minX + 14, y: box.maxY - 31, width: box.width - 28, height: 19),
+                                    withAttributes: [.font: NSFont.systemFont(ofSize: 14, weight: .medium),
+                                                     .foregroundColor: ink, .paragraphStyle: style])
     }
 
     // MARK: Mouse

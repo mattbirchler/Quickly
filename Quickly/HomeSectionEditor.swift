@@ -22,13 +22,13 @@ struct HomeSectionEditor: View {
             if let problem {
                 Text(problem).font(.caption).foregroundStyle(QuicklyStyle.secondary).fixedSize(horizontal: false, vertical: true)
             }
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: 4), spacing: 6) {
                 ForEach(LauncherHome.Style.allCases, id: \.self) { style in
                     let selected = section.presentation == style
                     Button { section.choose(style) } label: {
                         VStack(spacing: 6) {
                             Image(systemName: style.symbol).font(.system(size: 16, weight: .medium)).frame(height: 19)
-                            Text(style.rawValue).font(.system(size: 11, weight: .medium))
+                            Text(style.rawValue).font(.system(size: 11, weight: .medium)).lineLimit(1).minimumScaleFactor(0.85)
                         }
                         .foregroundStyle(selected ? QuicklyStyle.canvas : QuicklyStyle.ink)
                         .frame(maxWidth: .infinity).padding(.vertical, 8)
@@ -163,6 +163,7 @@ extension LauncherHome.Style {
         case .buttons: "rectangle.grid.1x2"
         case .tiles: "square.grid.2x2"
         case .widget: "rectangle.split.2x1"
+        case .cards: "rectangle.on.rectangle.angled"
         }
     }
 }
@@ -182,7 +183,7 @@ private struct HomeSample: View {
             default: examples = [("Notes", "note.text", "Running"), ("Music", "music.note", "Running"), ("Photos", "photo", "Running"), ("Mail", "envelope", "Running"), ("Calendar", "calendar", "Running")]
             }
             let example = examples[i % examples.count]
-            return LauncherRow(icon: .symbol(example.1), title: example.0, detail: example.2, action: .note, home: section)
+            return LauncherRow(icon: .symbol(example.1), title: example.0, detail: example.2, action: [.skills, .pinned].contains(section.id) ? .skill("sample-\(i)") : .note, home: section)
         }
         let height = HomeGeometry(rows: rows, width: LauncherController.width).height
         SampleView(rows: rows)

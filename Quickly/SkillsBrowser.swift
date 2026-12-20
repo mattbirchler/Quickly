@@ -500,7 +500,8 @@ private struct SkillDetail: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 5) {
-            PageHeading(symbol: manifest.isPanel ? "macwindow" : "terminal", title: manifest.title, subtitle: manifest.description)
+            PageHeading(symbol: manifest.isPanel ? "macwindow" : "terminal", title: manifest.title, subtitle: manifest.description,
+                        artwork: VeilArt(title: manifest.title))
             Text("Version \(manifest.version)  ·  \(manifest.id)")
                 .font(.system(size: 11, design: .monospaced))
                 .foregroundStyle(QuicklyStyle.secondary)
