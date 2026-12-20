@@ -55,6 +55,7 @@ struct BuildIndicator: View {
         case .building: "sparkles"
         case .queued: "clock"
         case .ready: "doc.text.magnifyingglass"
+        case .asking: "questionmark.bubble"
         case .saved: "checkmark"
         case .failed: "exclamationmark.triangle"
         case .discarded, .cancelled: "xmark"
@@ -135,6 +136,118 @@ struct BuildTimeline: View {
         case .warning: "hand.raised"
         case .message: "text.bubble"
         case .tool: "terminal"
+        }
+    }
+}
+
+/// The quick guess at what's being built, shown until the real thing is ready.
+struct BuildSketchCard: View {
+    let sketch: BuildSketch
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 7) {
+                Text(sketch.title).font(.instrument(size: 15, weight: .semibold))
+                Text("Sketch").font(.instrument(size: 10, weight: .semibold)).textCase(.uppercase)
+                    .padding(.horizontal, 6).padding(.vertical, 2).plate(radius: 5)
+                    .help("A first guess from a quick call. The finished skill may differ.")
+            }
+            Text(sketch.summary).font(.instrument(size: 13)).fixedSize(horizontal: false, vertical: true)
+            Text(sketch.line).font(.instrument(size: 12)).foregroundStyle(QuicklyStyle.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .groupPanel()
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// The build's one question, with its options and room for another answer.
+struct BuildQuestionCard: View {
+    let job: BuildJob
+    let question: BuildQuestion
+    @State private var own = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label(question.text, systemImage: "questionmark.bubble").font(.instrument(size: 14, weight: .semibold))
+                .fixedSize(horizontal: false, vertical: true)
+            if let notes = job.report?.notes, !notes.isEmpty {
+                Text(notes).font(.instrument(size: 12)).foregroundStyle(QuicklyStyle.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            ForEach(question.options, id: \.self) { option in
+                Button(option) { SkillCenter.shared.answer(job.id, with: option) }
+                    .buttonStyle(ActionStyle(kind: .secondary))
+            }
+            HStack {
+                TextField("Answer", text: $own, prompt: Text("Or type your own answer")).inputStyle()
+                    .onSubmit { SkillCenter.shared.answer(job.id, with: own) }
+                Button("Send") { SkillCenter.shared.answer(job.id, with: own) }
+                    .disabled(own.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+        }
+        .groupPanel()
+    }
+}
+
+/// What was asked for and everything said since, oldest first.
+struct BuildThread: View {
+    let request: String
+    let asks: [BuildAsk]
+    var result: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            line("text.bubble", "You asked", request)
+            ForEach(Array(asks.enumerated()), id: \.offset) { _, ask in
+                switch ask.kind {
+                case .request: line("text.bubble", "You asked", ask.text)
+                case .answer: line("questionmark.bubble", "Claude asked", ask.text)
+                case .change: line("arrow.triangle.2.circlepath", "You asked for a change", ask.text)
+                case .allow: line("hand.thumbsup", "You allowed once", ask.text)
+                }
+            }
+            if let result { line("checkmark.circle", "Result", result) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func line(_ symbol: String, _ label: String, _ text: String) -> some View {
+        HStack(alignment: .top, spacing: 9) {
+            Image(systemName: symbol).frame(width: 18).foregroundStyle(QuicklyStyle.secondary)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(label).font(.instrument(size: 11, weight: .medium)).foregroundStyle(QuicklyStyle.secondary)
+                Text(verbatim: text).font(.instrument(size: 13)).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// The panel as Claude writes it: reloads each time the page is saved.
+struct BuildLivePreview: View {
+    let job: BuildJob
+
+    var body: some View {
+        if let page = SkillCenter.shared.pageInProgress(for: job) {
+            let width = CGFloat(page.skill.manifest.panel?.width ?? 420), height = CGFloat(page.skill.manifest.panel?.height ?? 320)
+            let scale = min(1, 420 / width, 320 / height)
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("Taking shape").font(.instrument(size: 14, weight: .semibold))
+                    Spacer()
+                    Text((job.pageRevision ?? 0) == 1 ? "Saved once" : "Saved \(job.pageRevision ?? 0) times")
+                        .font(.instrument(size: 11)).foregroundStyle(QuicklyStyle.secondary)
+                }
+                PanelPreview(skill: page.skill, arguments: page.arguments, revision: job.pageRevision ?? 0)
+                    .frame(width: width, height: height)
+                    .clipShape(.rect(cornerRadius: 12))
+                    .scaleEffect(scale)
+                    .frame(width: width * scale, height: height * scale)
+                    .frame(maxWidth: .infinity)
+                    .accessibilityLabel("Preview of the panel being built")
+                Text("A live preview of Claude’s work in progress. Buttons that would run something are switched off.")
+                    .font(.instrument(size: 12)).foregroundStyle(QuicklyStyle.secondary)
+            }
         }
     }
 }

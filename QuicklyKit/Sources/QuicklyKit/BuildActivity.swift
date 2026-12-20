@@ -20,6 +20,7 @@ public struct BuildStep: Codable, Equatable, Sendable {
         case .progress(let text): self.init(.tool, text, at: time)
         case .message(let text): self.init(.message, text, at: time)
         case .denied(let denial): self.init(.warning, "Permission denied for " + denial.tool, at: time)
+        case .wrote(let name): self.init(.tool, "Saved " + name, at: time)
         }
     }
 

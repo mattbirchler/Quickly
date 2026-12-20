@@ -90,6 +90,8 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             }
         }
         panel.onResignKey = { [weak self] in self?.hide() }
+        SkillCenter.shared.observe { [weak self] in self?.buildChanged() }
+        SkillCenter.shared.onQuestion = { [weak self] id in self?.questionArrived(id) }
         panel.onDictate = { [weak self] in self?.dictate() }
         voice.onChange = { [weak self] in self?.updateVoiceButton() }
         voice.onLevel = { [weak self] in self?.waveform.append($0) }
@@ -388,6 +390,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
 
     func hideNow() {
         guard isVisible else { return }
+        watching = nil
         noteMiss()
         isVisible = false
         cancelPress()
@@ -398,6 +401,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
 
     func hide() {
         guard isVisible else { return }
+        watching = nil
         noteMiss()
         isVisible = false
         cancelPress()
@@ -672,6 +676,15 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         prompt.isHidden = !query.isEmpty
         var rows: [LauncherRow] = []
         let trimmed = query.trimmingCharacters(in: .whitespaces)
+        if let id = watching, mode == .launcher {
+            // Typing is a new search, unless the build is waiting on an answer: then it's the answer.
+            if trimmed.isEmpty || SkillCenter.shared.job(id)?.state == .asking {
+                showBuild(answer: trimmed)
+                return
+            }
+            watching = nil
+            prompt.text = QueryField.placeholder(prompts.current)
+        }
         setHome(mode == .launcher && trimmed.isEmpty)
         if mode == .emoji || trimmed.hasPrefix(":") {
             showEmoji(matching: mode == .emoji ? trimmed : String(trimmed.dropFirst()))
@@ -687,6 +700,10 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             for job in skills.waiting.prefix(4) {
                 rows.append(LauncherRow(icon: .symbol("sparkles"), title: "Review: " + (job.title ?? job.request),
                                         detail: "Waiting for you", action: .review(job.id)))
+            }
+            for job in skills.jobs.filter({ $0.state == .asking }).prefix(2) {
+                rows.append(LauncherRow(icon: .symbol("questionmark.bubble"), title: job.question?.text ?? job.request,
+                                        detail: "Claude is asking", action: .watchBuild(job.id)))
             }
             for run in skills.running.prefix(3) {
                 rows.append(LauncherRow(icon: .symbol("timer"), title: run.summary,
@@ -867,6 +884,9 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
     private let files = FileSearch()
     /// What's typed, while nothing on this Mac matches it.
     private var missCandidate: String?
+    /// The build the launcher is following, after Ask Claude. Hiding the
+    /// launcher lets go of it, and the build carries on in the background.
+    private var watching: String?
     private var keptSelection: LauncherRow?
     /// True once the arrow keys have moved the selection for this text.
     private var movedSelection = false
@@ -1006,8 +1026,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             return
         case .build(let request):
             missCandidate = nil
-            SkillCenter.shared.build(request)
-            showNote("I haven’t done this before. I’ll figure it out and let you know.")
+            watch(SkillCenter.shared.build(request))
             return
         case .skill(let id), .reviewChoice(let id):
             if let skill = SkillCenter.shared.skills.first(where: { $0.id == id }) {
@@ -1047,6 +1066,15 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             hideNow()
             SkillsBrowserController.shared.showActivity(jobID: id)
             return
+        case .watchBuild(let id):
+            if let job = SkillCenter.shared.job(id) { watch(job) }
+            return
+        case .answer(let id, let text):
+            SkillCenter.shared.answer(id, with: text)
+            field.stringValue = ""
+            prompt.isHidden = false
+            showBuild()
+            return
         case .health:
             hideNow()
             HealthWindowController.shared.show()
@@ -1078,8 +1106,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
                 hide()
                 AnswerWindowController.shared.ask(request)
             } else {
-                center.build(request)
-                showNote("I haven’t done this before. I’ll figure it out and let you know.")
+                watch(center.build(request))
             }
             return
         }
@@ -1137,11 +1164,11 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
                 layoutContent(listHeight: ResultsView.height(for: rows.count))
             case .extend(let id):
                 guard let skill = center.skills.first(where: { $0.id == id }) else { break }
-                center.extend(skill, for: request)
-                if stillHere { showNote("\(skill.manifest.title) can’t do that yet. I’ll teach it and let you know.") }
+                let job = center.extend(skill, for: request)
+                if stillHere { watch(job) }
             case .build:
-                center.build(request)
-                if stillHere { showNote("I haven’t done this before. I’ll figure it out and let you know.") }
+                let job = center.build(request)
+                if stillHere { watch(job) }
             case .answer:
                 if stillHere { hide() }
                 AnswerWindowController.shared.ask(request)
@@ -1164,6 +1191,107 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
                   results.rows.count == 1, case .note = results.rows[0].action else { return }
             hide()
         }
+    }
+
+    // MARK: Build mode
+
+    /// Keeps the launcher on a build: what it's making, the newest steps,
+    /// its question if it has one, and the review when it's ready. Escape
+    /// hides the launcher and the build carries on, as before.
+    private func watch(_ job: BuildJob) {
+        watching = job.id
+        noteGeneration += 1
+        movedSelection = false
+        field.stringValue = ""
+        prompt.isHidden = false
+        setHome(false)
+        files.stop()
+        showBuild()
+    }
+
+    /// For the debug commands: Ask Claude for `request`, or with nil go
+    /// back to the newest build that's running or asking.
+    func debugWatch(_ request: String?) {
+        let center = SkillCenter.shared
+        guard let job = request.map({ center.build($0) }) ?? center.jobs.first(where: { $0.active || $0.state == .asking || $0.state == .ready }) else { return }
+        if !isVisible { show(.launcher) }
+        watch(job)
+    }
+
+    /// For the debug commands: Return on the selected row.
+    func debugPick() { activate(row: results.selection, review: false) }
+
+    private func buildChanged() {
+        guard watching != nil, isVisible, mode == .launcher else { return }
+        showBuild(answer: field.stringValue.trimmingCharacters(in: .whitespaces))
+    }
+
+    private func questionArrived(_ id: String) {
+        guard let job = SkillCenter.shared.job(id), let question = job.question else { return }
+        if watching == id, isVisible { return }
+        let open = { [weak self] in
+            guard let self, let job = SkillCenter.shared.job(id), job.state == .asking else { return }
+            show(.launcher)
+            watch(job)
+        }
+        ToastCenter.shared.show(Toast(symbol: "questionmark.bubble.fill", title: "Claude has a question", message: question.text,
+                                      duration: 20, onClick: open, action: .init(label: "Answer", handler: open)))
+    }
+
+    private func showBuild(answer typed: String = "") {
+        guard let id = watching, let job = SkillCenter.shared.job(id) else {
+            watching = nil
+            return
+        }
+        showsGrid = false
+        var rows: [LauncherRow] = []
+        var selected = 0
+        let name = job.title ?? job.sketch?.title ?? job.request.shortened(to: 52)
+        // The field says what the launcher is busy with. Typing still starts a new search.
+        prompt.text = QueryField.placeholder(job.state == .asking ? "Type your own answer" : job.request.shortened(to: 44))
+        switch job.state {
+        case .asking:
+            rows.append(LauncherRow(icon: .symbol("questionmark.bubble"), title: job.question?.text ?? "Claude has a question",
+                                    detail: name.shortened(to: 26), action: .note))
+            selected = 1
+            if !typed.isEmpty {
+                rows.append(LauncherRow(icon: .symbol("arrow.turn.down.right"), title: typed, detail: "Send this answer", action: .answer(id, typed)))
+            }
+            for option in job.question?.options ?? [] {
+                rows.append(LauncherRow(icon: .symbol("circle"), title: option, action: .answer(id, option)))
+            }
+            if rows.count == 1 {
+                rows.append(LauncherRow(icon: .symbol("keyboard"), title: "Type your answer and press Return", action: .note))
+            }
+        case .ready:
+            rows.append(LauncherRow(icon: .symbol("sparkles"), title: "Review: " + name, detail: "Ready", action: .review(id)))
+            if let notes = job.report?.notes, !notes.isEmpty {
+                rows.append(LauncherRow(icon: .symbol("text.bubble"), title: notes.firstLine, action: .review(id)))
+            }
+        case .failed, .cancelled, .discarded, .saved:
+            rows.append(LauncherRow(icon: .symbol(job.state == .failed ? "exclamationmark.triangle" : "xmark.circle"),
+                                    title: job.state == .failed ? "Couldn’t build this" : job.status, detail: "Details", action: .activity(id)))
+            if let failure = job.failure, !failure.isEmpty {
+                rows.append(LauncherRow(icon: .symbol("text.bubble"), title: failure.firstLine, action: .activity(id)))
+            }
+        case .queued, .building:
+            rows.append(LauncherRow(icon: .symbol("waveform.path.ecg"), title: name, detail: job.status.shortened(to: 30), action: .activity(id)))
+            if let sketch = job.sketch {
+                rows.append(LauncherRow(icon: .symbol("square.dashed"), title: sketch.summary, detail: "Sketch", action: .activity(id)))
+                rows.append(LauncherRow(icon: .symbol("slider.horizontal.3"), title: sketch.line, detail: "Sketch", action: .activity(id)))
+            }
+            // Newest first, without the step the top row already shows.
+            let steps = (job.steps ?? []).reversed().filter { $0.text != job.status && $0.kind != .phase }
+            for step in steps.prefix(Self.maxRows - rows.count - 1) {
+                let symbol = step.kind == .message ? "text.bubble" : step.kind == .warning ? "hand.raised" : "terminal"
+                rows.append(LauncherRow(icon: .symbol(symbol), title: step.text.firstLine,
+                                        detail: step.time.formatted(date: .omitted, time: .standard), action: .activity(id)))
+            }
+            rows.append(LauncherRow(icon: .symbol("arrow.down.right.and.arrow.up.left"), title: "Esc keeps this building in the background", detail: "↩ opens Activity", action: .activity(id)))
+        }
+        if movedSelection, results.rows.count == rows.count { selected = results.selection }
+        results.show(rows, selecting: min(selected, max(0, rows.count - 1)), announce: !job.active)
+        layoutContent(listHeight: ResultsView.height(for: rows.count))
     }
 
     // MARK: Emoji

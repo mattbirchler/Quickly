@@ -440,13 +440,18 @@ private struct ActivityDetail: View {
                 Button("Review", systemImage: "arrow.up.right") { SkillCenter.shared.review(job.id) }
                     .buttonStyle(ActionStyle(kind: .primary))
             }
-            if job.active {
+            if job.active || job.state == .asking {
                 Button("Cancel Build", role: .destructive) { SkillCenter.shared.cancelBuild(job.id) }
             }
         }.groupPanel()
+        if job.state == .asking, let question = job.question { BuildQuestionCard(job: job, question: question) }
+        if let sketch = job.sketch, job.active || job.state == .asking { BuildSketchCard(sketch: sketch) }
         if let failure = job.failure, !failure.isEmpty { fact("What went wrong", failure) }
+        BuildLivePreview(job: job)
         BuildTimeline(job: job)
-        if job.title != nil || job.request.count > 120 { fact("You asked for", job.request) }
+        if let asks = job.asks, !asks.isEmpty {
+            BuildThread(request: job.request, asks: asks).groupPanel()
+        } else if job.title != nil || job.request.count > 120 { fact("You asked for", job.request) }
         if let notes = job.report?.notes, !notes.isEmpty { fact("Claude’s notes", notes) }
         if job.costUSD > 0 { let cost = job.costUSD; fact("Usage", cost.formatted(.currency(code: "USD").precision(.fractionLength(2)))) }
         if !job.denials.isEmpty {
@@ -740,15 +745,32 @@ private struct SkillDetail: View {
                     .font(.instrument(size: 13))
                     .foregroundStyle(QuicklyStyle.secondary)
             }
-            let versions = actions.versions(of: skill)
-            if !versions.isEmpty {
-                HStack(spacing: 8) {
-                    Text("Earlier versions:").font(.instrument(size: 13)).foregroundStyle(QuicklyStyle.secondary)
-                    ForEach(versions, id: \.self) { version in
-                        Button("Restore \(version)") { actions.restore(skill, version: version) }
-                            .controlSize(.small)
+            let story = SkillCenter.shared.story(of: skill)
+            if story.count > 1 || story.first?.asks.isEmpty == false {
+                VStack(alignment: .leading, spacing: 9) {
+                    ForEach(story) { note in
+                        HStack(alignment: .top, spacing: 10) {
+                            Text("Version \(note.version)").font(.instrument(size: 12, weight: .semibold))
+                                .foregroundStyle(note.isCurrent ? Color.primary : QuicklyStyle.secondary)
+                                .frame(width: 66, alignment: .leading)
+                            VStack(alignment: .leading, spacing: 3) {
+                                if note.asks.isEmpty {
+                                    Text(note.isCurrent ? "Current version" : "Saved earlier").foregroundStyle(QuicklyStyle.secondary)
+                                }
+                                ForEach(Array(note.asks.enumerated()), id: \.offset) { _, ask in
+                                    Text(verbatim: "“" + ask + "”").fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                                }
+                            }
+                            .font(.instrument(size: 13))
+                            Spacer(minLength: 6)
+                            if !note.isCurrent {
+                                Button("Restore") { actions.restore(skill, version: note.version) }.controlSize(.small)
+                                    .accessibilityLabel("Restore version \(note.version)")
+                            }
+                        }
                     }
                 }
+                .padding(.top, 4)
             }
         }
     }

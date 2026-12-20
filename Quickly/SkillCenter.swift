@@ -7,6 +7,8 @@ import QuicklyKit
 struct BuildJob: Codable, Identifiable {
     enum State: String, Codable {
         case queued, building, ready, failed, cancelled, saved, discarded
+        /// Claude asked its one question and is waiting for the answer.
+        case asking
     }
 
     enum Kind: String, Codable {
@@ -37,6 +39,7 @@ struct BuildJob: Codable, Identifiable {
         case .cancelled: "Cancelled"
         case .saved: "Saved"
         case .discarded: "Discarded"
+        case .asking: "Has a question for you"
         }
     }
 
@@ -53,6 +56,22 @@ struct BuildJob: Codable, Identifiable {
     var report: BuildReport?
     var title: String?
     var failure: String?
+    /// What the quick first call guessed the skill would be.
+    var sketch: BuildSketch?
+    /// The question being asked while the state is `asking`.
+    var question: BuildQuestion?
+    /// True once the build has used its one question.
+    var asked: Bool?
+    /// What the user said along the way, oldest first: answers, changes, things allowed once.
+    var asks: [BuildAsk]?
+    /// Goes up each time the panel's page is written, so a preview knows to reload.
+    var pageRevision: Int?
+    /// What a trial run in the sandbox said, for scripts plain enough to get one.
+    var proof: ProofResult?
+
+    mutating func note(_ kind: BuildAsk.Kind, _ text: String) {
+        asks = (asks ?? []) + [BuildAsk(kind, text)]
+    }
 }
 
 /// One finished run, for the history list.
@@ -144,7 +163,7 @@ final class SkillCenter {
     private(set) var running: [ActiveRun] = []
     private(set) var history: [RunRecord] = []
     private var builds: [String: BuildRun] = [:]
-    private var pendingPrompts: [String: (prompt: String, resume: String?)] = [:]
+    private var pendingPrompts: [String: (prompt: String, resume: String?, allow: [String])] = [:]
     private var retried: Set<String> = []
     private var observers: [() -> Void] = []
     /// Set by the app: opens the review card for a finished build.
@@ -447,8 +466,27 @@ final class SkillCenter {
     @discardableResult
     func build(_ request: String, using services: [APIConnection]? = nil) -> BuildJob {
         let version = ProcessInfo.processInfo.operatingSystemVersion
-        return startJob(request: request, kind: .build, skillID: nil,
-                        prompt: SkillBuilder.prompt(for: request, macOS: "\(version.majorVersion).\(version.minorVersion)"), selected: services)
+        let job = startJob(request: request, kind: .build, skillID: nil,
+                           prompt: SkillBuilder.prompt(for: request, macOS: "\(version.majorVersion).\(version.minorVersion)"), selected: services)
+        sketch(job.id, request: request)
+        return job
+    }
+
+    /// One quick call with no tools, so there's something to look at in a
+    /// couple of seconds. The build doesn't wait for it or depend on it.
+    private func sketch(_ id: String, request: String) {
+        Task {
+            guard case .success(let path) = await ClaudeService.shared.locate() else { return }
+            let cli = ClaudeCLI(executable: path, workingDirectory: AppDelegate.supportFolder.appendingPathComponent("claude"))
+            let call = ClaudeRequest(prompt: BuildSketch.prompt(for: request), schema: BuildSketch.schema,
+                                     systemPrompt: BuildSketch.systemPrompt, model: "haiku")
+            guard case .success(let reply) = await cli.run(call), let sketch = try? reply.decode(BuildSketch.self),
+                  let job = job(id), job.active || job.state == .asking else { return }
+            update(id) {
+                $0.sketch = sketch
+                $0.costUSD += reply.costUSD
+            }
+        }
     }
 
     /// Teaches a saved skill something it can't do yet. The build starts
@@ -500,7 +538,7 @@ final class SkillCenter {
             try? FileManager.default.copyItem(at: skill.entryURL, to: folder.appendingPathComponent("previous-" + skill.manifest.entry))
         }
         if let extraFile { try? extraFile.data.write(to: folder.appendingPathComponent(extraFile.name)) }
-        pendingPrompts[job.id] = (prompt, nil)
+        pendingPrompts[job.id] = (prompt, nil, [])
         update(job.id) { _ in }
         startQueued()
         return job
@@ -509,11 +547,40 @@ final class SkillCenter {
     /// Sends the user's feedback on a draft back to the same session.
     func askForChanges(_ id: String, feedback: String) {
         guard let job = job(id), job.state == .ready else { return }
-        pendingPrompts[id] = (SkillBuilder.changesPrompt(feedback: feedback), job.sessionID)
+        pendingPrompts[id] = (SkillBuilder.changesPrompt(feedback: feedback), job.sessionID, [])
         retried.remove(id)
         update(id) {
             $0.state = .queued
             $0.progress = ""
+            $0.note(.change, feedback)
+        }
+        startQueued()
+    }
+
+    /// Answers the build's one question and picks the session back up.
+    func answer(_ id: String, with text: String) {
+        let answer = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let job = job(id), job.state == .asking, let question = job.question, !answer.isEmpty else { return }
+        pendingPrompts[id] = (SkillBuilder.answerPrompt(question: question.text, answer: String(answer.prefix(300))), job.sessionID, [])
+        update(id) {
+            $0.state = .queued
+            $0.progress = ""
+            $0.question = nil
+            $0.note(.answer, question.text + " " + answer)
+        }
+        startQueued()
+    }
+
+    /// Lets one refused look through, exactly as it was asked for, for one
+    /// more turn of the same session. Only for calls that read.
+    func allowOnce(_ id: String, _ denial: BuildDenial) {
+        guard let job = job(id), job.state == .ready, let rule = denial.allowOnceRule, job.sessionID != nil else { return }
+        pendingPrompts[id] = (SkillBuilder.allowPrompt(denial: denial), job.sessionID, [rule])
+        retried.remove(id)
+        update(id) {
+            $0.state = .queued
+            $0.progress = ""
+            $0.note(.allow, denial.plainWords)
         }
         startQueued()
     }
@@ -522,11 +589,11 @@ final class SkillCenter {
         while jobs.filter({ $0.state == .building }).count < Self.maxBuilds, let next = jobs.last(where: { $0.state == .queued && builds[$0.id] == nil }),
               let pending = pendingPrompts[next.id] {
             pendingPrompts[next.id] = nil
-            start(next.id, prompt: pending.prompt, resume: pending.resume)
+            start(next.id, prompt: pending.prompt, resume: pending.resume, allow: pending.allow)
         }
     }
 
-    private func start(_ id: String, prompt: String, resume: String?) {
+    private func start(_ id: String, prompt: String, resume: String?, allow: [String] = []) {
         guard let job = job(id) else { return }
         update(id) {
             $0.state = .building
@@ -573,7 +640,7 @@ final class SkillCenter {
             phase(id, "Waiting for Claude Code")
             let build = BuildRun(
                 executable: path, jobFolder: folder,
-                arguments: SkillBuilder.arguments(prompt: instructions, model: model, resume: resume, budgetUSD: buildBudget),
+                arguments: SkillBuilder.arguments(prompt: instructions, model: model, resume: resume, budgetUSD: buildBudget, allowingOnce: allow),
                 onEvent: { event in Task { @MainActor in SkillCenter.shared.handle(event, for: id) } },
                 completion: { result in Task { @MainActor in
                     SkillCenter.shared.untrack(id)
@@ -604,6 +671,8 @@ final class SkillCenter {
             case .progress(let text): job.progress = text
             case .message: job.progress = "Claude Code is working"
             case .denied(let denial): job.denials.append(denial)
+            case .wrote(let name):
+                if name == "index.html" { job.pageRevision = (job.pageRevision ?? 0) + 1 }
             }
         }
     }
@@ -632,6 +701,23 @@ final class SkillCenter {
             finish(id, failed: "Claude finished without handing back a skill.")
             return
         }
+        if report.status == "needs_input" {
+            guard job.asked != true, let question = report.question?.cleaned, let sessionID = result.sessionID ?? job.sessionID else {
+                // One question per build. A second one gets told to decide for itself.
+                retryOrFail(id, problem: .init(message: SkillBuilder.noMoreQuestionsPrompt, canRetry: true), sessionID: result.sessionID)
+                return
+            }
+            update(id) {
+                $0.state = .asking
+                $0.sessionID = sessionID
+                $0.question = question
+                $0.asked = true
+                $0.progress = ""
+                $0.record(BuildStep(.message, question.text))
+            }
+            onQuestion?(id)
+            return
+        }
         switch SkillBuilder.draft(in: folder(for: job), report: report) {
         case .success(let draft):
             if let ids = job.connectionIDs, !ids.isEmpty {
@@ -646,17 +732,27 @@ final class SkillCenter {
                 retryOrFail(id, problem: .init(message: "Keep the original skill id.", canRetry: true), sessionID: result.sessionID)
                 return
             }
-            let ready = { [self] in
-                update(id) {
-                    $0.state = .ready
-                    $0.report = report
-                    $0.title = draft.skill.manifest.title
-                    $0.progress = ""
+            let title = draft.skill.manifest.title
+            let ready = { [self] in markReady(id, report: report, title: title) }
+            guard draft.skill.manifest.isPanel else {
+                // A script that only looks at things gets one trial run where it can't touch anything.
+                guard ProofSandbox.canProve(draft.skill, risk: draft.risk),
+                      case .success(let checked) = draft.skill.manifest.validate(draft.arguments) else {
+                    update(id) { $0.proof = nil }
+                    return ready()
                 }
-                startQueued()
-                announceReady(id, title: draft.skill.manifest.title)
+                phase(id, "Trying it in a sandbox")
+                let started = Date()
+                _ = SkillRun(skill: draft.skill, arguments: checked, helpers: helpers, scratch: scratch, sandboxed: true,
+                             onEvent: { _ in },
+                             completion: { outcome in Task { @MainActor in
+                                 let center = SkillCenter.shared
+                                 guard center.job(id)?.state == .building else { return }
+                                 center.update(id) { $0.proof = ProofSandbox.result(from: outcome, seconds: Date().timeIntervalSince(started)) }
+                                 center.markReady(id, report: report, title: title)
+                             } })
+                return
             }
-            guard draft.skill.manifest.isPanel else { return ready() }
             // A page gets one more check: load it out of sight and watch for script errors.
             phase(id, "Checking the panel")
             Task {
@@ -672,6 +768,17 @@ final class SkillCenter {
         case .failure(let problem):
             retryOrFail(id, problem: problem, sessionID: result.sessionID)
         }
+    }
+
+    private func markReady(_ id: String, report: BuildReport, title: String) {
+        update(id) {
+            $0.state = .ready
+            $0.report = report
+            $0.title = title
+            $0.progress = ""
+        }
+        startQueued()
+        announceReady(id, title: title)
     }
 
     /// One more try when it's something Claude can fix, with what was wrong.
@@ -707,9 +814,51 @@ final class SkillCenter {
     }
 
     /// Opens the review card. This is as far as a toast can take a skill.
+    /// Called when a build stops to ask its question. The launcher shows it
+    /// if it's watching; otherwise a toast leads back to it.
+    var onQuestion: ((String) -> Void)?
+
     func review(_ id: String) {
         guard let job = job(id), job.state == .ready else { return }
         showReview?(job)
+    }
+
+    /// The panel as it stands in the job folder while Claude is still
+    /// writing it, with each parameter at its default. Nil until there's a
+    /// manifest that reads and a page to show.
+    func pageInProgress(for job: BuildJob) -> (skill: Skill, arguments: [String: SkillValue])? {
+        guard job.state == .building, (job.pageRevision ?? 0) > 0,
+              case .success(let skill) = SkillStore.read(folder(for: job)), skill.manifest.isPanel else { return nil }
+        var arguments: [String: SkillValue] = [:]
+        for parameter in skill.manifest.parameters {
+            if let value = parameter.default, case .success(let checked) = parameter.check(value) { arguments[parameter.name] = checked }
+        }
+        return (skill, arguments)
+    }
+
+    /// One saved version of a skill and what was asked for to get it.
+    struct VersionNote: Identifiable {
+        let version: Int
+        let isCurrent: Bool
+        let asks: [String]
+        var id: Int { version }
+    }
+
+    /// The asks that shaped a skill, newest version first. Versions made
+    /// before this was recorded, or by hand, have no asks.
+    func story(of skill: Skill) -> [VersionNote] {
+        func asks(for manifest: SkillManifest) -> [String] {
+            guard let job = manifest.origin?.jobId.flatMap({ id in jobs.first { $0.id == id } }) else { return [] }
+            return [job.request] + (job.asks ?? []).filter { $0.kind == .change || $0.kind == .answer }.map(\.text)
+        }
+        var notes = [VersionNote(version: skill.manifest.version, isCurrent: true, asks: asks(for: skill.manifest))]
+        let folder = skill.folder.appendingPathComponent("versions")
+        let numbers = ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).compactMap(Int.init).sorted(by: >)
+        for number in numbers {
+            let manifest = try? SkillStore.read(folder.appendingPathComponent(String(number))).get().manifest
+            notes.append(VersionNote(version: number, isCurrent: false, asks: manifest.map(asks) ?? []))
+        }
+        return notes
     }
 
     func draft(for job: BuildJob) -> SkillBuilder.Draft? {
@@ -718,7 +867,7 @@ final class SkillCenter {
     }
 
     func cancelBuild(_ id: String) {
-        guard job(id)?.active == true else { return }
+        guard let job = job(id), job.active || job.state == .asking else { return }
         update(id) { $0.state = .cancelled }
         pendingPrompts[id] = nil
         builds[id]?.cancel()

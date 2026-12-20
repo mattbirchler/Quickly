@@ -18,6 +18,8 @@ public enum BuildEvent: Equatable, Sendable {
     case progress(String)
     case message(String)
     case denied(BuildDenial)
+    /// A file in the job folder was written or edited, and the write went through.
+    case wrote(String)
 }
 
 /// What the builder hands back as structured output. The skill itself is
@@ -32,13 +34,17 @@ public struct BuildReport: Codable, Equatable, Sendable {
     /// The arguments for the request that started the build.
     public var arguments: [Argument]
     public var notes: String
+    /// With status "needs_input": the one thing to ask before building.
+    public var question: BuildQuestion?
 }
 
 public enum SkillBuilder {
     public static let schema = """
-    {"type":"object","properties":{"status":{"type":"string","enum":["built","failed"]},\
+    {"type":"object","properties":{"status":{"type":"string","enum":["built","failed","needs_input"]},\
     "arguments":{"type":"array","items":{"type":"object","properties":{"name":{"type":"string"},"value":{"type":"string"}},\
-    "required":["name","value"],"additionalProperties":false}},"notes":{"type":"string"}},\
+    "required":["name","value"],"additionalProperties":false}},"notes":{"type":"string"},\
+    "question":{"type":"object","properties":{"text":{"type":"string"},"options":{"type":"array","items":{"type":"string"}}},\
+    "required":["text","options"],"additionalProperties":false}},\
     "required":["status","arguments","notes"],"additionalProperties":false}
     """
 
@@ -69,12 +75,15 @@ public enum SkillBuilder {
     /// The session can read documentation and the web, look at this Mac
     /// read-only, and write in its job folder. It can't run the skill: there
     /// is nobody to ask, so whatever isn't on the allow list is refused.
-    public static func arguments(prompt: String, model: String, resume sessionID: String? = nil, budgetUSD: Double = 3) -> [String] {
+    /// - Parameter allowingOnce: exact rules the user agreed to for this
+    ///   one turn, from `BuildDenial.allowOnceRule`.
+    public static func arguments(prompt: String, model: String, resume sessionID: String? = nil, budgetUSD: Double = 3,
+                                 allowingOnce extra: [String] = []) -> [String] {
         var arguments = ["-p", prompt, "--output-format", "stream-json", "--verbose", "--model", model,
                          "--json-schema", schema, "--append-system-prompt", instructions,
                          "--tools", "Read,Glob,Grep,WebSearch,WebFetch,Write,Edit,Bash",
                          "--permission-mode", "dontAsk", "--permission-prompts", "none",
-                         "--allowedTools"] + allowedTools + ["--disallowedTools"] + deniedTools
+                         "--allowedTools"] + allowedTools + extra + ["--disallowedTools"] + deniedTools
         // Matt's own settings, hooks, plugins and MCP servers stay out of it,
         // so an allow rule of his can't widen what a build may do.
         arguments += ["--strict-mcp-config", "--disable-slash-commands", "--setting-sources", "",
@@ -319,11 +328,22 @@ public enum SkillBuilder {
     # What to return
 
     Return the structured result:
-    - status: "built" when the files are written and pass the syntax check, "failed" if this can't be done as a script.
+    - status: "built" when the files are written and pass the syntax check, "failed" if this can't be done as a script, \
+    "needs_input" to ask the user one question first (see below).
     - arguments: the values for the user's request, one entry per parameter, as text ("shutdown", "10"). Copy them from the \
     request; use the parameter's default when the request doesn't say.
     - notes: one or two short, plain sentences for the user: anything worth knowing before running it that the summary \
     and the script don't already say. Plain text, no Markdown or backticks. No more than 40 words. If status is "failed", say why instead.
+    - question: only with status "needs_input". Leave it out otherwise.
+
+    # Asking one question
+
+    Most requests need no question: pick the sensible reading, build it, and say what you chose in the notes. But when a \
+    request could mean two clearly different skills, and guessing wrong would waste the build (which app, which account, \
+    which of two behaviors), you may ask once. Do it before writing any files: return status "needs_input", empty arguments, \
+    notes saying why you're asking, and question with text (one short question, at most 14 words) and options (two to four \
+    short answers, at most 6 words each, the likeliest first). The user picks one or types their own, and you continue from \
+    there. You get one question per build. Never ask about things you can look up, things a parameter can cover, or style.
     """
 
     // MARK: After the build
@@ -387,6 +407,8 @@ public struct BuildStream: Sendable {
     /// The final `result` line, once it has arrived.
     public private(set) var resultLine: Data?
     private(set) var timestamp: String?
+    /// Writes and edits that were asked for and haven't reported back yet, by tool use id.
+    private var writing: [String: String] = [:]
 
     public init() {}
 
@@ -408,9 +430,19 @@ public struct BuildStream: Sendable {
                     if !message.isEmpty { events.append(.message(String(message.prefix(1200)))) }
                 }
                 guard block["type"] as? String == "tool_use" else { continue }
+                if let id = block["id"] as? String, ["Write", "Edit"].contains(block["name"] as? String ?? ""),
+                   let path = (block["input"] as? [String: Any])?["file_path"] as? String {
+                    writing[id] = (path as NSString).lastPathComponent
+                }
                 if let text = Self.describe(tool: block["name"] as? String ?? "", input: block["input"] as? [String: Any] ?? [:]) {
                     events.append(.progress(text))
                 }
+            }
+        case "user":
+            let content = (object["message"] as? [String: Any])?["content"] as? [[String: Any]] ?? []
+            for block in content where block["type"] as? String == "tool_result" {
+                guard let id = block["tool_use_id"] as? String, let name = writing.removeValue(forKey: id) else { continue }
+                if block["is_error"] as? Bool != true { events.append(.wrote(name)) }
             }
         case "result":
             resultLine = Data(line.utf8)

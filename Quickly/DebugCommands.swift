@@ -42,6 +42,21 @@ enum DebugCommands {
         }
         #endif
         listen("health") { HealthWindowController.shared.show() }
+        // Ask Claude for the request in type.txt and follow the build in the launcher.
+        listen("askwatch") {
+            let text = ((try? String(contentsOf: folder.appendingPathComponent("type.txt"), encoding: .utf8)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            launcher.debugWatch(text.isEmpty ? nil : text)
+        }
+        listen("rewatch") { launcher.debugWatch(nil) }
+        listen("pick") { launcher.debugPick() }
+        listen("reviewnewest") {
+            if let job = SkillCenter.shared.jobs.first(where: { $0.state == .ready }) { SkillCenter.shared.review(job.id) }
+        }
+        listen("jobs") {
+            for job in SkillCenter.shared.jobs.prefix(4) {
+                log("job \(job.id) \(job.state.rawValue) rev=\(job.pageRevision ?? 0) sketch=\(job.sketch?.title ?? "-") q=\(job.question?.text ?? "-") \(job.question?.options ?? []) status=\(job.status)")
+            }
+        }
         listen("searchsettings") {
             SettingsView.startPage = "Search"
             let number = (NSApp.delegate as? AppDelegate)?.showSettingsForDebug() ?? 0

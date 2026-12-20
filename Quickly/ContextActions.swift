@@ -63,7 +63,7 @@ extension ActionList {
         case .review(let id):
             menu.add("Review", "doc") { pick(false) }
             menu.add("Show Build Activity", "waveform.path.ecg") { hide(); SkillsBrowserController.shared.showActivity(jobID: id) }
-        case .ask, .spotlight, .build, .theme, .skills, .health:
+        case .ask, .spotlight, .build, .theme, .skills, .health, .watchBuild, .answer:
             menu.add(row.title, "arrow.turn.down.left") { pick(false) }
         case .cancelRun:
             menu.add("Cancel Run", "stop.circle") { pick(false) }

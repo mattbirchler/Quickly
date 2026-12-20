@@ -28,6 +28,10 @@ struct LauncherRow {
         /// Open the skills browser.
         case skills
         case health
+        /// Follow a build in the launcher.
+        case watchBuild(String)
+        /// Answer a build's question: the job, then the answer.
+        case answer(String, String)
         case activity(String?)
         case command(LauncherCommand)
         case connections(String)
