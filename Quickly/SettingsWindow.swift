@@ -6,7 +6,7 @@ import SwiftUI
 
 /// The Settings window. SwiftUI is fine here: nothing in it is on the
 /// launcher's hot path, and it isn't loaded until the window opens.
-final class SettingsWindowController {
+final class SettingsWindowController: NSObject {
     private var window: NSWindow?
     private let themes = ThemeEditor()
     private let hotkeys: HotkeyCenter
@@ -17,6 +17,9 @@ final class SettingsWindowController {
         self.hotkeys = hotkeys
         self.emojiHotkeys = emojiHotkeys
         self.emoji = emoji
+        super.init()
+        NotificationCenter.default.addObserver(self, selector: #selector(displaysChanged),
+                                               name: NSApplication.didChangeScreenParametersNotification, object: nil)
     }
 
     var windowNumber: Int { window?.windowNumber ?? 0 }
@@ -33,18 +36,38 @@ final class SettingsWindowController {
     }
 
     func show() {
+        let mouse = NSEvent.mouseLocation
+        let screen = NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main
         if window == nil {
-            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 746, height: 510),
+            let window = NSWindow(contentRect: NSRect(origin: .zero, size: SettingsPlacement.contentSize),
                                   styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
             window.titlebarAppearsTransparent = true
             window.titleVisibility = .hidden
             window.title = "Quickly Settings"
             window.isReleasedWhenClosed = false
-            window.contentViewController = NSHostingController(rootView: SettingsView(hotkeys: hotkeys, emojiHotkeys: emojiHotkeys, emoji: emoji, themes: themes))
-            window.center()
+            let host = NSHostingController(rootView: SettingsView(hotkeys: hotkeys, emojiHotkeys: emojiHotkeys, emoji: emoji, themes: themes))
+            // AppKit owns the outer size. A later SwiftUI layout pass must not
+            // expand a window that has already been fitted to a small screen.
+            host.sizingOptions = []
+            window.contentViewController = host
             self.window = window
         }
+        if let screen { place(in: screen.visibleFrame) }
         window?.showInFront()
+    }
+
+    @objc private func displaysChanged() {
+        guard let window, window.isVisible, let screen = window.screen ?? NSScreen.main else { return }
+        place(in: screen.visibleFrame)
+    }
+
+    private func place(in visibleFrame: NSRect) {
+        guard let window else { return }
+        // On first open the full-size content view has no title-bar inset yet.
+        let content = NSRect(origin: .zero, size: SettingsPlacement.contentSize)
+        let outer = NSWindow.frameRect(forContentRect: content, styleMask: [.titled, .closable])
+        let frame = SettingsPlacement.frame(in: visibleFrame, titleBarHeight: outer.height - content.height)
+        window.setFrame(frame, display: window.isVisible)
     }
 }
 
@@ -134,56 +157,25 @@ private struct SettingsView: View {
     @State private var microphone = AVCaptureDevice.authorizationStatus(for: .audio)
 
     var body: some View {
-        HStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 9) {
-                    Image(nsImage: QuicklyStyle.mark(size: 20)).foregroundStyle(QuicklyStyle.accent)
-                    Text("Quickly").font(.system(size: 16, weight: .semibold))
+        GeometryReader { proxy in
+            let compact = proxy.size.width < SettingsPlacement.contentSize.width || proxy.size.height < 410
+            HStack(spacing: 0) {
+                if !compact {
+                    sidebar
+                    Divider().ignoresSafeArea()
                 }
-                .padding(.leading, 10).padding(.bottom, 18)
-                ForEach(Page.allCases, id: \.self) { item in
-                    Button { page = item } label: {
-                        HStack(spacing: 9) {
-                            Image(systemName: item.symbol).frame(width: 18)
-                            Text(item.rawValue)
-                            Spacer()
-                        }
-                        .font(.system(size: 13, weight: item == page ? .semibold : .medium))
-                        .padding(.vertical, 3)
-                        .contentShape(Rectangle())
+                VStack(spacing: 0) {
+                    if compact { compactNavigation }
+                    ScrollView(proxy.size.width < 436 ? [.horizontal, .vertical] : .vertical) {
+                        pageContent
+                            .frame(minWidth: 400, maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, compact ? 18 : 28)
+                            .padding(.vertical, compact ? 14 : 22)
                     }
-                    .buttonStyle(ActionStyle(kind: .row))
-                    .background(QuicklyStyle.selection.opacity(item == page ? 1 : 0), in: RoundedRectangle(cornerRadius: 9))
-                    .accessibilityAddTraits(item == page ? .isSelected : [])
+                    .id(page)
                 }
-                Spacer()
-                Button { SkillsBrowserController.shared.show() } label: {
-                    Label("Open Skills", systemImage: "arrow.up.right.square")
-                }
-                .buttonStyle(ActionStyle(kind: .row))
             }
-            .padding(12).padding(.top, 10).frame(width: 182)
-            .background(QuicklyStyle.subtle.ignoresSafeArea())
-            Divider().ignoresSafeArea()
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    PageHeading(symbol: page.symbol, title: page.rawValue, subtitle: page.subtitle)
-                        .padding(.bottom, 6)
-                    switch page {
-                    case .general: general
-                    case .home: HomeSettings()
-                    case .themes: ThemeSettings(editor: themes)
-                    case .dictation: dictation
-                    case .emoji: emojiSettings
-                    case .skills: skills
-                    case .claude: claude
-                    }
-                }
-                .padding(.horizontal, 28).padding(.vertical, 22)
-            }
-            .id(page)
         }
-        .frame(width: 746, height: 510)
         .quicklyWindow()
         .onChange(of: themes.openID, initial: true) { _, id in
             if id != nil { page = .themes }
@@ -200,6 +192,75 @@ private struct SettingsView: View {
             canPaste = Paster.isAllowed
             microphone = AVCaptureDevice.authorizationStatus(for: .audio)
             loadTrusted()
+        }
+    }
+
+    private var compactNavigation: some View {
+        HStack {
+            Menu {
+                ForEach(Page.allCases, id: \.self) { item in
+                    Button(item.rawValue, systemImage: item.symbol) { page = item }
+                }
+            } label: {
+                HStack(spacing: 7) {
+                    Label(page.rawValue, systemImage: page.symbol)
+                    Image(systemName: "chevron.down").font(.caption)
+                }
+            }
+            .menuStyle(.button).menuIndicator(.hidden).fixedSize()
+            .accessibilityLabel("Settings page")
+            Spacer()
+            Button("Open Skills", systemImage: "arrow.up.right.square") { SkillsBrowserController.shared.show() }
+        }
+        .padding(.horizontal, 18).padding(.vertical, 8)
+        .background(QuicklyStyle.subtle)
+    }
+
+    private var sidebar: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 9) {
+                Image(nsImage: QuicklyStyle.mark(size: 20)).foregroundStyle(QuicklyStyle.accent)
+                Text("Quickly").font(.system(size: 16, weight: .semibold))
+            }
+            .padding(.leading, 10).padding(.bottom, 18)
+            ForEach(Page.allCases, id: \.self) { item in
+                Button { page = item } label: {
+                    HStack(spacing: 9) {
+                        Image(systemName: item.symbol).frame(width: 18)
+                        Text(item.rawValue)
+                        Spacer()
+                    }
+                    .font(.system(size: 13, weight: item == page ? .semibold : .medium))
+                    .padding(.vertical, 3)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(ActionStyle(kind: .row))
+                .background(QuicklyStyle.selection.opacity(item == page ? 1 : 0), in: RoundedRectangle(cornerRadius: 9))
+                .accessibilityAddTraits(item == page ? .isSelected : [])
+            }
+            Spacer()
+            Button { SkillsBrowserController.shared.show() } label: {
+                Label("Open Skills", systemImage: "arrow.up.right.square")
+            }
+            .buttonStyle(ActionStyle(kind: .row))
+        }
+        .padding(12).padding(.top, 10).frame(width: 182)
+        .background(QuicklyStyle.subtle.ignoresSafeArea())
+    }
+
+    private var pageContent: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            PageHeading(symbol: page.symbol, title: page.rawValue, subtitle: page.subtitle)
+                .padding(.bottom, 6)
+            switch page {
+            case .general: general
+            case .home: HomeSettings()
+            case .themes: ThemeSettings(editor: themes)
+            case .dictation: dictation
+            case .emoji: emojiSettings
+            case .skills: skills
+            case .claude: claude
+            }
         }
     }
 
