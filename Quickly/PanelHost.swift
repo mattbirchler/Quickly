@@ -220,6 +220,15 @@ final class PanelSession: NSObject, WKURLSchemeHandler, WKScriptMessageHandlerWi
                 onSnapshot?(value)
                 return (nil, nil)
             } catch { return (nil, error.localizedDescription) }
+        case "options":
+            // Only a run against the real account says what the real values are.
+            guard mode == .live || mode == .widget, let parameter = body["parameter"] as? String,
+                  let text = body["values"] as? String, let raw = try? JSONSerialization.jsonObject(with: Data(text.utf8)),
+                  let values = KnownValues.sanitize(raw, parameter: parameter, in: skill.manifest) else {
+                return (nil, mode == .live || mode == .widget ? "quickly.options takes a declared text parameter and a list" : nil)
+            }
+            SkillCenter.shared.setKnownValues(values, parameter: parameter, for: skill.id)
+            return (nil, nil)
         case "pinWidget":
             guard mode == .live, snapshot != nil, window != nil else { return (nil, "No live widget") }
             SkillWidgets.shared.confirmPin(self)

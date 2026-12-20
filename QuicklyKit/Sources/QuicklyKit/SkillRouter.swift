@@ -121,8 +121,12 @@ public enum SkillRouter {
 
     For reuse, also give the arguments: for each of the skill's parameters that the request mentions, copy the words \
     from the request ("forty minutes", "an hour and a half", "50"). For a parameter with a fixed list of values, give \
-    the one value from the list that the request means. Leave out parameters the request doesn't mention. \
+    the one value from the list that the request means. When the request names one of a parameter's known values, \
+    give it to that parameter and no other. Leave out parameters the request doesn't mention. \
     Don't invent values and don't do arithmetic.
+
+    Asking to add, make or pin a widget for something a listed skill shows is reuse of that skill: every panel skill \
+    can pin its results to Home already.
 
     confidence is how sure you are of the decision, from 0 to 1.
 
@@ -134,6 +138,7 @@ public enum SkillRouter {
     - "raise the volume every morning at 9" is extend set-volume: the skill has no schedule.
     - "eject all external drives" is build: no skill is about drives.
     - "what is my wifi password" is answer.
+    - "add a widget for the wifi state" is reuse wifi: pinning is built in.
     """
 
     /// The request and the candidates, as every model is given them.
@@ -152,7 +157,10 @@ public enum SkillRouter {
                     case .integer, .number: "\(parameter.name) (a number)"
                     case .duration: "\(parameter.name) (a length of time)"
                     case .boolean: "\(parameter.name) (true or false)"
-                    default: "\(parameter.name) (text)"
+                    default:
+                        // Real values, so a name can be told apart from other text.
+                        KnownValues.listed(for: parameter).isEmpty ? "\(parameter.name) (text)"
+                            : "\(parameter.name) (text, known values: " + KnownValues.listed(for: parameter).prefix(12).map { "\"\($0.label)\"" }.joined(separator: ", ") + ")"
                     }
                 }.joined(separator: "; ") + "\n"
             }
@@ -166,6 +174,24 @@ public enum SkillRouter {
     /// Checks a model's decision before anything is shown. A skill id that
     /// doesn't exist, or a guess the model isn't sure of, never becomes a card.
     public static func resolve(_ decision: RouterDecision, request: String, candidates: [SkillManifest]) -> Routed {
+        var decision = decision
+        // A request that names one of a skill's known values, a show it
+        // reported, is about that skill, whatever kind the model said.
+        let named = candidates.filter { KnownValues.isNamed(in: request, by: $0) }
+        if decision.decision != .reuse || decision.confidence < confidenceToPick,
+           let skill = named.first(where: { $0.id == decision.skillID }) ?? (named.count == 1 ? named[0] : nil),
+           skill.connected || !isQuestion(request) {
+            if skill.id != decision.skillID { decision.arguments = [:] }
+            // The model may have given nothing. One number parameter and one
+            // amount in the request can only go together.
+            let numbers = skill.parameters.filter { [.integer, .number, .duration].contains($0.type) && $0.context == nil }
+            let amounts = ArgumentReader.amounts(in: request)
+            if numbers.count == 1, amounts.count == 1, decision.arguments[numbers[0].name] == nil {
+                decision.arguments[numbers[0].name] = amounts[0]
+            }
+            decision = RouterDecision(decision: .reuse, skillID: skill.id, arguments: decision.arguments,
+                                      confidence: max(decision.confidence, 0.8))
+        }
         // Small models mix up "nothing fits" and "it's a question". The
         // shape of the request settles it.
         let question = isQuestion(request)
@@ -184,9 +210,10 @@ public enum SkillRouter {
             var missing: [String] = []
             let said = squash(request)
             let spoken = ArgumentReader.amounts(in: request)
+            let given = assignKnownValues(decision.arguments, request: request, skill: skill)
             for parameter in skill.parameters {
                 guard parameter.context == nil, parameter.control != .files, parameter.control != .multiple,
-                      var text = decision.arguments[parameter.name], !text.trimmingCharacters(in: .whitespaces).isEmpty else {
+                      var text = given[parameter.name], !text.trimmingCharacters(in: .whitespaces).isEmpty else {
                     missing.append(parameter.name)
                     continue
                 }
@@ -201,10 +228,19 @@ public enum SkillRouter {
                     // the arithmetic or made one up, read the request's own
                     // words instead, when there's exactly one amount in it.
                     if !said.contains(squash(text)) {
+                        // "this month" states no number at all: leave it to the card.
+                        if spoken.isEmpty && !ArgumentReader.statesANumber(request) {
+                            missing.append(parameter.name)
+                            continue
+                        }
                         guard spoken.count == 1 else { return .extend(skillID: skill.id) }
                         text = spoken[0]
                     }
                 default:
+                    if let known = KnownValues.match(text, in: KnownValues.listed(for: parameter)) {
+                        arguments[parameter.name] = .string(known.value)
+                        continue
+                    }
                     if !said.contains(squash(text)) { return .build }
                 }
                 guard let value = ArgumentReader.value(from: text, for: parameter) else {
@@ -220,8 +256,53 @@ public enum SkillRouter {
     }
 }
 
+extension SkillRouter {
+    /// When the request names a known value of a text parameter, that
+    /// parameter gets it, even if the model left it out or gave the same
+    /// words to another parameter ("comfort zone" as an episode).
+    static func assignKnownValues(_ arguments: [String: String], request: String, skill: SkillManifest) -> [String: String] {
+        var result = arguments
+        for parameter in skill.parameters where parameter.context == nil {
+            let values = KnownValues.listed(for: parameter)
+            guard !values.isEmpty, let named = KnownValues.mentioned(in: request, values: values) else { continue }
+            let forms = [KnownValue(value: named.value, label: named.label)]
+            for (other, text) in arguments where other != parameter.name && KnownValues.match(text, in: forms) != nil {
+                result[other] = nil
+            }
+            if KnownValues.match(result[parameter.name] ?? "", in: values) == nil { result[parameter.name] = named.value }
+        }
+        return result
+    }
+
+    /// The text of a request that asks for a widget, without the asking:
+    /// "add a widget for comfort zone downloads" is "comfort zone downloads".
+    /// Nil when the request isn't about a widget. Pinning is part of every
+    /// panel, so a model shouldn't take "widget" as a missing feature.
+    public static func widgetCore(of request: String) -> String? {
+        let lower = request.lowercased()
+        let pattern = #"^\s*(?:please\s+)?(?:(?:add|make|create|pin|put|give me|show)\s+)?(?:(?:a|an|the|me a|new)\s+)?(?:home\s+)?widget\s+(?:for|of|with|showing|that shows)\s+(.+?)(?:\s+(?:to|on)\s+(?:my\s+)?home)?\s*$|^\s*(?:pin|put)\s+(.+?)\s+(?:to|on)\s+(?:my\s+)?home(?:\s+as\s+a\s+widget)?\s*$"#
+        guard let regex = try? NSRegularExpression(pattern: pattern),
+              let match = regex.firstMatch(in: lower, range: NSRange(lower.startIndex..., in: lower)) else { return nil }
+        for group in 1...2 {
+            let range = match.range(at: group)
+            if range.location != NSNotFound, let swiftRange = Range(range, in: request) {
+                let core = request[swiftRange].trimmingCharacters(in: .whitespacesAndNewlines)
+                return core.isEmpty ? nil : core
+            }
+        }
+        return nil
+    }
+}
+
 /// Turns the words a model copied out of a request into a typed value.
 public enum ArgumentReader {
+    /// True when the request has a digit or a number word in it.
+    public static func statesANumber(_ request: String) -> Bool {
+        if request.contains(where: \.isNumber) { return true }
+        let words = request.lowercased().split { !$0.isLetter }.map(String.init)
+        return words.contains { !["a", "an"].contains($0) && NumberWords.value(of: $0) != nil }
+    }
+
     /// The amounts a request states, as its own words: "half an hour",
     /// "1h30m", "40". Clock times ("at 11 pm", "until 3:30") aren't amounts.
     public static func amounts(in request: String) -> [String] {

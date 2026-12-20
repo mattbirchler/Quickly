@@ -64,17 +64,20 @@ var byKind: [String: (right: Int, total: Int)] = [:]
 var times: [Double] = []
 var misses: [String] = []
 
-print("Model: \(model.name)   Cases: \(cases.count)   Skills: \(StarterLibrary.skills.count)\n")
+let library = StarterLibrary.skills + evalExtraSkills
+print("Model: \(model.name)   Cases: \(cases.count)   Skills: \(library.count)\n")
 
 for test in cases {
-    let candidates = SkillRouter.candidates(for: test.request, in: StarterLibrary.skills)
+    // As the app does: a request for a widget is a request for what it shows.
+    let request = SkillRouter.widgetCore(of: test.request) ?? test.request
+    let candidates = SkillRouter.candidates(for: request, in: library)
     let started = Date()
     let routed: Routed
     var raw = ""
     do {
-        let decision = try await model.route(request: test.request, candidates: candidates)
+        let decision = try await model.route(request: request, candidates: candidates)
         raw = "\(decision.decision.rawValue) \(decision.skillID) \(decision.arguments) \(String(format: "%.2f", decision.confidence))"
-        routed = SkillRouter.resolve(decision, request: test.request, candidates: candidates)
+        routed = SkillRouter.resolve(decision, request: request, candidates: candidates)
     } catch {
         tally.errors += 1
         raw = "error: \(error)"
@@ -90,10 +93,12 @@ for test in cases {
         tally.reuseCases += 1
         if case .reuse(let id, let got, _, _) = routed, id == test.expected {
             skillRight = true
-            let gotText = got.mapValues(\.text)
+            let gotText = got.mapValues(\.text).filter { !test.optional.contains($0.key) }
             // Text arguments are judged loosely: the same words, any case.
             let same = gotText.count == test.arguments.count && test.arguments.allSatisfy { name, value in
-                gotText[name]?.lowercased().trimmingCharacters(in: .punctuationCharacters) == value.lowercased()
+                let got = gotText[name]?.lowercased().trimmingCharacters(in: .punctuationCharacters) ?? ""
+                // "episode 12" for "12": the request's own words around the value are fine.
+                return got == value.lowercased() || got.hasSuffix(" " + value.lowercased())
             }
             if same { tally.argumentsRight += 1 } else { note = "arguments \(gotText) expected \(test.arguments)" }
         } else {

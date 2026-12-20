@@ -89,6 +89,7 @@ public enum PanelKit {
             },
             widget(snapshot) { return post("widget", { snapshot: JSON.stringify(snapshot) }); },
             pinWidget() { return post("pinWidget"); },
+            options(parameter, values) { return post("options", { parameter: String(parameter), values: JSON.stringify(Array.from(values || [])) }); },
             close(result) { quiet(post("close", { result: result ? JSON.stringify(result) : null })); },
             resize(width, height) { return post("resize", { width: Number(width), height: Number(height) }); },
             notify(message, sound) { return post("notify", { message: String(message), sound: sound ? String(sound) : null }); },
@@ -138,6 +139,8 @@ public enum PanelKit {
       widget(snapshot: {title: string; value: string; detail?: string; points?: number[]; inputs?: Record<string, string | number | boolean>}): Promise<void>;
       /** Call on a user click after publishing. Quickly asks before pinning. */
       pinWidget(): Promise<void>;
+      /** Report every value a declared text parameter can take, from live data: [{value: "comfort-zone", label: "Comfort Zone"}]. Lets the launcher match "Comfort Zone downloads" to the right input. Ignored in the preview. */
+      options(parameter: string, values: Array<string | {value: string; label?: string}>): Promise<void>;
       /** Closes the panel. The result is the run's result; leave it out for a plain "Closed". */
       close(result?: { status: "ok" | "error"; message?: string; detail?: string }): void;
       /** Resizes the panel, in points, within the screen. */
@@ -235,8 +238,13 @@ public enum PanelKit {
     quickly.pinWidget() after data loads. Pinned widgets run the page with the saved launch arguments on each
     refresh. If quickly.isWidget, load the data immediately, publish once, skip other work and never write.
     Include inputs in the snapshot for live panel controls, e.g. inputs:{days:selectedDays}. These override
-    declared launch parameters when pinned and restore the chosen variant via quickly.args. Use a different
-    informative title for each variant. Never put credentials or sensitive data in titles or inputs. A widget must work without timers or interaction.
+    declared launch parameters when pinned and restore the chosen variant via quickly.args. Put the value the
+    panel actually used in inputs, never an empty "use the first one" value, so a pinned widget can't drift to
+    another item when the API's order changes. Use a different informative title for each variant.
+    When a text parameter picks one of a list the API returns (a show, project, store or account), declare it,
+    show a labeled picker and, after loading the list in a live run, call
+    quickly.options("show", items.map(s => ({value: s.slug, label: s.title}))). Match quickly.args to an item by
+    value or label, ignoring case, spaces and punctuation. Never put credentials or sensitive data in titles or inputs. A widget must work without timers or interaction.
 
     Rules for the page:
     - Use the built-in Instrument Sans for interface text, controls and numbers unless the user requests another typeface. \

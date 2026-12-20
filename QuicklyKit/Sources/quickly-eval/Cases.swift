@@ -1,3 +1,7 @@
+import Foundation
+import QuicklyKit
+
+
 /// One request and what a perfect router does with it.
 struct EvalCase {
     var request: String
@@ -6,12 +10,15 @@ struct EvalCase {
     /// The typed values of the arguments the request gives, as text.
     var arguments: [String: String] = [:]
     var kind = "plain"
+    /// Arguments the router may give or leave out, such as a view it can infer.
+    var optional: Set<String> = []
 
-    init(_ request: String, _ expected: String, _ arguments: [String: String] = [:], _ kind: String = "plain") {
+    init(_ request: String, _ expected: String, _ arguments: [String: String] = [:], _ kind: String = "plain", optional: Set<String> = []) {
         self.request = request
         self.expected = expected
         self.arguments = arguments
         self.kind = kind
+        self.optional = optional
     }
 }
 
@@ -131,4 +138,34 @@ let evalCases: [EvalCase] = [
     EvalCase("why is the sky blue", "answer", [:], "question"),
     EvalCase("who wrote dune", "answer", [:], "question"),
     EvalCase("how many ounces in a cup", "answer", [:], "question"),
+
+    // A connected skill whose show input has known values, reported by its panel.
+    EvalCase("add a widget for comfort zone downloads from birchcast", "podcast-stats", ["show": "comfort-zone"], "known", optional: ["view"]),
+    EvalCase("comfort zone downloads last 30 days", "podcast-stats", ["show": "comfort-zone", "days": "30"], "known", optional: ["view"]),
+    EvalCase("how many downloads did comfort zone get this month", "podcast-stats", ["show": "comfort-zone"], "known", optional: ["view"]),
+    EvalCase("birchcast stats for comfort zone", "podcast-stats", ["show": "comfort-zone"], "known", optional: ["view"]),
+    EvalCase("pin a better computer downloads to home", "podcast-stats", ["show": "abc"], "known", optional: ["view"]),
+    EvalCase("how is episode 12 doing", "podcast-stats", ["episode": "12"], "known", optional: ["view"]),
 ]
+
+/// Skills the eval adds to the starter library: a connected podcast panel
+/// whose panel has reported two shows.
+let evalExtraSkills: [SkillManifest] = {
+    var stats = SkillManifest(
+        id: "podcast-stats", title: "Birchcast stats and episode links",
+        description: "See download numbers for your Birchcast show and copy public links to episodes.",
+        runner: .panel, entry: "index.html",
+        parameters: [
+            SkillParameter(name: "view", type: .choice, default: .string("summary"), values: ["summary", "top", "episode", "apps", "countries", "link"]),
+            SkillParameter(name: "episode", type: .string, default: .string("latest")),
+            SkillParameter(name: "days", type: .integer, default: .integer(30), min: 1, max: 3650),
+            SkillParameter(name: "show", type: .string, label: "Show", default: .string("")),
+        ],
+        summaryTemplate: "{view}",
+        examples: ["how many downloads did I get this week", "what are my top episodes this year", "how is episode 12 doing",
+                   "get me the link to my latest episode"])
+    stats.parameters[1].suggestions = [.string("latest")]
+    stats.requests = try? JSONDecoder().decode([SkillAPI].self, from: Data(#"[{"name":"stats","connection":"Birchcast","method":"GET","path":"/shows/{slug}/stats"}]"#.utf8))
+    return [KnownValues.apply(["show": [KnownValue(value: "abc", label: "A Better Computer"),
+                                        KnownValue(value: "comfort-zone", label: "Comfort Zone")]], to: stats)]
+}()
