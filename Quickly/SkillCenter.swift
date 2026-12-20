@@ -390,11 +390,14 @@ final class SkillCenter {
     /// states when they can be read locally: "volume 30".
     func matches(for query: String, limit: Int) -> [(skill: Skill, inline: InlineMatch?)] {
         guard limit > 0 else { return [] }
-        let plain = Set(skills(matching: query, limit: skills.count).map(\.id))
+        let plain = skills(matching: query, limit: skills.count)
+        // Values need a topic beside them, so one bare word can't state any. Most keystrokes stop here.
+        guard query.contains(" ") else { return plain.prefix(limit).map { ($0, nil) } }
+        let named = Set(plain.map(\.id))
         var found: [(skill: Skill, inline: InlineMatch?)] = []
         for skill in skills {
             let inline = skill.manifest.inlineMatch(for: query)
-            if inline != nil || plain.contains(skill.id) { found.append((skill, inline)) }
+            if inline != nil || named.contains(skill.id) { found.append((skill, inline)) }
         }
         // A row that already knows its values goes first.
         return Array((found.filter { $0.inline != nil } + found.filter { $0.inline == nil }).prefix(limit))

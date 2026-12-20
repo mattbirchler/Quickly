@@ -778,8 +778,8 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
                                             detail: "Alias", isRunning: catalog.isRunning(item), action: .open(item)))
                 }
             }
-            let fallbacks = FallbackStore.shared.active
-            if aliasRow == nil, let (fallback, rest) = Fallback.keyworded(trimmed, in: fallbacks), let url = fallback.url(for: rest) {
+            if aliasRow == nil, trimmed.contains(" "), let (fallback, rest) = Fallback.keyworded(trimmed, in: FallbackStore.shared.list),
+               let url = fallback.url(for: rest) {
                 aliasRow = rows.count
                 rows.append(LauncherRow(icon: .symbol("globe"), title: fallback.title + ": " + rest, detail: "Web", action: .website(url)))
             }
@@ -811,7 +811,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             if nothingHere {
                 // Nothing on this Mac answers to it: offer the other places to look, in the user's order.
                 missCandidate = trimmed
-                for fallback in fallbacks.prefix(max(1, Self.maxRows - rows.count - 1 - reserve)) {
+                for fallback in FallbackStore.shared.active.prefix(max(1, Self.maxRows - rows.count - 1 - reserve)) {
                     if fallback.kind == .spotlight {
                         rows.append(LauncherRow(icon: .symbol("magnifyingglass"), title: fallback.title, detail: "Files", action: .spotlight(trimmed)))
                     } else if let url = fallback.url(for: trimmed) {
