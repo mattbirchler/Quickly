@@ -124,7 +124,7 @@ final class SkillsBrowserController: NSObject, NSWindowDelegate {
     // MARK: Actions
 
     func run(_ skill: Skill) {
-        ReviewWindowController.shared.show(skill: skill)
+        SkillCenter.shared.launch(skill, review: NSEvent.modifierFlags.contains(.option))
     }
 
     /// Opens the script in the editor chosen in Settings, or whatever app
@@ -513,7 +513,8 @@ private struct SkillDetail: View {
 
     private var buttons: some View {
         HStack(spacing: 8) {
-            Button("Run…", systemImage: "play.fill") { actions.run(skill) }
+            Button("Run", systemImage: "play.fill") { actions.run(skill) }
+                .help("Option-click to review the inputs before running.")
                 .buttonStyle(ActionStyle(kind: .primary))
                 .disabled(SkillCenter.shared.brokenReasons[skill.id] != nil)
             Button("Customize", systemImage: "slider.horizontal.3") { ReviewWindowController.shared.show(skill: skill, customize: true) }

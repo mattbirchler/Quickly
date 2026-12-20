@@ -18,8 +18,10 @@ struct LauncherRow {
         case ask(String)
         /// Skip the matching and build a new skill.
         case build(String)
-        /// Open a saved skill's card.
+        /// Launch a saved skill, honoring trust and saved defaults.
         case skill(String)
+        /// An ambiguous router decision needs a review even with trust on.
+        case reviewChoice(String)
         /// Open the review card of a finished build.
         case review(String)
         case cancelRun(String)

@@ -95,8 +95,7 @@ final class ActiveRun {
 /// Owns the skills library, the build jobs and the running skills.
 ///
 /// The rule everything here keeps: a build only writes files, and a skill
-/// only runs from `run(_:arguments:)`, which the review card calls when Run
-/// is pressed. No toast, build result or timer calls it.
+/// runs after approval on the card or a verified trusted countdown.
 final class SkillCenter {
     static let shared = SkillCenter()
     static let maxBuilds = 2
@@ -346,12 +345,13 @@ final class SkillCenter {
         changed()
     }
 
-    /// Saved skills whose title or examples have every word of the query.
+    /// Saved skills whose title, examples or choice labels have every word of the query.
     func skills(matching query: String, limit: Int) -> [Skill] {
-        let words = query.lowercased().split(separator: " ")
+        let words = SkillRouter.searchPhrase(query).split(separator: " ")
         guard !words.isEmpty, limit > 0 else { return [] }
         return Array(skills.filter { skill in
-            let text = ([skill.manifest.title] + skill.manifest.examples).joined(separator: "\n").lowercased()
+            let choices = skill.manifest.parameters.flatMap { $0.labels.map { Array($0.values) } ?? [] }
+            let text = ([skill.manifest.title] + skill.manifest.examples + choices).joined(separator: "\n").lowercased()
             return words.allSatisfy { text.contains($0) }
         }.prefix(limit))
     }
@@ -880,21 +880,50 @@ final class SkillCenter {
         return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
-    /// A trusted skill runs after a short countdown that can be stopped.
-    /// Returns false when this run has to go through the card instead: the
-    /// skill isn't trusted, the match isn't sure, or an argument is off.
-    func runAfterCountdown(_ skill: Skill, arguments: [String: SkillValue], confidence: Double) -> Bool {
-        guard isTrusted(skill), confidence >= 0.9, case .success(let checked) = skill.manifest.validate(arguments),
-              skill.manifest.parameters.allSatisfy({ $0.required != true || checked[$0.name] != nil }) else { return false }
-        let risky = SkillValidator.scan(skill).level == .high
+    /// An explicit launcher or library selection doesn't need a model to
+    /// choose the skill. Unresolved requests still go through the card.
+    func launch(_ skill: Skill, request: String = "", review: Bool = false) {
+        let args = skill.manifest.directArguments(for: request, selected: true)
+        if !review, let args, runAfterCountdown(skill, arguments: args, confidence: 1, direct: true) { return }
+        ReviewWindowController.shared.show(skill: skill, arguments: args ?? [:])
+    }
+
+    /// A unique, explicit command also works through Ask without needing a
+    /// model to infer the choice from a sentence that already names it.
+    func startExactRequest(_ request: String) -> Bool {
+        let matches = skills.compactMap { skill in
+            skill.manifest.directArguments(for: request, selected: false).map { (skill, $0) }
+        }
+        guard matches.count == 1, let (skill, args) = matches.first else { return false }
+        return runAfterCountdown(skill, arguments: args, confidence: 1, direct: true)
+    }
+
+    func runAfterCountdown(_ skill: Skill, arguments: [String: SkillValue], confidence: Double, direct: Bool = false) -> Bool {
+        guard isTrusted(skill), brokenReasons[skill.id] == nil else { return false }
+        let risk = SkillValidator.scan(skill).level
+        let preferences = ReviewModel.preferences(for: skill)
+        guard let checked = skill.manifest.automaticArguments(arguments, remembered: preferences, risk: risk,
+                                                             confidence: confidence, direct: direct) else { return false }
+        let risky = risk == .high
         let summary = skill.manifest.summary(for: checked)
+        let start: () -> Void = { [weak self] in
+            guard let self else { return }
+            // An editor or a trust change can race the countdown. Check the
+            // files the runner will actually open, not the cached script.
+            guard case .success(let fresh) = SkillStore.read(skill.folder),
+                  fresh.manifest == skill.manifest, fresh.files == skill.files, isTrusted(fresh) else {
+                ToastCenter.shared.show(Toast(symbol: "hand.raised", title: "Run cancelled",
+                                              message: "The skill or its trust changed. Review it before running."))
+                return
+            }
+            run(fresh, arguments: checked, startedByItself: true)
+        }
         ToastCenter.shared.show(Toast(
-            symbol: risky ? "exclamationmark.triangle.fill" : "bolt.fill", title: summary, message: skill.manifest.title,
+            symbol: risky ? "exclamationmark.triangle.fill" : "bolt.fill", title: summary, message: "Click to review  ·  ⌘Esc cancels",
             duration: risky ? 10 : 3,
             onClick: { ReviewWindowController.shared.show(skill: skill, arguments: checked) },
-            action: .init(label: "Run now") { [weak self] in self?.run(skill, arguments: checked, startedByItself: true) },
-            countsDown: true, isWarning: risky,
-            onExpire: { [weak self] in self?.run(skill, arguments: checked, startedByItself: true) }))
+            action: .init(label: "Run now", handler: start),
+            countsDown: true, isWarning: risky, onExpire: start))
         return true
     }
 

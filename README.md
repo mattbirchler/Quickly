@@ -46,7 +46,7 @@ The theme schema and contrast calculations live in QuicklyKit. ThemeStore resolv
 
 Press **⌘,** in Quickly or click the sliders next to the microphone to open **Settings → Home**. Choose **Search only** for a bare field or **Show sections** to arrange the space below it. Typing replaces Home with search results. Clear the field to return. Pending reviews and running skills stay accessible in either mode.
 
-- **Pinned** holds apps and saved skills in your chosen order. Select a result and press **⌘P**, right-click it, or use the pin button in Skills. You can also search for pins with **Add** in Home settings. Pinned skills open their regular review card.
+- **Pinned** holds apps and saved skills in your chosen order. Select a result and press **⌘P**, right-click it, or use the pin button in Skills. You can also search for pins with **Add** in Home settings. Pinned skills follow the same trust rules as search results.
 - **Recently opened** and **Most used** use your local Quickly picks by default. The optional **This Mac** setting counts application launches while Quickly runs, beginning with currently open apps. It stores app identifiers, counts and launch times locally. Switching back to Quickly clears that separate history.
 - **Recently added** uses the date an app was added to `/Applications` or `~/Applications`. Replacing an app during an update can change that date.
 
@@ -68,6 +68,12 @@ The folder and browser database locations are saved locally. Home reads those so
 **New layout** copies the current layout, including pins. Give the copy a name under **Rules**. Combine an active app, a connected display and local hours. For example, choose Safari and 9 AM to 5 PM to use a different layout during the workday. All configured conditions must match. Hours can span midnight. Equal times mean all day.
 
 To pair a layout with a macOS Focus, add Quickly under **System Settings → Focus → Focus Filters** and select a layout. On opening, Quickly prefers that layout, then checks enabled rules from top to bottom, then falls back to Default. A layout without conditions is available through Focus only. Use the layout menu in Home settings to edit any layout. ⌘P changes the layout shown in the launcher. The Skills library’s pin button edits Default.
+
+## Run a trusted skill
+
+Turn on **Trust skill** when you run a skill you’ve reviewed. Next time, select it in search, on Home or in Skills. Quickly uses the choices you specify, then remembered inputs and defaults. A clear request like “turn on dark mode” can run after a three-second countdown. Press **⌘Return** to run immediately, **⌘Esc** to cancel, or click the countdown to review.
+
+Press **⌥Return** on a skill result or Option-click **Run** in Skills to review its inputs first. Quickly still asks when it needs more information, the skill requests context, or the saved files have changed. Selecting a high-risk skill directly always opens the card.
 
 ## Customize a skill
 

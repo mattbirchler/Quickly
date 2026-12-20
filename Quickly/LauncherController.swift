@@ -527,7 +527,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         case #selector(NSResponder.insertBacktab(_:)):
             if askRow != nil { results.select(0) } else { results.moveSelection(by: -1) }
         case #selector(NSResponder.insertNewline(_:)), #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)):
-            activate(row: results.selection)
+            activate(row: results.selection, review: selector == #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)))
         case #selector(NSResponder.cancelOperation(_:)):
             hide()
         default:
@@ -730,7 +730,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
 
     // MARK: Picking
 
-    private func activate(row index: Int) {
+    private func activate(row index: Int, review: Bool = false) {
         guard !voice.active else { return }
         guard results.rows.indices.contains(index) else { return }
         let row = results.rows[index]
@@ -756,10 +756,14 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             SkillCenter.shared.build(request)
             showNote("I haven’t done this before. I’ll figure it out and let you know.")
             return
-        case .skill(let id):
+        case .skill(let id), .reviewChoice(let id):
             if let skill = SkillCenter.shared.skills.first(where: { $0.id == id }) {
                 hideNow()
-                ReviewWindowController.shared.show(skill: skill)
+                if case .reviewChoice = row.action {
+                    ReviewWindowController.shared.show(skill: skill)
+                } else {
+                    SkillCenter.shared.launch(skill, request: query, review: review || NSEvent.modifierFlags.contains(.option))
+                }
                 return
             }
         case .review(let id):
@@ -798,6 +802,10 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             }
             return
         }
+        if center.startExactRequest(request) {
+            hideNow()
+            return
+        }
         showNote("Looking for a skill…", staysFor: 30)
         Task {
             let routed = await center.route(request)
@@ -809,7 +817,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
                 if stillHere { hideNow() }
                 // A trusted skill may run by itself, but only on a match that holds up twice.
                 var runsByItself = false
-                if center.isTrusted(skill), missing.isEmpty, await center.isConfirmed(request, skillID: id, arguments: arguments) {
+                if center.isTrusted(skill), confidence >= 0.9, await center.isConfirmed(request, skillID: id, arguments: arguments) {
                     runsByItself = center.runAfterCountdown(skill, arguments: arguments, confidence: confidence)
                 }
                 if !runsByItself {
@@ -817,7 +825,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
                 }
             case .choose(let ids):
                 let choices = ids.compactMap { id in center.skills.first { $0.id == id } }
-                var rows = choices.map { LauncherRow(icon: .symbol("bolt.fill"), title: $0.manifest.title, detail: "Skill", action: .skill($0.id)) }
+                var rows = choices.map { LauncherRow(icon: .symbol("bolt.fill"), title: $0.manifest.title, detail: "Skill", action: .reviewChoice($0.id)) }
                 rows.append(LauncherRow(icon: .symbol("sparkles"), title: "Build a new skill for this", action: .build(request)))
                 if !stillHere { show(.launcher) }
                 field.stringValue = ""

@@ -33,10 +33,14 @@ final class ReviewModel {
         return texts.filter { names.contains($0.key) }
     }
 
-    func loadPreferences(excluding explicit: [String: SkillValue]) {
-        guard skill.manifest.parameters.contains(where: { $0.remember == true }) else { return }
+    static func preferences(for skill: Skill) -> [String: String] {
+        guard skill.manifest.parameters.contains(where: { $0.remember == true }) else { return [:] }
         let key = "skill.inputs." + SkillCenter.fingerprint(of: skill)
-        let saved = UserDefaults.standard.dictionary(forKey: key) as? [String: String] ?? [:]
+        return UserDefaults.standard.dictionary(forKey: key) as? [String: String] ?? [:]
+    }
+
+    func loadPreferences(excluding explicit: [String: SkillValue]) {
+        let saved = Self.preferences(for: skill)
         for field in skill.manifest.parameters where field.remember == true {
             if explicit[field.name] == nil, let text = saved[field.name], case .success(let value) = field.check(.string(text)) {
                 texts[field.name] = field.inputText(for: value)
@@ -946,7 +950,7 @@ private struct ReviewView: View {
                     Toggle(isOn: $model.trust) {
                         HStack(spacing: 6) { Text("Trust skill"); KeyHint("⌘T").foregroundStyle(QuicklyStyle.secondary) }
                     }
-                    .help("A trusted skill runs after a short countdown, without this card. Any change to the skill turns trust off again.")
+                    .help("A trusted skill can run after a short countdown. Press ⌥Return in the launcher to review it first. Changes reset trust.")
                 }
                 Spacer(minLength: 0)
                 if model.isDraft {
