@@ -90,8 +90,8 @@ import Testing
         layout.sections[1].limit = -1
         layout.pins = [b.id, b.id, a.id]
         layout.normalize()
-        #expect(layout.sections.map(\.id) == [.installed, .recent, .pinned, .frequent])
-        #expect(layout.sections.map(\.limit) == [6, 1, 6, 6])
+        #expect(layout.sections.map(\.id) == [.installed, .recent, .pinned, .frequent, .running, .skills, .files, .events, .sites])
+        #expect(layout.sections.prefix(4).map(\.limit) == [24, 1, 6, 6])
         #expect(layout.pins == [b.id, a.id])
     }
 }

@@ -225,6 +225,7 @@ final class SkillCenter {
         var isImported: Bool?
         var lastRun: Date?
         var lastRunFingerprint: String?
+        var runCount: Int?
     }
 
     private var stateFile: URL { AppDelegate.supportFolder.appendingPathComponent("skill-state.json") }
@@ -291,7 +292,7 @@ final class SkillCenter {
 
     func delete(_ skill: Skill) {
         do { try store.delete(id: skill.id) } catch { return }
-        HomeStore.shared.layout.pins.removeAll { $0 == "skill:" + skill.id }
+        HomeStore.shared.removePinEverywhere("skill:" + skill.id)
         trusted[skill.id] = nil
         saveTrust()
         reloadSkills()
@@ -635,11 +636,15 @@ final class SkillCenter {
         guard let saved = try? store.save(draft) else { return nil }
         update(id) { $0.state = .saved }
         states[saved.id] = SkillState(savedFingerprint: Self.fingerprint(of: saved), isImported: nil,
-                                      lastRun: states[saved.id]?.lastRun, lastRunFingerprint: nil)
+                                      lastRun: states[saved.id]?.lastRun, lastRunFingerprint: nil, runCount: states[saved.id]?.runCount)
         saveStates()
         reloadSkills()
         changed()
         return saved
+    }
+
+    func usageCount(_ id: String) -> Int {
+        states[id]?.runCount ?? history.filter { $0.skillID == id }.count
     }
 
     // MARK: Running
@@ -654,6 +659,10 @@ final class SkillCenter {
             ToastCenter.shared.show(Toast(symbol: "exclamationmark.triangle.fill", title: "\(skill.manifest.title) is broken",
                                           message: problem.firstLine, duration: 10))
             return
+        }
+        if !privateInput {
+            let count = usageCount(skill.id)
+            states[skill.id, default: SkillState()].runCount = count + 1
         }
         states[skill.id, default: SkillState()].lastRun = Date()
         states[skill.id, default: SkillState()].lastRunFingerprint = Self.fingerprint(of: skill)

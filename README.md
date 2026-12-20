@@ -50,7 +50,24 @@ Press **⌘,** in Quickly or click the sliders next to the microphone to open **
 - **Recently opened** and **Most used** use your local Quickly picks by default. The optional **This Mac** setting counts application launches while Quickly runs, beginning with currently open apps. It stores app identifiers, counts and launch times locally. Switching back to Quickly clears that separate history.
 - **Recently added** uses the date an app was added to `/Applications` or `~/Applications`. Replacing an app during an update can change that date.
 
-Use the arrows to reorder sections and pins, select a grid or list for each section, and choose one to six apps per automatic section. Pins take priority. Earlier sections take the next available apps, so each item appears once and empty sections disappear. Use arrow keys or Tab to navigate, Return to open, or ⌘1–9 to jump directly to an item.
+Use **Sections → Add section** to choose what to show. Select a section to preview the style and adjust its item count, icon size, spacing, labels, heading and number of columns. Icon strip, grid, compact list, buttons, large tiles and widget layouts use the same keyboard navigation. Widgets add details such as launch counts, file ages or event times.
+
+Pins take priority, then sections fill in order. Each item appears once. Empty sections disappear until they have something to show. Use **Hidden** or right-click an app, skill or file to exclude it across layouts. Hidden items remain searchable. Use arrow keys or Tab to navigate, Return to open, or ⌘1–9 to jump directly to an item.
+
+### Smart sections
+
+- **Running apps** shows open apps in launch order. **Frequent skills** ranks by recorded runs, starting with available Activity history. Runs with private inputs do not count.
+- **Recently added** can filter by age. **Modified files** shows files directly inside one folder. Choose a time window and optionally enter extensions like `md, pdf`.
+- **Upcoming events** shows events starting within the next 1, 3, 7 or 14 days. Click **Allow Calendar access** in the section editor. Quickly requests the macOS full-access permission needed to read events and makes no calendar edits. Open an item to see details.
+- **Recent websites** reads a browser history database you explicitly select. Choose Safari’s `History.db`, a Chromium profile’s `History`, or Firefox’s `places.sqlite`. In the picker press ⇧⌘G to enter a folder path. Browser and macOS privacy settings can restrict access. Quickly shows the latest web page per host from recent visits and does not fetch favicons or send history to Claude. Selecting a result opens its URL.
+
+The folder and browser database locations are saved locally. Home reads those sources in the background and keeps results in memory. Remove a section to stop showing it. Items on Home are visible to anyone looking at the screen.
+
+### Layout rules
+
+**New layout** copies the current layout, including pins. Give the copy a name under **Rules**. Combine an active app, a connected display and local hours. For example, choose Safari and 9 AM to 5 PM to use a different layout during the workday. All configured conditions must match. Hours can span midnight. Equal times mean all day.
+
+To pair a layout with a macOS Focus, add Quickly under **System Settings → Focus → Focus Filters** and select a layout. On opening, Quickly prefers that layout, then checks enabled rules from top to bottom, then falls back to Default. A layout without conditions is available through Focus only. Use the layout menu in Home settings to edit any layout. ⌘P changes the layout shown in the launcher. The Skills library’s pin button edits Default.
 
 ## Customize a skill
 

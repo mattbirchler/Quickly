@@ -519,11 +519,11 @@ private struct SkillDetail: View {
             Button("Customize", systemImage: "slider.horizontal.3") { ReviewWindowController.shared.show(skill: skill, customize: true) }
             let key = "skill:" + skill.id
             let pinned = HomeStore.shared.layout.pins.contains(key)
-            Button { HomeStore.shared.layout.togglePin(key) } label: {
+            Button { HomeStore.shared.hidden.remove(key); HomeStore.shared.layout.togglePin(key) } label: {
                 Image(systemName: pinned ? "pin.fill" : "pin")
             }
-            .help(pinned ? "Unpin from Home" : "Pin to Home")
-            .accessibilityLabel(pinned ? "Unpin from Home" : "Pin to Home")
+            .help(pinned ? "Unpin from Default Home" : "Pin to Default Home")
+            .accessibilityLabel(pinned ? "Unpin from Default Home" : "Pin to Default Home")
             Menu {
                 Button("Open in Editor") { actions.openInEditor(skill) }
                 Button("Open the Folder in Editor") { actions.openInEditor(skill, wholeFolder: true) }

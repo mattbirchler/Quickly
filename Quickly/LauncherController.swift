@@ -124,8 +124,9 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
     private func togglePin(at index: Int) {
         guard !voice.active, results.rows.indices.contains(index), let id = results.rows[index].pinID else { return }
         let title = results.rows[index].title
-        HomeStore.shared.layout.togglePin(id)
-        let pinned = HomeStore.shared.layout.pins.contains(id)
+        HomeStore.shared.hidden.remove(id)
+        HomeStore.shared.activeLayout.togglePin(id)
+        let pinned = HomeStore.shared.activeLayout.pins.contains(id)
         ToastCenter.shared.show(Toast(symbol: pinned ? "pin.fill" : "pin.slash", title: title,
                                      message: pinned ? "Pinned to Home" : "Removed from Home", duration: 2))
     }
@@ -303,6 +304,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         voice.cancel()
         showStarted = time
         hideGeneration += 1
+        if mode == .launcher { HomeStore.shared.beginSession() }
         let wasVisible = isVisible
         isVisible = true
         if mode != self.mode {
@@ -445,7 +447,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             editorContainer.alphaValue = 1
         }
         voiceButton.display(voice.phase, progress: progress, held: dictatingByHold)
-        homeButton.isHidden = !showingHome || voice.active || !HomeStore.shared.layout.enabled
+        homeButton.isHidden = !showingHome || voice.active || !HomeStore.shared.activeLayout.enabled
         homeButton.contentTintColor = QuicklyStyle.muted
         let width = voice.active ? 162.0 : 68.0
         voiceButton.frame = NSRect(x: Self.width - width - 15, y: 13, width: width, height: 32)
@@ -554,7 +556,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
     }
 
     private func setHome(_ visible: Bool) {
-        let showButton = visible && !voice.active && HomeStore.shared.layout.enabled
+        let showButton = visible && !voice.active && HomeStore.shared.activeLayout.enabled
         guard visible != showingHome || homeButton.isHidden == showButton else { return }
         showingHome = visible
         updateVoiceButton()
@@ -643,7 +645,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         }
         // When file rows arrive under a selection the user made, it stays on the row they chose.
         if let kept = keptSelection, let index = rows.firstIndex(where: {
-            if let id = kept.pinID { return $0.pinID == id }
+            if let id = kept.homeKey { return $0.homeKey == id }
             return $0.title == kept.title && $0.detail == kept.detail
         }) { selected = index }
         results.show(rows, selecting: selected)
@@ -734,6 +736,12 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         let row = results.rows[index]
         let query = field.stringValue
         switch row.action {
+        case .website(let url):
+            NSWorkspace.shared.open(url)
+        case .event(let event):
+            hideNow()
+            event.show()
+            return
         case .open(let item):
             catalog.open(item, query: query)
         case .copy(let text):

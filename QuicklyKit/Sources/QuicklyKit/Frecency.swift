@@ -40,6 +40,9 @@ public struct Frecency: Codable, Sendable, Equatable {
         return true
     }
 
+    public func lastOpen(_ id: String) -> Date? { items[id]?.at }
+    public func openCount(_ id: String) -> Int { items[id].map { $0.count ?? 1 } ?? 0 }
+
     /// Points to add to an item's match score for this query.
     public func boost(for id: String, query: String, now: Date = Date()) -> Int {
         var points = 0.0

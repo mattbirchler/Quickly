@@ -14,88 +14,180 @@ struct HomeSettings: View {
         }
     }
 
+    private enum Tab: String, Hashable { case sections, pins, rules, hidden }
+    @State private var tab = Tab.sections
+    @State private var editing: LauncherHome.Source?
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            SettingRow("When Quickly opens") {
-                ChoiceBar(selection: $home.layout.enabled, items: [("Search only", false), ("Show sections", true)])
-            }
-            if home.layout.enabled {
-                VStack(spacing: 0) {
-                    ForEach(home.layout.sections) { section in
-                        if section.id != home.layout.sections.first?.id { Divider().opacity(0.6) }
-                        sectionRow(section)
-                    }
-                }
-                .padding(.horizontal, 10).padding(.vertical, 2).plate(radius: 12)
-                SettingRow("App history") {
-                    ChoiceBar(selection: $home.useMacHistory, items: [("Quickly", false), ("This Mac", true)])
-                }
-                Text(home.useMacHistory
-                     ? "Counts launches on this Mac while Quickly runs, starting with open apps. Switching back clears these local counts."
-                     : "Recent and most used come from Quickly. Choose This Mac to count launches from other places too. Earlier sections get first pick of each app.")
-                    .font(.caption).foregroundStyle(QuicklyStyle.secondary).fixedSize(horizontal: false, vertical: true)
-            } else {
-                Text("Your sections and pins are saved. Pending reviews and running skills still appear when needed.")
-                    .foregroundStyle(QuicklyStyle.secondary).fixedSize(horizontal: false, vertical: true)
-            }
             HStack {
-                Text("Pinned items").fontWeight(.semibold)
-                Spacer()
-                Button("Add", systemImage: "plus") { filter = ""; adding = true }
-                    .popover(isPresented: $adding, arrowEdge: .bottom) { picker }
-            }
-            if home.layout.pins.isEmpty {
-                Text("Select an app or skill in Quickly and press ⌘P to pin it here.")
-                    .foregroundStyle(QuicklyStyle.secondary).font(.system(size: 12))
-            } else {
-                let items = available
-                VStack(spacing: 0) {
-                    ForEach(home.layout.pins, id: \.self) { key in
-                        let pin = items.first { $0.id == key } ?? Pin(id: key, title: "Unavailable · " + key, symbol: "questionmark")
-                        HStack(spacing: 8) {
-                            orderButtons(key, in: $home.layout.pins, title: pin.title)
-                            pin
-                            Spacer()
-                            icon("minus.circle", "Unpin " + pin.title) { home.layout.togglePin(key) }
-                        }
-                        .padding(.vertical, 6)
+                let profile = home.profiles.first { $0.id == home.editingID }
+                Menu {
+                    Button("Default") { home.editingID = nil }
+                    ForEach(home.profiles) { entry in
+                        Button(entry.name.isEmpty ? "Untitled" : entry.name) { home.editingID = entry.id }
                     }
-                }
-                .padding(.horizontal, 10).padding(.vertical, 3).plate(radius: 12)
+                } label: {
+                    HStack {
+                        Image(systemName: "rectangle.stack")
+                        Text(profile.map { $0.name.isEmpty ? "Untitled" : $0.name } ?? "Default").lineLimit(1)
+                        Image(systemName: "chevron.down").font(.caption)
+                    }
+                }.menuStyle(.button).menuIndicator(.hidden).accessibilityLabel("Edit layout")
+                Button("New layout", systemImage: "plus") { home.addProfile(); tab = .rules }
+                    .help("Start with a copy of this layout")
+                Spacer()
+                Toggle("Show sections", isOn: $home.editorLayout.enabled)
+            }
+            ChoiceBar(selection: $tab, items: [("Sections", .sections), ("Pins", .pins), ("Rules", .rules), ("Hidden", .hidden)])
+            switch tab {
+            case .sections: sections
+            case .pins: pins
+            case .rules: HomeRules(home: home)
+            case .hidden: exclusions
+            }
+        }
+        .sheet(isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
+            if let id = editing, let index = home.editorLayout.sections.firstIndex(where: { $0.id == id }) {
+                HomeSectionEditor(section: $home.editorLayout.sections[index], close: { editing = nil })
             }
         }
     }
 
-    private func sectionRow(_ section: LauncherHome.Section) -> some View {
-        let index = home.layout.sections.firstIndex { $0.id == section.id } ?? 0
-        let title = section.id.title
-        let setting = $home.layout.sections[index]
-        return HStack(spacing: 8) {
-            orderButtons(section, in: $home.layout.sections, title: title)
-            Text(title).fontWeight(.medium)
-                .help(section.id == .installed ? "Newest additions to /Applications and ~/Applications" : title)
-            Spacer(minLength: 0)
-            if section.enabled {
-                if section.id != .pinned {
-                    HStack(spacing: 1) {
-                        icon("minus", "Show fewer in " + title) { setting.limit.wrappedValue -= 1 }
-                            .disabled(section.limit <= 1)
-                        Text("\(section.limit)").monospacedDigit().frame(width: 16)
-                        icon("plus", "Show more in " + title) { setting.limit.wrappedValue += 1 }
-                            .disabled(section.limit >= 6)
+    @ViewBuilder private var sections: some View {
+        if home.editorLayout.enabled {
+            let enabled = home.editorLayout.sections.filter(\.enabled)
+            let disabled = home.editorLayout.sections.filter { !$0.enabled }
+            if !enabled.isEmpty {
+                VStack(spacing: 0) {
+                    ForEach(enabled) { section in
+                        if section.id != enabled.first?.id { Divider().opacity(0.6) }
+                        sectionRow(section, enabled: enabled)
                     }
-                    .plate(radius: 6)
                 }
-                HStack(spacing: 0) {
-                    icon("square.grid.2x2", title + " as a grid", selected: !section.list) { setting.list.wrappedValue = false }
-                    icon("list.bullet", title + " as a list", selected: section.list) { setting.list.wrappedValue = true }
-                }
-                .padding(2).plate(radius: 7)
+                .padding(.horizontal, 10).padding(.vertical, 2).plate(radius: 12)
             }
-            Toggle(isOn: setting.enabled) { EmptyView() }
-                .accessibilityLabel("Show " + title)
+            HStack {
+                Menu {
+                    ForEach(disabled) { entry in
+                        Button(entry.id.title) {
+                            if let i = home.editorLayout.sections.firstIndex(where: { $0.id == entry.id }) {
+                                var entries = home.editorLayout.sections
+                                var new = entries.remove(at: i)
+                                new.enabled = true
+                                entries.append(new)
+                                home.editorLayout.sections = entries
+                                if new.isFeed { editing = new.id }
+                            }
+                        }
+                    }
+                } label: { Label("Add section", systemImage: "plus") }
+                .menuStyle(.button).menuIndicator(.hidden).fixedSize().disabled(disabled.isEmpty)
+                Spacer()
+                Text("Pins take priority. Each item appears once.").font(.caption).foregroundStyle(QuicklyStyle.secondary)
+            }
+            Divider()
+            SettingRow("App history") {
+                ChoiceBar(selection: $home.useMacHistory, items: [("Quickly", false), ("This Mac", true)])
+            }
+            Text(home.useMacHistory
+                 ? "Counts launches on this Mac while Quickly runs, starting with open apps. Switching back clears these local counts."
+                 : "Recent and most used come from Quickly. Choose This Mac to count launches from other places too.")
+                .font(.caption).foregroundStyle(QuicklyStyle.secondary).fixedSize(horizontal: false, vertical: true)
+        } else {
+            Text("Search only. Your sections and pins are saved. Pending reviews and running skills still appear when needed.")
+                .foregroundStyle(QuicklyStyle.secondary).fixedSize(horizontal: false, vertical: true)
         }
-        .frame(height: 45)
+    }
+
+    @ViewBuilder private var pins: some View {
+        HStack {
+            Text("Pinned items").fontWeight(.semibold)
+            Spacer()
+            Button("Add", systemImage: "plus") { filter = ""; adding = true }
+                .popover(isPresented: $adding, arrowEdge: .bottom) { picker }
+        }
+        if home.editorLayout.pins.isEmpty {
+            Text("Select an app or skill in Quickly and press ⌘P to pin it here.")
+                .foregroundStyle(QuicklyStyle.secondary).font(.system(size: 12))
+        } else {
+            let items = available
+            VStack(spacing: 0) {
+                ForEach(home.editorLayout.pins, id: \.self) { key in
+                    let pin = items.first { $0.id == key } ?? Pin(id: key, title: "Unavailable · " + key, symbol: "questionmark")
+                    HStack(spacing: 8) {
+                        orderButtons(key, in: $home.editorLayout.pins, title: pin.title)
+                        pin
+                        Spacer()
+                        if home.hidden.contains(key) { Text("Hidden").font(.caption) }
+                        icon("minus.circle", "Unpin " + pin.title) { home.editorLayout.togglePin(key) }
+                    }.padding(.vertical, 6)
+                }
+            }.padding(.horizontal, 10).padding(.vertical, 3).plate(radius: 12)
+        }
+    }
+
+    private func sectionRow(_ section: LauncherHome.Section, enabled: [LauncherHome.Section]) -> some View {
+        let index = enabled.firstIndex(of: section) ?? 0
+        let title = section.id.title
+        return HStack(spacing: 6) {
+            icon("chevron.up", "Move " + title + " up") { move(section, next: enabled[index - 1]) }.disabled(index == 0)
+            icon("chevron.down", "Move " + title + " down") { move(section, next: enabled[index + 1]) }.disabled(index + 1 >= enabled.count)
+            Button { editing = section.id } label: {
+                HStack(spacing: 8) {
+                    Text(title).fontWeight(.medium)
+                    Spacer()
+                    if let warning = warning(section) {
+                        Image(systemName: "exclamationmark.circle").help(warning)
+                    }
+                    Image(systemName: section.presentation.symbol)
+                    Text(section.presentation.rawValue).frame(width: 78, alignment: .leading)
+                    Image(systemName: "slider.horizontal.3")
+                }.contentShape(Rectangle())
+            }.buttonStyle(ActionStyle(kind: .row)).help("Customize " + title)
+            icon("minus.circle", "Remove " + title) {
+                if let i = home.editorLayout.sections.firstIndex(of: section) {
+                    home.editorLayout.sections[i].enabled = false
+                }
+            }
+        }.frame(height: 43)
+    }
+
+    private func warning(_ section: LauncherHome.Section) -> String? {
+        if section.id == .sites && section.browserFile == nil { return "Choose a browser history file" }
+        if section.id == .files && section.folder == nil { return "Choose a folder" }
+        return home.editingID == home.activeID ? home.failures[section.id] : nil
+    }
+
+    private func move(_ entry: LauncherHome.Section, next: LauncherHome.Section) {
+        guard let i = home.editorLayout.sections.firstIndex(of: entry),
+              let j = home.editorLayout.sections.firstIndex(of: next) else { return }
+        home.editorLayout.sections.swapAt(i, j)
+    }
+
+    @ViewBuilder private var exclusions: some View {
+        Text("Hidden across all layouts. You can still find these items by typing. Right-click any app, skill or file to hide it from Home.")
+            .foregroundStyle(QuicklyStyle.secondary).fixedSize(horizontal: false, vertical: true)
+        Button("Hide app or file…", systemImage: "eye.slash") {
+            let panel = NSOpenPanel()
+            panel.allowsMultipleSelection = true
+            if panel.runModal() == .OK {
+                for url in panel.urls {
+                    if url.pathExtension == "app" {
+                        home.hidden.insert("app:" + (Bundle(url: url)?.bundleIdentifier ?? url.path))
+                    } else { home.hidden.insert("file:" + url.path) }
+                }
+            }
+        }
+        let items = available
+        ForEach(home.hidden.sorted(), id: \.self) { key in
+            HStack {
+                if let item = items.first(where: { $0.id == key }) { item }
+                else { Text(String(key.dropFirst(5))).lineLimit(1).truncationMode(.middle) }
+                Spacer()
+                Button("Show") { home.hidden.remove(key) }
+            }
+        }
     }
 
     private func orderButtons<T: Equatable>(_ item: T, in binding: Binding<[T]>, title: String) -> some View {
@@ -133,8 +225,8 @@ struct HomeSettings: View {
                             Text(prefix == "skill:" ? "Skills" : "Apps")
                                 .foregroundStyle(QuicklyStyle.secondary).font(.caption).padding(.leading, 10).padding(.top, 5)
                             ForEach(options) { pin in
-                                let pinned = home.layout.pins.contains(pin.id)
-                                Button { home.layout.togglePin(pin.id) } label: {
+                                let pinned = home.editorLayout.pins.contains(pin.id)
+                                Button { home.hidden.remove(pin.id); home.editorLayout.togglePin(pin.id) } label: {
                                     HStack {
                                         pin
                                         Spacer()
@@ -151,7 +243,7 @@ struct HomeSettings: View {
                 }
             }
             HStack {
-                Text("\(home.layout.pins.count) pinned").font(.caption)
+                Text("\(home.editorLayout.pins.count) pinned").font(.caption)
                 Spacer()
                 Button("Done") { adding = false }.buttonStyle(ActionStyle(kind: .primary))
             }

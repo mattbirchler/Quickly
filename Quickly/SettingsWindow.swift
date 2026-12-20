@@ -23,6 +23,7 @@ final class SettingsWindowController {
 
     func showHome() {
         show()
+        HomeStore.shared.editingID = HomeStore.shared.activeID
         HomeStore.shared.openID = UUID()
     }
 

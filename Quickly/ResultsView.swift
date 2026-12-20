@@ -10,6 +10,8 @@ struct LauncherRow {
 
     enum Action {
         case open(SearchItem)
+        case website(URL)
+        case event(HomeEvent)
         case copy(String)
         case spotlight(String)
         /// Hand the request to Claude to build a skill.
@@ -67,7 +69,7 @@ final class ResultsView: NSView, NSViewToolTipOwner {
         count == 0 ? 0 : CGFloat(count) * rowHeight + padding * 2
     }
 
-    func show(_ rows: [LauncherRow], selecting index: Int = 0) {
+    func show(_ rows: [LauncherRow], selecting index: Int = 0, announce: Bool = true) {
         self.rows = rows
         if geometry != nil { removeAllToolTips() }
         geometry = rows.contains { $0.home != nil } ? HomeGeometry(rows: rows, width: LauncherController.width) : nil
@@ -78,13 +80,15 @@ final class ResultsView: NSView, NSViewToolTipOwner {
         }
         selection = rows.isEmpty ? 0 : min(max(index, 0), rows.count - 1)
         titles = rows.map(Self.title)
-        details = rows.map { $0.detail.isEmpty ? nil : Self.detail($0.detail) }
+        details = rows.map { $0.detail.isEmpty || $0.home != nil ? nil : Self.detail($0.detail) }
         // The list changed under the pointer; don't let a resting mouse
         // steal the selection until it moves.
         hoverEnabled = false
         needsDisplay = true
         elements = nil
-        if rows.isEmpty { Spoken.forget() } else { speakSelection(afterTyping: true) }
+        if announce {
+            if rows.isEmpty { Spoken.forget() } else { speakSelection(afterTyping: true) }
+        }
     }
 
     func select(_ index: Int) {
@@ -221,8 +225,8 @@ final class ResultsView: NSView, NSViewToolTipOwner {
         for (i, row) in rows.enumerated() {
             let frame = rowFrame(i)
             guard frame.intersects(dirtyRect) else { continue }
-            if let section = row.home, !section.list {
-                drawCard(row, index: i, frame: frame, tile: section.id != .pinned, in: context)
+            if let section = row.home {
+                drawCard(row, index: i, frame: frame, section: section, in: context)
                 continue
             }
             if i == selection {
@@ -274,44 +278,74 @@ final class ResultsView: NSView, NSViewToolTipOwner {
             }
         case .symbol(let name):
             if let symbol = Self.symbol(name) {
-                let size = symbol.size
+                let ratio = iconRect.width * 0.73 / max(symbol.size.width, symbol.size.height)
+                let size = NSSize(width: symbol.size.width * ratio, height: symbol.size.height * ratio)
                 symbol.draw(in: NSRect(x: iconRect.midX - size.width / 2, y: iconRect.midY - size.height / 2,
                                        width: size.width, height: size.height))
             }
         }
     }
 
-    private func drawCard(_ row: LauncherRow, index: Int, frame: NSRect, tile: Bool, in context: CGContext) {
+    private func drawCard(_ row: LauncherRow, index: Int, frame: NSRect, section: LauncherHome.Section, in context: CGContext) {
         let active = selection == index
-        let box = frame.insetBy(dx: 3, dy: 2)
-        let radius = min(11, ThemeStore.shared.style.radius * 0.5)
-        if active || !tile {
-            (active ? QuicklyStyle.selected : QuicklyStyle.text.withAlphaComponent(0.045)).setFill()
-            NSBezierPath(roundedRect: box, xRadius: radius, yRadius: radius).fill()
+        let layout = section.presentation
+        let gap = CGFloat(section.gap) / 2
+        let box = frame.insetBy(dx: gap, dy: gap)
+        let radius = min(13, ThemeStore.shared.style.radius * 0.55)
+        let shape = NSBezierPath(roundedRect: box, xRadius: radius, yRadius: radius)
+        if active || [.buttons, .tiles, .widget].contains(layout) {
+            (active ? QuicklyStyle.selected : QuicklyStyle.text.withAlphaComponent(0.05)).setFill()
+            shape.fill()
         }
-        let icon = tile ? NSRect(x: frame.midX - 17, y: frame.minY + 6, width: 34, height: 34)
-                        : NSRect(x: box.minX + 10, y: frame.midY - 12, width: 24, height: 24)
+        if layout == .widget {
+            QuicklyStyle.text.withAlphaComponent(0.1).setStroke()
+            shape.stroke()
+        }
+        let size = min(CGFloat(section.size), box.width - 12)
+        let centered = layout.vertical || !section.showsLabels
+        let centerY = box.midY - (layout.vertical && section.showsLabels ? 10 : 0)
+        let icon = NSRect(x: centered ? box.midX - size / 2 : box.minX + 10,
+                          y: centerY - size / 2, width: size, height: size)
         drawIcon(row.icon, in: icon, context: context)
-        if row.isRunning {
+        if row.isRunning && section.id != .running {
             QuicklyStyle.muted.setFill()
-            NSBezierPath(ovalIn: NSRect(x: icon.minX - 6, y: icon.midY - 2, width: 4, height: 4)).fill()
+            NSBezierPath(ovalIn: NSRect(x: icon.minX - 5, y: icon.midY - 2, width: 4, height: 4)).fill()
         }
+        let hint = active ? "↩" : index < 9 ? "⌘" + String(index + 1) : ""
+        let hintWidth: CGFloat = hint.isEmpty ? 0 : 28
+        let side = (box.width - size) / 2
+        if !centered || side >= hintWidth || layout == .widget {
+            let attributes: [NSAttributedString.Key: Any] = [
+                .font: NSFont.monospacedDigitSystemFont(ofSize: centered ? 10 : 11, weight: .medium),
+                .foregroundColor: active ? QuicklyStyle.highlight : QuicklyStyle.muted
+            ]
+            let x = box.maxX - (centered ? 5 : 10) - (hint as NSString).size(withAttributes: attributes).width
+            (hint as NSString).draw(at: NSPoint(x: x, y: centered || layout == .widget ? box.minY + 6 : box.midY - 7), withAttributes: attributes)
+        }
+        guard section.showsLabels else { return }
         let style = NSMutableParagraphStyle()
-        style.alignment = tile ? .center : .left
+        style.alignment = centered ? .center : .left
         style.lineBreakMode = .byTruncatingTail
-        let title = tile ? NSRect(x: box.minX + 6, y: frame.minY + 43, width: box.width - 12, height: 18)
-                         : NSRect(x: icon.maxX + 8, y: frame.midY - 8, width: box.width - 84, height: 18)
+        let secondary: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 11), .foregroundColor: QuicklyStyle.muted, .paragraphStyle: style
+        ]
+        var title = NSRect(x: icon.maxX + 8, y: box.midY - 8, width: max(1, box.maxX - icon.maxX - 20 - hintWidth), height: 18)
+        if centered {
+            title = NSRect(x: box.minX + 5, y: icon.maxY + 3, width: box.width - 10, height: 17)
+        } else if layout == .widget {
+            title.origin.y -= 9
+            let detail = NSRect(x: title.minX, y: box.midY + 2, width: box.maxX - title.minX - 10, height: 15)
+            (row.detail as NSString).draw(in: detail, withAttributes: secondary)
+        } else if layout == .compact && !row.detail.isEmpty {
+            let length = min(190, (row.detail as NSString).size(withAttributes: secondary).width.rounded(.up))
+            let detail = NSRect(x: title.maxX - length, y: box.midY - 7, width: length, height: 16)
+            (row.detail as NSString).draw(in: detail, withAttributes: secondary)
+            title.size.width -= length + 12
+        }
         (row.title as NSString).draw(in: title, withAttributes: [
-            .font: NSFont.systemFont(ofSize: tile ? 12 : 13, weight: .medium),
+            .font: NSFont.systemFont(ofSize: centered && layout != .tiles ? 12 : 13, weight: layout == .tiles || layout == .widget ? .semibold : .medium),
             .foregroundColor: QuicklyStyle.text, .paragraphStyle: style
         ])
-        let hint = active ? "↩" : index < 9 ? "⌘" + String(index + 1) : ""
-        let attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedDigitSystemFont(ofSize: tile ? 10 : 11, weight: .medium),
-            .foregroundColor: active ? QuicklyStyle.highlight : QuicklyStyle.muted
-        ]
-        let x = box.maxX - (tile ? 5 : 11) - (hint as NSString).size(withAttributes: attributes).width
-        (hint as NSString).draw(at: NSPoint(x: x, y: tile ? box.minY + 6 : box.midY - 7), withAttributes: attributes)
     }
 
     // MARK: Mouse
@@ -332,19 +366,31 @@ final class ResultsView: NSView, NSViewToolTipOwner {
 
     func view(_ view: NSView, stringForToolTip tag: NSView.ToolTipTag, point: NSPoint, userData data: UnsafeMutableRawPointer?) -> String {
         guard let i = geometry?.frames.firstIndex(where: { $0.contains(point) }) else { return "" }
-        return rows[i].title
+        return [rows[i].title, rows[i].detail].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {
         let menu = NSMenu()
         if let index = row(at: event), let id = rows[index].pinID {
-            let pinned = HomeStore.shared.layout.pins.contains(id)
+            let pinned = HomeStore.shared.activeLayout.pins.contains(id)
             let item = menu.addItem(withTitle: pinned ? "Unpin from Home" : "Pin to Home", action: #selector(togglePin(_:)), keyEquivalent: "p")
             item.target = self
             item.tag = index
         }
+        if let index = row(at: event), let key = rows[index].homeKey,
+           !key.hasPrefix("event:"), !key.hasPrefix("site:") {
+            let isHidden = HomeStore.shared.hidden.contains(key)
+            let item = menu.addItem(withTitle: isHidden ? "Allow on Home" : "Hide from Home",
+                                    action: #selector(toggleHidden(_:)), keyEquivalent: "")
+            item.representedObject = key
+            item.target = self
+        }
         menu.addItem(withTitle: "Customize Home…", action: #selector(customizeHome), keyEquivalent: "").target = self
         return menu
+    }
+
+    @objc private func toggleHidden(_ item: NSMenuItem) {
+        if let id = item.representedObject as? String { HomeStore.shared.toggleHidden(id) }
     }
 
     @objc private func togglePin(_ sender: NSMenuItem) { onTogglePin?(sender.tag) }

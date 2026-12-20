@@ -140,12 +140,16 @@ final class AppCatalog {
             MainActor.assumeIsolated {
                 self?.running[id] = app
                 HomeStore.shared.appLaunched(app)
+                if !HomeStore.shared.useMacHistory { HomeStore.shared.onChange?() }
             }
         }
         center.addObserver(forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main) { [weak self] note in
             guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
                   let id = app.bundleIdentifier else { return }
-            MainActor.assumeIsolated { self?.running[id] = nil }
+            MainActor.assumeIsolated {
+                self?.running[id] = nil
+                HomeStore.shared.onChange?()
+            }
         }
     }
 }

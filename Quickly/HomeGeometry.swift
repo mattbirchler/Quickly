@@ -15,13 +15,23 @@ struct HomeGeometry {
         var start = 0
         while start < rows.count {
             let section = rows[start].home
-            if let section {
+            if let section, section.showsHeading {
                 headings.append((section.id.title, y + 6))
                 y += 26
             }
-            let columns = section.map { $0.list ? 1 : $0.id == .pinned ? 2 : 6 } ?? 1
-            let itemHeight: CGFloat = columns == 6 ? 68 : columns == 2 ? 44 : ResultsView.rowHeight
-            let padding = columns == 1 ? 0 : inset
+            let columns = section?.columnCount ?? 1
+            let itemHeight: CGFloat
+            if let section {
+                let size = CGFloat(section.size)
+                let gap = CGFloat(section.gap)
+                switch section.presentation {
+                case .widget: itemHeight = max(56, size + 16) + gap
+                case .buttons: itemHeight = size + 16 + gap
+                case .compact: itemHeight = size + 8 + gap
+                default: itemHeight = size + (section.showsLabels ? 30 : 12) + gap
+                }
+            } else { itemHeight = ResultsView.rowHeight }
+            let padding = section == nil ? 0 : inset
             let cellWidth = (width - 2 * padding) / CGFloat(columns)
             while start < rows.count && rows[start].home == section {
                 let first = start

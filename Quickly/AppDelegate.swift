@@ -78,6 +78,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         settings = SettingsWindowController(hotkeys: hotkeys, emojiHotkeys: emojiHotkeys, emoji: emoji)
         launcher.onHome = { [weak self] in self?.settings.showHome() }
         launcher.onTheme = { [weak self] request in self?.settings.showTheme(request) }
+        Task {
+            if let filter = try? await HomeFocus.current {
+                HomeStore.shared.focusID = filter.layout.flatMap { UUID(uuidString: $0.id) }
+            }
+        }
         buildStatusItem()
         SkillCenter.shared.showReview = { ReviewWindowController.shared.show(job: $0) }
         SkillCenter.shared.observe { [weak self] in self?.skillsChanged() }

@@ -4,7 +4,7 @@ import Foundation
 /// so a renamed skill or a moved application keeps its place.
 public struct LauncherHome: Codable, Equatable, Sendable {
     public enum Source: String, CaseIterable, Codable, Sendable {
-        case pinned, recent, frequent, installed
+        case pinned, recent, frequent, installed, running, skills, files, events, sites
 
         public var title: String {
             switch self {
@@ -12,6 +12,46 @@ public struct LauncherHome: Codable, Equatable, Sendable {
             case .recent: "Recently opened"
             case .frequent: "Most used"
             case .installed: "Recently added"
+            case .running: "Running apps"
+            case .skills: "Frequent skills"
+            case .files: "Modified files"
+            case .events: "Upcoming events"
+            case .sites: "Recent websites"
+            }
+        }
+    }
+
+    public enum Style: String, CaseIterable, Codable, Sendable {
+        case strip = "Icon strip", grid = "Grid", compact = "Compact list", buttons = "Buttons", tiles = "Large tiles", widget = "Widget"
+        public var defaultColumns: Int {
+            switch self {
+            case .strip: 8
+            case .grid: 6
+            case .compact: 1
+            case .buttons: 2
+            case .tiles: 4
+            case .widget: 2
+            }
+        }
+        public var maxColumns: Int {
+            switch self {
+            case .strip: 10
+            case .grid: 8
+            case .compact: 1
+            case .buttons: 4
+            case .tiles: 5
+            case .widget: 3
+            }
+        }
+        public var vertical: Bool { self == .grid || self == .tiles || self == .strip }
+        public var defaultSize: Int {
+            switch self {
+            case .strip: 32
+            case .grid: 34
+            case .compact: 24
+            case .buttons: 24
+            case .tiles: 46
+            case .widget: 28
             }
         }
     }
@@ -20,7 +60,42 @@ public struct LauncherHome: Codable, Equatable, Sendable {
         public let id: Source
         public var enabled: Bool
         public var limit: Int
-        public var list: Bool
+        public var list: Bool // Legacy grid/list preference.
+        public var style: Style?
+        public var columns: Int?
+        public var iconSize: Int?
+        public var spacing: Int?
+        public var labels: Bool?
+        public var heading: Bool?
+        public var days: Int?
+        public var folder: String?
+        public var extensions: String?
+        public var browserFile: String?
+
+        public var presentation: Style {
+            if let style { return style }
+            if list { return .compact }
+            switch id {
+            case .pinned, .skills: return .buttons
+            case .events: return .widget
+            case .files, .sites: return .compact
+            default: return .grid
+            }
+        }
+        public var columnCount: Int { min(presentation.maxColumns, max(1, columns ?? presentation.defaultColumns)) }
+        public var size: Int { min(52, max(18, iconSize ?? presentation.defaultSize)) }
+        public var gap: Int { min(10, max(0, spacing ?? 4)) }
+        public var showsLabels: Bool { labels ?? (presentation != .strip) }
+        public var showsHeading: Bool { heading ?? true }
+        public var windowDays: Int { max(0, min(365, days ?? (id == .events ? 1 : 0))) }
+        public var isFeed: Bool { [.files, .events, .sites].contains(id) }
+
+        public mutating func choose(_ style: Style) {
+            self.style = style
+            columns = nil
+            iconSize = nil
+            labels = nil
+        }
 
         public init(_ source: Source) {
             id = source
@@ -52,15 +127,16 @@ public struct LauncherHome: Codable, Equatable, Sendable {
         var seen = Set<Source>()
         sections = sections.filter { seen.insert($0.id).inserted }
         sections += Source.allCases.filter { !seen.contains($0) }.map(Section.init)
-        for index in sections.indices { sections[index].limit = min(6, max(1, sections[index].limit)) }
+        for index in sections.indices { sections[index].limit = min(24, max(1, sections[index].limit)) }
         var unique = Set<String>()
         pins = pins.filter { unique.insert($0).inserted }
     }
 
     /// Reserve pins before filling any other section. Earlier enabled app
     /// sections win ties, and later sections backfill to their requested size.
-    public func groups(available: Set<String>, rankings: [Source: [String]]) -> [(section: Section, ids: [String])] {
+    public func groups(available: Set<String>, rankings: [Source: [String]], hidden: Set<String> = []) -> [(section: Section, ids: [String])] {
         guard enabled else { return [] }
+        let available = available.subtracting(hidden)
         let pinned = sections.contains { $0.id == .pinned && $0.enabled } ? pins.filter(available.contains) : []
         var seen = Set(pinned)
         var result: [(Section, [String])] = []
