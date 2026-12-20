@@ -14,6 +14,9 @@ What works today:
 - **Skills.** Type a request ("turn off my computer in 10 minutes") and choose Ask Claude. Claude Code writes a small script in a locked-down session that can't run anything. You read it on a review card, then run it. Next time, the same kind of request reuses the skill with new values.
 - **Panel skills.** Requests that want something on screen ("a 4-minute tea timer with big green numbers") become a small floating panel drawn with HTML, with direct networking off by default.
 - **Skills window.** Browse, run, edit in your own editor, duplicate, export and import skills, and see build and run history.
+- **Values in the query.** Type "sleep my mac in 20 minutes" and the skill's row already reads "Sleep this Mac in 20 minutes". Numbers, lengths of time and choice words are read on this Mac with no model, so a trusted skill runs the moment you press Return.
+- **Aliases and fallbacks.** Give any app or skill a short keyword from ⌘K. When nothing matches, Quickly offers Spotlight and your own list of web searches before Ask Claude.
+- **Health Check.** Type `doctor` to see every permission, Claude Code and your shortcuts on one screen, each with a button to fix it.
 
 Quickly only ever launches the `claude` command you installed and signed in to. It never reads your sign-in, and nothing Claude writes runs until you have seen it.
 
@@ -24,7 +27,7 @@ Needs Xcode 27 and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew inst
     make run       # development build, with a timing line in the panel
     make install   # optimized build copied to /Applications
     make test      # QuicklyKit's unit tests
-    make bench     # opens the launcher 40 times, types 450 queries, prints timings
+    make bench     # opens the launcher 40 times, types 450 queries, prints timings, fails over budget
 
 To measure how well requests are matched to skills (104 test requests):
 
@@ -44,6 +47,29 @@ Press **⌘K** or click the ⌘K button to see actions for the selected result. 
 - Files, web pages, events, emoji, answers, running panels, review cards, and Activity entries offer their own actions. With nothing selected, ⌘K shows Quickly commands.
 
 Type **quit** or **restart** and press Return on **Quit Quickly** or **Restart Quickly**. Both commands are local to the app. Quickly asks first if it would interrupt a running skill, panel, or build.
+
+## Search
+
+- **Values in the query.** A skill row shows its finished sentence when the query states its values: a number, a length of time ("an hour and a half"), or one of a parameter's choices. Quickly only claims the row when every word is accounted for. Anything vaguer still goes to the on-device router. High-risk skills and skills that read from your screen still open their card.
+- **Aliases.** Press ⌘K on an app or skill and choose **Set Alias**. Typing the alias puts that result first, and values can follow it ("tt 7"). An alias is one word of up to 16 letters or digits.
+- **When nothing matches.** **Settings → Search** holds an ordered list: Spotlight, then web searches for Google, Wikipedia, GitHub and Maps. Reorder them, switch them off, or add your own with `{query}` in an https address. A keyword goes straight to one: "g mechanical keyboards".
+- **Things you looked for.** Searches that found nothing, and requests you typed and abandoned, are kept in a list of up to 40 on this Mac. It appears under your skills in the Skills window, with a **Build** button on each. Turn it off in **Settings → Search**.
+
+## Following a build
+
+After **Ask Claude**, the launcher stays on the build. Escape or clicking away sends it to the background, and a notification tells you when it's ready.
+
+- **Sketch.** A quick first call guesses the skill's name, inputs, shape and risk within a few seconds. It's labeled as a sketch, and the finished skill may differ.
+- **Steps.** The newest steps appear under the field as Claude works. Return opens the full timeline in Activity.
+- **One question.** When a request could mean two different skills, Claude may ask once, before writing anything. Pick an option or type your own answer. If you've left the launcher, a notification brings you back to it.
+- **Panels take shape.** Activity shows a live preview of a panel that reloads each time its page is saved.
+- **A trial run.** A script that only looks at things is run once before you see it, in a sandbox with no network, nowhere to write, and no way to open apps or send them events. The card then quotes what it said. Scripts that wait, take an app as input, or do anything more than look are never tried this way.
+- **Allow once.** If Claude asked to read a file or run a command that only reports (`mdls`, `defaults read`, `ls`), the card offers **Allow Once**. Claude does exactly that, updates the skill and brings it back. Anything that runs, writes, deletes or uses the network stays refused, and so do keys, mail, messages and browser data.
+- **The thread.** The card lists what you asked for, Claude's question and your answer, each change, and anything you allowed. In Skills, each saved version shows the ask that produced it.
+
+## Speed budget
+
+`make bench` exits with an error when a 95th percentile crosses its line: 40 ms to show the launcher, 6 ms to answer a keystroke in search, 6 ms in the emoji grid. The limits live in `SpeedBudget` in QuicklyKit. Run it on a quiet Mac. A machine that is busy indexing will fail it.
 
 ## API connections
 
