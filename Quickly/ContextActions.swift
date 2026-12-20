@@ -6,6 +6,7 @@ extension ActionList {
         var menu = Self(title: "Quickly")
         menu.add("Settings", "gearshape") { (NSApp.delegate as? AppDelegate)?.showPreferences(home: false) }
         menu.home()
+        menu.add("API Connections", "link") { (NSApp.delegate as? AppDelegate)?.showConnections("") }
         menu.add("Open Skills", "bolt") { hide(); SkillsBrowserController.shared.show() }
         menu.add("Show Activity", "clock") { hide(); SkillsBrowserController.shared.showActivity() }
         for command in [LauncherCommand.restart, .quit] {
@@ -57,6 +58,15 @@ extension ActionList {
         case .cancelRun:
             menu.add("Cancel Run", "stop.circle") { pick(false) }
             menu.add("Show Activity", "clock") { hide(); SkillsBrowserController.shared.showActivity() }
+        case .connections:
+            menu.add(row.title, "link") { pick(false) }
+        case .widget(let id):
+            menu.add("Open Skill", "arrow.up.right.square") { pick(false) }
+            menu.add("Refresh Widget", "arrow.clockwise") { SkillWidgets.shared.refresh(id, force: true) }
+            if let value = row.snapshot?.value { menu.add("Copy Value", "doc.on.doc") { copy(value); hide() } }
+            menu.add("Unpin Widget", "pin.slash") { SkillWidgets.shared.unpin(id) }
+            menu.home()
+            return menu
         case .command(let command):
             menu.add(command.rawValue, command.symbol) { pick(false) }
             menu.add("Settings", "gearshape") { (NSApp.delegate as? AppDelegate)?.showPreferences(home: false) }
@@ -121,6 +131,9 @@ extension ActionList {
     static func panel(_ session: PanelSession) -> Self {
         var menu = Self(title: session.skill.manifest.title)
         menu.add("Open in Skills", "bolt") { SkillsBrowserController.shared.show(selecting: session.skill.id) }
+        if session.snapshot != nil {
+            menu.add("Pin Widget to Home", "chart.xyaxis.line") { SkillWidgets.shared.confirmPin(session) }
+        }
         menu.pin("skill:" + session.skill.id, active: false)
         menu.shortcut(session.skill.id)
         menu.add("Close Panel", "xmark") { PanelHost.shared.close(session.id) }

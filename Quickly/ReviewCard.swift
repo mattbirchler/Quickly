@@ -744,11 +744,20 @@ private struct ReviewView: View {
                 .frame(maxWidth: .infinity)
                 .frame(height: size.height * scale + 28)
                 .plate(radius: 10)
-                Text(manifest.network?.isEmpty == false
+                if let requests = manifest.requests, !requests.isEmpty {
+                    Text("Preview uses no live data. Quickly asks before granting reads or sending changes.")
+                        .font(.instrument(size: 11)).foregroundStyle(QuicklyStyle.secondary)
+                    ForEach(requests, id: \.name) { item in
+                        Text(item.connection + "   " + item.method.rawValue + " " + item.path)
+                            .font(.system(size: 11, design: .monospaced)).textSelection(.enabled)
+                    }
+                } else {
+                    Text(manifest.network?.isEmpty == false
                      ? "This page can reach: " + manifest.network!.joined(separator: ", ")
                      : "This page can’t reach the network or your files.")
-                    .font(.instrument(size: 11))
-                    .foregroundStyle(QuicklyStyle.secondary)
+                        .font(.instrument(size: 11))
+                        .foregroundStyle(QuicklyStyle.secondary)
+                }
             }
         }
     }

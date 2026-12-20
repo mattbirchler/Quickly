@@ -101,6 +101,21 @@ struct HomeSettings: View {
     }
 
     @ViewBuilder private var pins: some View {
+        if let ids = home.editorLayout.widgetIDs, !ids.isEmpty {
+            Text("Pinned widgets").fontWeight(.semibold)
+            let list = Binding(get: { home.editorLayout.widgetIDs ?? [] }, set: { home.editorLayout.widgetIDs = $0 })
+            VStack(spacing: 0) {
+                ForEach(ids, id: \.self) { id in
+                    let title = SkillWidgets.shared.pins.first { $0.id == id }?.title ?? "Unavailable"
+                    HStack(spacing: 8) {
+                        orderButtons(id, in: list, title: title)
+                        Label(title, systemImage: "chart.xyaxis.line")
+                        Spacer()
+                        icon("minus.circle", "Unpin " + title) { SkillWidgets.shared.unpin(id, editing: true) }
+                    }.padding(.vertical, 6)
+                }
+            }.padding(.horizontal, 10).padding(.vertical, 3).plate(radius: 12)
+        }
         HStack {
             Text("Pinned items").fontWeight(.semibold)
             Spacer()

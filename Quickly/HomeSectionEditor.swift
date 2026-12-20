@@ -101,6 +101,8 @@ struct HomeSectionEditor: View {
             Text("Choose History.db (Safari), History (Chromium) or places.sqlite (Firefox). Only the latest page per site appears.").font(.instrument(size: 11))
                 .fixedSize(horizontal: false, vertical: true)
             location(section.browserFile, label: "Choose history file", directory: false)
+        case .widgets:
+            Text("Pin a live widget from a skill panel with ⌘K. The Widget style shows its value and trend.").font(.instrument(size: 11))
         case .skills:
             Text("Ranked by runs recorded locally. Private runs don’t count.").font(.instrument(size: 11))
         default: EmptyView()
@@ -178,6 +180,7 @@ private struct HomeSample: View {
             switch section.id {
             case .files: examples = [("Design notes.md", "doc.text", "5 minutes ago"), ("Cover.png", "photo", "Yesterday")]
             case .skills, .pinned: examples = [("Tea timer", "timer", "5 runs"), ("Dark mode", "moon", "3 runs")]
+            case .widgets: examples = [("Open items", "chart.xyaxis.line", "24"), ("Visitors", "chart.xyaxis.line", "1,280")]
             case .events: examples = [("Design review", "calendar", "10:00 AM"), ("Coffee", "calendar", "1:00 PM")]
             case .sites: examples = [("Developer", "globe", "developer.apple.com"), ("Swift", "globe", "swift.org")]
             default: examples = [("Notes", "note.text", "Running"), ("Music", "music.note", "Running"), ("Photos", "photo", "Running"), ("Mail", "envelope", "Running"), ("Calendar", "calendar", "Running")]

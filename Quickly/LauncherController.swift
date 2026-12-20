@@ -684,6 +684,24 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
                                         detail: (run.countdown.map { $0 + " left, " } ?? "Running, ") + "↩ cancels", action: .cancelRun(run.id)))
             }
             rows += HomeStore.shared.rows(catalog: catalog, skills: skills.skills)
+            if isVisible {
+                for row in rows {
+                    if case .widget(let id) = row.action {
+                        Task { @MainActor [weak self] in
+                            guard let self, isVisible, showingHome else { return }
+                            SkillWidgets.shared.refresh(id)
+                        }
+                    }
+                }
+            }
+        } else if ["api", "apis", "connections", "connect api", "api connections"].contains(trimmed.lowercased())
+                    || trimmed.lowercased().hasPrefix("api ") {
+            files.stop()
+            let text = trimmed.lowercased().hasPrefix("api ") && trimmed.lowercased() != "api connections" ? String(trimmed.dropFirst(4)) : ""
+            rows.append(LauncherRow(icon: .symbol("link"), title: text.isEmpty ? "API Connections" : "Build with connected APIs",
+                                    detail: "Connections", action: .connections(text)))
+            rows.append(LauncherRow(icon: .symbol("magnifyingglass"), title: "Search with Spotlight",
+                                    detail: "Files", action: .spotlight(trimmed)))
         } else if let request = ThemeRequest.prompt(for: trimmed) {
             files.stop()
             let title = request.isEmpty ? "Customize Quickly" : "Preview a Quickly theme"
@@ -730,11 +748,18 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             } else {
                 IconCache.shared.warm(found.map(\.path))
             }
-            rows.append(LauncherRow(icon: .symbol("sparkles"), title: "Ask Claude", detail: "⌘↩", action: .ask(trimmed)))
+            let connections = Connections.shared
+            let matches = connections.matching(trimmed)
+            let question = SkillRouter.isQuestion(trimmed)
+            if !connections.services.isEmpty, question || !matches.isEmpty {
+                rows.append(LauncherRow(icon: .symbol("link"), title: "Build with connected APIs", detail: "Connections", action: .connections(trimmed)))
+            }
+            let title = matches.isEmpty ? "Ask Claude" : "Ask " + matches.map(\.name).joined(separator: " + ")
+            rows.append(LauncherRow(icon: .symbol(matches.isEmpty ? "sparkles" : "link"), title: title, detail: "⌘↩", action: .ask(trimmed)))
             // A sentence is a request, not an app's name. So is anything no app matches.
             let words = trimmed.split(separator: " ").count
             if command == nil, !isAnswered, words >= 3 || (hits.isEmpty && saved.isEmpty && found.isEmpty) {
-                selected = saved.isEmpty ? rows.count - 1 : hits.count
+                selected = saved.isEmpty || question || !matches.isEmpty ? rows.count - 1 : hits.count
                 // A request is being typed: have the on-device model loaded
                 // by the time Return is pressed.
                 if !skills.skills.isEmpty, CACurrentMediaTime() - lastRouterWarm > 60 {
@@ -782,6 +807,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             return
         }
         if case .command = results.selectedRow?.action { return activate(row: results.selection) }
+        if case .connections = results.selectedRow?.action { return activate(row: results.selection) }
         if case .theme = results.selectedRow?.action { return activate(row: results.selection) }
         guard let row = askRow else { return }
         activate(row: row)
@@ -905,6 +931,13 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             SkillCenter.shared.cancelRun(id)
         case .file(let path):
             NSWorkspace.shared.open(URL(fileURLWithPath: path))
+        case .widget(let id):
+            hideNow()
+            SkillWidgets.shared.open(id)
+            return
+        case .connections(let request):
+            (NSApp.delegate as? AppDelegate)?.showConnections(request)
+            return
         case .theme(let description):
             onTheme?(description)
             return
@@ -926,8 +959,11 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
     /// choice between two, or a build in the background.
     private func ask(for request: String) {
         let center = SkillCenter.shared
-        guard !center.skills.isEmpty, !SkillRouter.isQuestion(request) else {
-            if SkillRouter.isQuestion(request) {
+        let question = SkillRouter.isQuestion(request)
+        let matches = Connections.shared.matching(request)
+        let hasConnectedSkill = center.skills.contains { $0.manifest.connected }
+        guard !center.skills.isEmpty, !question || hasConnectedSkill else {
+            if question && matches.isEmpty {
                 hide()
                 AnswerWindowController.shared.ask(request)
             } else {
@@ -936,7 +972,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             }
             return
         }
-        if center.startExactRequest(request) {
+        if !question, matches.isEmpty, center.startExactRequest(request) {
             hideNow()
             return
         }
@@ -975,6 +1011,11 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
                 center.build(request)
                 if stillHere { showNote("I haven’t done this before. I’ll figure it out and let you know.") }
             case .answer:
+                if !matches.isEmpty {
+                    center.build(request, using: matches)
+                    if stillHere { showNote("Building a connected skill. I’ll let you know when it’s ready.") }
+                    return
+                }
                 if stillHere { hide() }
                 AnswerWindowController.shared.ask(request)
             }

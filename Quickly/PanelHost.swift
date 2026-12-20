@@ -50,7 +50,7 @@ final class PanelWebView: WKWebView {
 /// out-of-sight check after a build. Owns the web view, serves the skill's
 /// files to it, and answers the page's calls.
 final class PanelSession: NSObject, WKURLSchemeHandler, WKScriptMessageHandlerWithReply, WKNavigationDelegate, WKUIDelegate, NSWindowDelegate {
-    enum Mode { case live, preview, check }
+    enum Mode { case live, preview, check, widget }
 
     let id = UUID().uuidString.lowercased()
     let skill: Skill
@@ -67,7 +67,13 @@ final class PanelSession: NSObject, WKURLSchemeHandler, WKScriptMessageHandlerWi
     private(set) var blocked: [String] = []
     private var scratchStorage: [String: String] = [:]
     private var runs: [SkillRun] = []
-    private var isFinished = false
+    private(set) var isFinished = false
+    let apiVersion: String
+    private var pendingRequests = 0
+    private var totalRequests = 0
+    private(set) var snapshot: WidgetSnapshot?
+    private(set) var requestError: String?
+    var onSnapshot: ((WidgetSnapshot) -> Void)?
     var onFinish: ((PanelSession, SkillOutcome) -> Void)?
     var onError: ((String) -> Void)?
 
@@ -79,6 +85,7 @@ final class PanelSession: NSObject, WKURLSchemeHandler, WKScriptMessageHandlerWi
         self.arguments = arguments
         self.mode = mode
         files = skill.files
+        apiVersion = SkillCenter.fingerprint(of: skill)
         super.init()
 
         let configuration = WKWebViewConfiguration()
@@ -87,7 +94,7 @@ final class PanelSession: NSObject, WKURLSchemeHandler, WKScriptMessageHandlerWi
         configuration.setURLSchemeHandler(self, forURLScheme: PanelKit.scheme)
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         configuration.userContentController.addUserScript(WKUserScript(
-            source: PanelKit.bridge(arguments: arguments, isPreview: mode != .live), injectionTime: .atDocumentStart, forMainFrameOnly: true))
+            source: PanelKit.bridge(arguments: arguments, isPreview: mode == .preview || mode == .check, isWidget: mode == .widget), injectionTime: .atDocumentStart, forMainFrameOnly: true))
         configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: PanelKit.handlerName)
         let size = Self.size(for: skill.manifest)
         webView = PanelWebView(frame: NSRect(origin: .zero, size: size), configuration: configuration)
@@ -107,6 +114,7 @@ final class PanelSession: NSObject, WKURLSchemeHandler, WKScriptMessageHandlerWi
             if let rules = await PanelRules.list(allowing: skill.manifest.network ?? []) {
                 webView.configuration.userContentController.add(rules)
             }
+            guard !isFinished else { return }
             webView.load(URLRequest(url: PanelKit.url(for: skill.id, file: skill.manifest.entry)))
         }
     }
@@ -188,7 +196,34 @@ final class PanelSession: NSObject, WKURLSchemeHandler, WKScriptMessageHandlerWi
         guard message.frameInfo.isMainFrame, let body = message.body as? [String: Any], let name = body["name"] as? String else {
             return (nil, "Not understood")
         }
+        guard !isFinished else { return (nil, "Panel closed") }
         switch name {
+        case "request":
+            guard pendingRequests < 6, totalRequests < (mode == .widget ? 12 : 200) else {
+                return (nil, "Request limit reached")
+            }
+            totalRequests += 1
+            pendingRequests += 1
+            defer { pendingRequests -= 1 }
+            do { return (try await Connections.shared.send(body, from: self), nil) }
+            catch {
+                // A panel can recover from an optional request failure and still
+                // publish a useful snapshot. Only uncaught errors end a refresh.
+                requestError = error.localizedDescription
+                return (nil, error.localizedDescription)
+            }
+        case "widget":
+            guard let text = body["snapshot"] as? String else { return (nil, "Missing snapshot") }
+            do {
+                let value = try WidgetSnapshot(json: text)
+                snapshot = value
+                onSnapshot?(value)
+                return (nil, nil)
+            } catch { return (nil, error.localizedDescription) }
+        case "pinWidget":
+            guard mode == .live, snapshot != nil, window != nil else { return (nil, "No live widget") }
+            SkillWidgets.shared.confirmPin(self)
+            return (nil, nil)
         case "close":
             var outcome = SkillOutcome(succeeded: true, message: "")
             if let text = body["result"] as? String, let result = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] {
@@ -341,6 +376,9 @@ final class PanelSession: NSObject, WKURLSchemeHandler, WKScriptMessageHandlerWi
     }
 
     func tearDown() {
+        isFinished = true
+        onSnapshot = nil
+        onError = nil
         webView.stopLoading()
         webView.configuration.userContentController.removeAllScriptMessageHandlers()
         webView.configuration.userContentController.removeAllUserScripts()

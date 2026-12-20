@@ -29,7 +29,7 @@ struct HomeGeometry {
                 let size = CGFloat(section.size)
                 let gap = CGFloat(section.gap)
                 switch section.presentation {
-                case .widget: itemHeight = max(56, size + 16) + gap
+                case .widget: itemHeight = (section.id == .widgets ? 92 : max(56, size + 16)) + gap
                 case .cards: itemHeight = size + (section.showsLabels ? 57 : 30) + gap
                 case .buttons: itemHeight = size + 16 + gap
                 case .compact: itemHeight = size + 8 + gap

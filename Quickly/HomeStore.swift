@@ -228,6 +228,16 @@ final class HomeStore {
         let now = Date()
         for section in current.sections where section.enabled {
             switch section.id {
+            case .widgets:
+                var keys: [String] = []
+                for id in (current.widgetIDs ?? []).prefix(section.limit) {
+                    let key = "widget:" + id.uuidString
+                    if let row = SkillWidgets.shared.row(for: id) {
+                        extra[key] = row
+                        keys.append(key)
+                    }
+                }
+                ranks[.widgets] = keys
             case .installed where section.windowDays > 0:
                 ranks[.installed] = ranks[.installed]?.filter {
                     guard let date = datesAdded[$0] else { return false }
@@ -313,6 +323,7 @@ final class HomeStore {
 extension LauncherRow {
     var homeKey: String? {
         switch action {
+        case .widget(let id): "widget:" + id.uuidString
         case .file(let path): "file:" + path
         case .website(let url): "site:" + (url.host?.lowercased() ?? "")
         case .event(let event): "event:" + event.time + event.title

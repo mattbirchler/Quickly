@@ -133,7 +133,7 @@ private struct SettingsView: View {
     }
 
     private enum Page: String, CaseIterable {
-        case general = "General", home = "Home", themes = "Themes", dictation = "Dictation", emoji = "Emoji", skills = "Skills", claude = "Claude Code"
+        case general = "General", home = "Home", themes = "Themes", dictation = "Dictation", emoji = "Emoji", skills = "Skills", connections = "Connections", claude = "Claude Code"
 
         var symbol: String {
             switch self {
@@ -143,6 +143,7 @@ private struct SettingsView: View {
             case .dictation: "waveform"
             case .emoji: "face.smiling"
             case .skills: "bolt"
+            case .connections: "link"
             case .claude: "terminal"
             }
         }
@@ -155,6 +156,7 @@ private struct SettingsView: View {
             case .dictation: "Speak into the launcher with Parakeet Ultra."
             case .emoji: "Customize the picker and how it inserts emoji."
             case .skills: "Manage how Quickly builds and runs your skills."
+            case .connections: "Use your APIs in custom skills and live widgets."
             case .claude: "Connect Quickly to your local Claude installation."
             }
         }
@@ -166,7 +168,7 @@ private struct SettingsView: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let compact = proxy.size.width < SettingsPlacement.contentSize.width || proxy.size.height < 410
+            let compact = proxy.size.width < SettingsPlacement.contentSize.width || proxy.size.height < 452
             HStack(spacing: 0) {
                 if !compact {
                     sidebar
@@ -190,6 +192,9 @@ private struct SettingsView: View {
         }
         .onChange(of: HomeStore.shared.openID, initial: true) { _, id in
             if id != nil { page = .home }
+        }
+        .onChange(of: Connections.shared.openID, initial: true) { _, id in
+            if id != nil { page = .connections }
         }
         .onChange(of: appearance) { _, value in value.apply() }
         .task { await refreshStatus() }
@@ -267,6 +272,7 @@ private struct SettingsView: View {
             case .dictation: dictation
             case .emoji: emojiSettings
             case .skills: skills
+            case .connections: ConnectionSettings()
             case .claude: claude
             }
         }

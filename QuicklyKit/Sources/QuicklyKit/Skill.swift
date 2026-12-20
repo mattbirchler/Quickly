@@ -327,6 +327,8 @@ public struct SkillManifest: Codable, Equatable, Sendable {
     public var panel: Panel?
     /// Domains a panel's page may reach. Empty or missing means no network.
     public var network: [String]?
+    public var requests: [SkillAPI]?
+    public var connected: Bool { requests?.isEmpty == false }
 
     public var isPanel: Bool { runner == .panel }
 
@@ -385,6 +387,14 @@ public struct SkillManifest: Codable, Equatable, Sendable {
             if !entry.hasSuffix(".html") { found.append("A panel skill's entry must be an HTML file.") }
             if let width = panel?.width, !(80...1200).contains(width) { found.append("The panel's width must be between 80 and 1200.") }
             if let height = panel?.height, !(40...900).contains(height) { found.append("The panel's height must be between 40 and 900.") }
+        }
+        if let requests, !requests.isEmpty {
+            if !isPanel || network?.isEmpty == false {
+                found.append("Connected skills must be panels without direct network access.")
+            }
+            if requests.count > 24 || Set(requests.map(\.name)).count != requests.count || !requests.allSatisfy(\.valid) {
+                found.append("Declare at most 24 unique API request names with valid connection names and relative paths.")
+            }
         }
         for domain in network ?? [] where domain.range(of: #"^([a-z0-9-]+\.)+[a-z]{2,}$"#, options: .regularExpression) == nil {
             found.append("“\(domain)” in network isn't a plain domain name such as api.example.com.")

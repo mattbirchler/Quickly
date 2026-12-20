@@ -116,7 +116,8 @@ public enum SkillRouter {
     - extend: a listed skill is about the same thing but can't do what is asked, because it lacks an option \
     (for example it takes a number of minutes and the request gives a clock time). Give its id.
     - build: no listed skill does this. When unsure between reuse and build, choose build.
-    - answer: the request is a question to answer, not something to do on the Mac.
+    - answer: general knowledge. For a question about personal data, reuse a matching connected skill
+      marked API, even if the question has a question mark. Never guess an answer about a private account.
 
     For reuse, also give the arguments: for each of the skill's parameters that the request mentions, copy the words \
     from the request ("forty minutes", "an hour and a half", "50"). For a parameter with a fixed list of values, give \
@@ -140,6 +141,7 @@ public enum SkillRouter {
         var text = "Saved skills:\n"
         for skill in candidates {
             text += "\n- id: \(skill.id)\n  does: \(skill.title). \(skill.description)\n"
+            if skill.connected { text += "  API: " + Set((skill.requests ?? []).map(\.connection)).sorted().joined(separator: ", ") + "\n" }
             if !skill.parameters.isEmpty {
                 text += "  parameters: " + skill.parameters.map { parameter in
                     if parameter.context != nil || parameter.control == .files || parameter.control == .multiple {
@@ -169,7 +171,7 @@ public enum SkillRouter {
         let question = isQuestion(request)
         switch decision.decision {
         case .build, .answer: return question ? .answer : .build
-        case .reuse where question: return .answer
+        case .reuse where question && !candidates.contains(where: { $0.id == decision.skillID && $0.connected }): return .answer
         case .extend:
             return candidates.contains { $0.id == decision.skillID } ? .extend(skillID: decision.skillID) : .build
         case .reuse:

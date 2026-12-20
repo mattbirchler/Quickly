@@ -28,6 +28,8 @@ struct LauncherRow {
         /// Open the skills browser.
         case skills
         case command(LauncherCommand)
+        case connections(String)
+        case widget(UUID)
         case theme(String)
         /// A file or folder: Return opens it, Command-Return shows it in Finder.
         case file(String)
@@ -44,6 +46,7 @@ struct LauncherRow {
     var isRunning = false
     var action: Action
     var home: LauncherHome.Section?
+    var snapshot: WidgetSnapshot?
 }
 
 /// The results list. It draws itself: eight rows of text and icons take a
@@ -308,6 +311,10 @@ final class ResultsView: NSView, NSViewToolTipOwner {
             QuicklyStyle.text.withAlphaComponent(active ? 0.18 : 0.1).setStroke()
             shape.stroke()
         }
+        if section.id == .widgets && layout == .widget {
+            drawWidget(row, box: box)
+            return
+        }
         let size = min(CGFloat(section.size), box.width - 12)
         let centered = layout.vertical || !section.showsLabels
         let centerY = box.midY - (layout.vertical && section.showsLabels ? 10 : 0)
@@ -353,6 +360,40 @@ final class ResultsView: NSView, NSViewToolTipOwner {
             .font: NSFont.instrument(ofSize: centered && layout != .tiles ? 12 : 13, weight: layout == .tiles || layout == .widget ? .semibold : .medium),
             .foregroundColor: QuicklyStyle.text, .paragraphStyle: style
         ])
+    }
+
+    private func drawWidget(_ row: LauncherRow, box: NSRect) {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineBreakMode = .byTruncatingTail
+        func line(_ text: String, y: CGFloat, width: CGFloat, size: CGFloat, muted: Bool) {
+            (text as NSString).draw(in: CGRect(x: box.minX + 14, y: box.minY + y, width: width, height: size + 7),
+                                    withAttributes: [.paragraphStyle: paragraph, .foregroundColor: muted ? QuicklyStyle.muted : QuicklyStyle.text,
+                                                      .font: NSFont.instrument(ofSize: size, weight: muted ? .medium : .semibold)])
+        }
+        let width = box.width - 28
+        line(row.title, y: 10, width: width, size: 12, muted: true)
+        guard let snapshot = row.snapshot else {
+            line(row.detail, y: 37, width: width, size: 13, muted: false)
+            return
+        }
+        var valueWidth = width
+        if let points = snapshot.points, points.count > 1, let low = points.min(), let high = points.max() {
+            let chart = CGRect(x: box.maxX - 14 - width * 0.38, y: box.minY + 34, width: width * 0.38, height: 27)
+            valueWidth -= chart.width + 8
+            let trace = NSBezierPath()
+            for (i, value) in points.enumerated() {
+                let unit = high > low ? (value - low) / (high - low) : 0.5
+                let point = CGPoint(x: chart.minX + CGFloat(i) * chart.width / CGFloat(points.count - 1), y: chart.maxY - unit * chart.height)
+                if i == 0 { trace.move(to: point) } else { trace.line(to: point) }
+            }
+            trace.lineJoinStyle = .round
+            trace.lineCapStyle = .round
+            trace.lineWidth = 1.8
+            QuicklyStyle.highlight.setStroke()
+            trace.stroke()
+        }
+        line(snapshot.value, y: 29, width: valueWidth, size: 26, muted: false)
+        line(snapshot.detail ?? "", y: 65, width: width, size: 11, muted: true)
     }
 
     private func drawIllustration(_ row: LauncherRow, index: Int, box: NSRect,

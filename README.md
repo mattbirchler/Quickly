@@ -12,7 +12,7 @@ What works today:
 - **Appearance.** Settings → General follows the system by default. Monochrome is the default theme. Type `theme` to customize Quickly or preview a new design with `theme warm paper with serif type`.
 - **Emoji picker.** Control-Command-Space, or type `:` in the launcher. Picks paste into the app in front.
 - **Skills.** Type a request ("turn off my computer in 10 minutes") and choose Ask Claude. Claude Code writes a small script in a locked-down session that can't run anything. You read it on a review card, then run it. Next time, the same kind of request reuses the skill with new values.
-- **Panel skills.** Requests that want something on screen ("a 4-minute tea timer with big green numbers") become a small floating panel drawn with HTML, in a sandbox with no network and no file access.
+- **Panel skills.** Requests that want something on screen ("a 4-minute tea timer with big green numbers") become a small floating panel drawn with HTML, with direct networking off by default.
 - **Skills window.** Browse, run, edit in your own editor, duplicate, export and import skills, and see build and run history.
 
 Quickly only ever launches the `claude` command you installed and signed in to. It never reads your sign-in, and nothing Claude writes runs until you have seen it.
@@ -44,6 +44,12 @@ Press **⌘K** or click the ⌘K button to see actions for the selected result. 
 - Files, web pages, events, emoji, answers, running panels, review cards, and Activity entries offer their own actions. With nothing selected, ⌘K shows Quickly commands.
 
 Type **quit** or **restart** and press Return on **Quit Quickly** or **Restart Quickly**. Both commands are local to the app. Quickly asks first if it would interrupt a running skill, panel, or build.
+
+## Connected skills and widgets
+
+Type **api** to open **Settings → Connections**. Add a service’s public docs URL, API origin and key, select one or more services, then describe the panel or question. Claude Code builds the interface. Quickly manages the credentials in macOS Keychain and asks you to approve reads and confirm each write. Add topics to match launcher questions to an API by name or subject.
+
+A panel that publishes a summary can be pinned from **⌘K → Pin Widget to Home**. Each set of inputs can have its own widget. Use **Home → Pins** to change the order. See the [connected skills guide](docs/connected-skills.md) for examples, supported authentication methods and the PanelKit API.
 
 ## Themes
 

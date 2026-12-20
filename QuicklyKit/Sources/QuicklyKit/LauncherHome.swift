@@ -4,7 +4,7 @@ import Foundation
 /// so a renamed skill or a moved application keeps its place.
 public struct LauncherHome: Codable, Equatable, Sendable {
     public enum Source: String, CaseIterable, Codable, Sendable {
-        case pinned, recent, frequent, installed, running, skills, files, events, sites
+        case pinned, recent, frequent, installed, running, skills, files, events, sites, widgets
 
         public var title: String {
             switch self {
@@ -17,6 +17,7 @@ public struct LauncherHome: Codable, Equatable, Sendable {
             case .files: "Modified files"
             case .events: "Upcoming events"
             case .sites: "Recent websites"
+            case .widgets: "Widgets"
             }
         }
     }
@@ -79,7 +80,7 @@ public struct LauncherHome: Codable, Equatable, Sendable {
             if list { return .compact }
             switch id {
             case .pinned, .skills: return .cards
-            case .events: return .widget
+            case .events, .widgets: return .widget
             case .files, .sites: return .compact
             default: return .grid
             }
@@ -113,6 +114,21 @@ public struct LauncherHome: Codable, Equatable, Sendable {
     public var enabled = true
     public var sections = Source.allCases.map(Section.init)
     public var pins: [String] = []
+    public var widgetIDs: [UUID]?
+
+    public mutating func toggleWidget(_ id: UUID) {
+        if widgetIDs?.contains(id) == true {
+            widgetIDs?.removeAll { $0 == id }
+            return
+        }
+        widgetIDs = [id] + (widgetIDs ?? [])
+        enabled = true
+        if let index = sections.firstIndex(where: { $0.id == .widgets }), !sections[index].enabled {
+            var section = sections.remove(at: index)
+            section.enabled = true
+            sections.insert(section, at: 0)
+        }
+    }
 
     public init() {}
 

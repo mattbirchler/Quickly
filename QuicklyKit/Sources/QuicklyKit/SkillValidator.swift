@@ -42,6 +42,10 @@ public enum SkillValidator {
         if skill.manifest.isPanel {
             // A page can only touch the Mac through its own script, so that is what gets scanned.
             var report = skill.panelScript.map(scan) ?? RiskReport(level: skill.manifest.risk, reasons: [])
+            if let requests = skill.manifest.requests, !requests.isEmpty {
+                report.level = max(report.level, requests.contains { $0.method != .GET } ? .high : .medium)
+                report.reasons.append("Uses " + Set(requests.map(\.connection)).sorted().joined(separator: ", "))
+            }
             if let domains = skill.manifest.network, !domains.isEmpty {
                 report.level = max(report.level, .medium)
                 report.reasons.append("Reaches " + domains.joined(separator: ", "))
@@ -72,6 +76,7 @@ public enum SkillValidator {
     /// the AppleScript into a scratch file. Nil when it's fine.
     public static func syntaxProblem(of skill: Skill) -> String? {
         if skill.manifest.isPanel {
+            if skill.manifest.connected && skill.panelScript != nil { return "Connected panels cannot include run.zsh." }
             // The page itself is checked by loading it, in the app. Here: its script, if it has one.
             return skill.panelScript.flatMap(syntaxProblem)
         }

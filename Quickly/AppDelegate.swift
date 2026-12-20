@@ -122,6 +122,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ActionMenu.shared.show(menu ?? .general(), in: window)
     }
 
+    func showConnections(_ request: String) {
+        Connections.shared.incoming = request
+        Connections.shared.openID = UUID()
+        settings.show()
+    }
+
     func showPreferences(home: Bool) {
         if home { settings.showHome() } else { settings.show() }
     }
