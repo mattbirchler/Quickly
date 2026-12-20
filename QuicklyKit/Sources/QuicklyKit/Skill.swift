@@ -72,12 +72,15 @@ public struct SkillParameter: Codable, Equatable, Sendable {
     public var values: [String]?
     /// How an enum value reads in a sentence: "shutdown" as "Shut down".
     public var labels: [String: String]?
+    /// Short option titles for the review card. The summary always uses labels.
+    public var controlLabels: [String: String]?
     /// Limits for numbers. For a duration, in seconds.
     public var min: Double?
     public var max: Double?
 
     public init(name: String, type: Kind, label: String? = nil, default: SkillValue? = nil, required: Bool? = nil,
-                values: [String]? = nil, labels: [String: String]? = nil, min: Double? = nil, max: Double? = nil) {
+                values: [String]? = nil, labels: [String: String]? = nil, controlLabels: [String: String]? = nil,
+                min: Double? = nil, max: Double? = nil) {
         self.name = name
         self.type = type
         self.label = label
@@ -85,12 +88,43 @@ public struct SkillParameter: Codable, Equatable, Sendable {
         self.required = required
         self.values = values
         self.labels = labels
+        self.controlLabels = controlLabels
         self.min = min
         self.max = max
     }
 
     public var displayLabel: String {
         label ?? name.replacingOccurrences(of: "_", with: " ").capitalized
+    }
+
+    /// Older manifests use sentence fragments for both the summary and the
+    /// picker. Drop only redundant wording that exactly matches the field and
+    /// its values. Never drop a qualifier or guess from an opaque argument.
+    public func controlTitle(for value: String) -> String {
+        let full = labels?[value] ?? value
+        let options = values ?? []
+        func title(_ key: String) -> String {
+            if let short = controlLabels?[key]?.split(whereSeparator: \.isWhitespace).joined(separator: " "),
+               !short.isEmpty { return short }
+            let label = labels?[key] ?? key
+            let field = displayLabel.lowercased()
+            let phrase = label.lowercased()
+            let word = key.lowercased()
+            guard !word.isEmpty, word.allSatisfy(\.isLetter) else { return label }
+            if ["switch to", "set to", "use"].contains(where: { phrase == "\($0) \(word) \(field)" }) {
+                return word.capitalized
+            }
+            if word == "toggle", options.count == 3 {
+                let other = options.filter { $0 != key }.map { $0.lowercased() }
+                if other.count == 2, [other, Array(other.reversed())].contains(where: {
+                    phrase == "toggle \($0[0]) and \($0[1]) \(field)"
+                }) { return "Toggle" }
+            }
+            return label
+        }
+        let titles = options.map { title($0).lowercased() }
+        guard Set(titles).count == options.count else { return full }
+        return title(value)
     }
 
     /// Turns a value from Claude, the router or a text field into this

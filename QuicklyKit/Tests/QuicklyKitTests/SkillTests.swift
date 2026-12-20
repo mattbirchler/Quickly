@@ -39,6 +39,43 @@ private func skill(_ script: String, manifest: SkillManifest = power, in folder:
         #expect(manifest.countdownSeconds(for: ["minutes": .integer(10)]) == 600)
     }
 
+    @Test func legacyChoiceTitlesKeepFullSummariesAndRawValues() throws {
+        let mode = SkillParameter(name: "mode", type: .choice, label: "Mode", values: ["toggle", "dark", "light"],
+                                  labels: ["toggle": "Toggle dark and light mode", "dark": "Switch to dark mode",
+                                           "light": "Switch to light mode"])
+        #expect(mode.values?.map(mode.controlTitle) == ["Toggle", "Dark", "Light"])
+        var manifest = power
+        manifest.parameters = [mode]
+        manifest.summaryTemplate = "{mode} on this Mac"
+        let checked = try manifest.validate(["mode": .string("dark")]).get()
+        #expect(manifest.summary(for: checked) == "Switch to dark mode on this Mac")
+        #expect(manifest.environment(for: checked)["ARG_MODE"] == "dark")
+        #expect(power.parameters[0].controlTitle(for: "shutdown") == "Shut down")
+    }
+
+    @Test func controlTitlesAreOptionalAndMustBeDistinct() throws {
+        let json = #"""
+        {"name":"scope","type":"enum","values":["all","some"],"labels":{"all":"Export all records","some":"Export selected records"},
+         "controlLabels":{"all":"All","some":"Selected"}}
+        """#
+        var scope = try JSONDecoder().decode(SkillParameter.self, from: Data(json.utf8))
+        #expect(scope.controlTitle(for: "some") == "Selected")
+        #expect(scope.describe(.string("some")) == "Export selected records")
+        #expect(try JSONDecoder().decode(SkillParameter.self, from: JSONEncoder().encode(scope)) == scope)
+        scope.controlLabels = ["some": "   "]
+        #expect(scope.controlTitle(for: "some") == "Export selected records")
+        scope.controlLabels = ["all": "Export", "some": "export"]
+        #expect(scope.controlTitle(for: "all") == "Export all records")
+        #expect(scope.controlTitle(for: "some") == "Export selected records")
+    }
+
+    @Test func legacyChoiceTitlesNeverDropQualifiers() {
+        let action = SkillParameter(name: "mode", type: .choice, values: ["fast", "safe"],
+                                    labels: ["fast": "Use fast mode and overwrite files", "safe": "Use safe mode"])
+        #expect(action.controlTitle(for: "fast") == "Use fast mode and overwrite files")
+        #expect(action.controlTitle(for: "safe") == "Safe")
+    }
+
     @Test func validatesAndFillsDefaults() throws {
         let checked = try power.validate(["minutes": .string("40")]).get()
         #expect(checked == ["action": .string("shutdown"), "minutes": .integer(40)])

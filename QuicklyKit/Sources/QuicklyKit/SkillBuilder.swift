@@ -218,6 +218,9 @@ public enum SkillBuilder {
     - Parameter names: lowercase letters, digits and underscores. Types: string, integer, number, boolean, enum, duration \
     (the script receives seconds), file, folder, app (a bundle identifier). Optional fields: label, default, required, min, max, \
     and for an enum: values, plus labels that say how each value reads at the start of a sentence.
+    - Keep parameter labels brief and omit instructions from them. For enum choices with long sentence labels, \
+    also provide controlLabels keyed by value. Use distinct one- or two-word titles that preserve the meaning, \
+    e.g. {"toggle":"Toggle","dark":"Dark","light":"Light"} for a Mode control. Keep important consequences explicit.
     - summaryTemplate is the sentence shown before a run, with {name} for each parameter. Write it so it reads well with the labels.
     - examples: four to eight things a person might type that should lead to this skill, with different values and wording.
     - longRunning.countdownFrom: only for a skill that waits before acting; name the parameter that holds the delay. Leave \

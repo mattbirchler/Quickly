@@ -20,6 +20,13 @@ enum DebugCommands {
         isInstalled = true
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         #if DEBUG
+        // Preview a saved skill by ID without asking Claude or running it.
+        listen("reviewskill") {
+            let id = (try? String(contentsOf: folder.appendingPathComponent("type.txt"), encoding: .utf8)) ?? ""
+            if let skill = SkillCenter.shared.skills.first(where: { $0.id == id.trimmingCharacters(in: .newlines) }) {
+                ReviewWindowController.shared.show(skill: skill)
+            }
+        }
         if CommandLine.arguments.contains("--speech-fixture") {
             Dictation.testAudio = folder.appendingPathComponent("speech.wav")
             listen("holddown") { launcher.shortcutPressed(at: CACurrentMediaTime()) }

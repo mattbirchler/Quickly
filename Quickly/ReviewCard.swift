@@ -115,7 +115,7 @@ final class ReviewWindowController: NSObject, NSWindowDelegate {
         if let front = NSWorkspace.shared.frontmostApplication, front != .current { previousApp = front }
         let host = NSHostingController(rootView: ReviewView(model: model, actions: self))
         host.sizingOptions = [.preferredContentSize]
-        // A card in the launcher's own style: glass, no title bar, driven from the keyboard.
+        // The card has no title bar and takes its own keyboard focus.
         let window = ReviewPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel, .fullSizeContentView], backing: .buffered, defer: false)
         window.contentViewController = host
         window.onKey = { [weak self] event in self?.handleKey(event) ?? false }
@@ -142,7 +142,7 @@ final class ReviewWindowController: NSObject, NSWindowDelegate {
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         window.orderFrontRegardless()
         window.makeKey()
-        // Once the glass has drawn, the shadow can take its rounded shape.
+        // Once the card has drawn, the shadow can take its rounded shape.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak window] in window?.invalidateShadow() }
     }
 
@@ -291,14 +291,14 @@ final class ReviewPanel: NSPanel {
     }
 }
 
-/// A choice that works from the keyboard: Tab reaches it, the arrow keys
-/// change it. A few values show side by side; more than that step through.
+/// Keep short choices on one line. Measure every title at the selected weight
+/// so changing selection never changes the layout. Longer phrases get rows.
 private struct ChoiceControl: View {
+    let parameter: SkillParameter
     let values: [String]
     let labels: [String: String]?
     @Binding var selection: String
     let isFocused: Bool
-    private var selectedInk: Color { QuicklyStyle.canvas }
 
     private func label(_ value: String) -> String { labels?[value] ?? value }
 
@@ -311,38 +311,75 @@ private struct ChoiceControl: View {
     var body: some View {
         Group {
             if values.count <= 5 {
-                HStack(spacing: 2) {
-                    ForEach(values, id: \.self) { value in
-                        let isOn = value == selection
-                        Text(label(value))
-                            .font(.system(size: 13, weight: isOn ? .semibold : .regular))
-                            .foregroundStyle(isOn && isFocused ? selectedInk : Color.primary)
-                            .padding(.horizontal, 11)
-                            .padding(.vertical, 4)
-                            .background(isOn ? (isFocused ? QuicklyStyle.accent : Color.primary.opacity(0.14)) : Color.clear, in: RoundedRectangle(cornerRadius: 7))
-                            .contentShape(RoundedRectangle(cornerRadius: 7))
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 2) {
+                        ForEach(values, id: \.self) { value in
+                            let title = parameter.type == .choice ? parameter.controlTitle(for: value) : label(value)
+                            Text(title)
+                                .font(.system(size: 13, weight: .semibold))
+                                .fixedSize()
+                                .padding(.horizontal, 11)
+                                .frame(minWidth: 54, maxWidth: .infinity, minHeight: 29)
+                                .foregroundStyle(selection == value ? QuicklyStyle.canvas : QuicklyStyle.ink)
+                                .background(selection == value ? QuicklyStyle.accent : Color.clear, in: RoundedRectangle(cornerRadius: 7))
+                                .contentShape(Rectangle())
+                                .onTapGesture { selection = value }
+                                .help(label(value))
+                        }
+                    }
+                    VStack(spacing: 2) {
+                        ForEach(values, id: \.self) { value in
+                            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                Image(systemName: selection == value ? "checkmark.circle.fill" : "circle")
+                                Text(label(value)).fixedSize(horizontal: false, vertical: true)
+                                Spacer(minLength: 0)
+                            }
+                            .font(.system(size: 13, weight: .medium))
+                            .padding(.horizontal, 10).padding(.vertical, 7)
+                            .background(selection == value ? QuicklyStyle.selection : Color.clear, in: RoundedRectangle(cornerRadius: 7))
+                            .contentShape(Rectangle())
                             .onTapGesture { selection = value }
+                        }
                     }
                 }
             } else {
-                HStack(spacing: 8) {
-                    Image(systemName: "chevron.left").font(.system(size: 10, weight: .bold)).foregroundStyle(QuicklyStyle.secondary)
-                        .contentShape(Rectangle()).onTapGesture { step(-1) }
-                    Text(selection.isEmpty ? "Choose" : label(selection))
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(isFocused ? selectedInk : Color.primary)
-                        .frame(minWidth: 70)
-                    Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold)).foregroundStyle(QuicklyStyle.secondary)
-                        .contentShape(Rectangle()).onTapGesture { step(1) }
+                Menu {
+                    ForEach(values, id: \.self) { value in
+                        Button { selection = value } label: {
+                            if selection == value { Label(label(value), systemImage: "checkmark") }
+                            else { Text(label(value)) }
+                        }
+                    }
+                } label: {
+                    HStack {
+                        Text(selection.isEmpty ? "Choose…" : label(selection))
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer()
+                        Image(systemName: "chevron.up.chevron.down").font(.caption)
+                    }
                 }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4)
-                .background(isFocused ? QuicklyStyle.accent : Color.clear, in: RoundedRectangle(cornerRadius: 7))
+                .menuStyle(.button).menuIndicator(.hidden)
+                .buttonStyle(ActionStyle(kind: .quiet))
             }
         }
-        .padding(2)
-        .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 7))
-        .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(QuicklyStyle.accent.opacity(isFocused ? 0.6 : 0), lineWidth: 2).padding(-2))
+        .padding(3)
+        .background(QuicklyStyle.ink.opacity(0.055), in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10)
+            .strokeBorder(isFocused ? QuicklyStyle.accent.opacity(0.44) : QuicklyStyle.line))
+    }
+}
+
+/// Key equivalents sit next to their actions so the card needs no legend.
+private struct KeyHint: View {
+    let keys: String
+    init(_ keys: String) { self.keys = keys }
+
+    var body: some View {
+        Text(keys)
+            .font(.system(size: 11, weight: .medium))
+            .opacity(0.8)
+            .fixedSize()
+            .accessibilityHidden(true)
     }
 }
 
@@ -362,11 +399,14 @@ private struct ReviewView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     header
-                    if !manifest.parameters.isEmpty { arguments.groupPanel() }
-                    facts
+                    if !manifest.parameters.isEmpty { arguments }
+                    HStack(alignment: .firstTextBaseline, spacing: 14) {
+                        facts.frame(maxWidth: .infinity, alignment: .leading)
+                        disclosure
+                    }
                     preview
                     if !model.changes.isEmpty { diff }
-                    script
+                    if model.showsScript { script }
                     otherFiles
                     if model.isDraft { changes }
                 }
@@ -381,25 +421,19 @@ private struct ReviewView: View {
             Divider().opacity(0.6)
             buttons
                 .padding(.horizontal, 24)
-                .padding(.top, 14)
-                .padding(.bottom, 8)
-            Text(hints)
-                .font(.system(size: 10.5))
-                .foregroundStyle(QuicklyStyle.secondary)
-                .frame(maxWidth: .infinity, alignment: .trailing)
-                .padding(.horizontal, 24)
-                .padding(.bottom, 12)
-                .accessibilityHidden(true)
+                .padding(.vertical, 14)
+                .background { Rectangle().fill(QuicklyStyle.ink.opacity(0.025)) }
         }
         .foregroundStyle(QuicklyStyle.ink)
         .tint(QuicklyStyle.accent)
         .buttonStyle(ActionStyle())
         .toggleStyle(SwitchStyle())
         .frame(width: 600)
-        .background(QuicklyStyle.canvas, in: RoundedRectangle(cornerRadius: 22))
+        .background(QuicklyStyle.canvas)
+        .clipShape(RoundedRectangle(cornerRadius: 22))
         .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(QuicklyStyle.line))
         // The window draws no shadow of its own: a borderless window's shadow is square.
-        // This one follows the card, and is cut away behind it so it can't darken the glass.
+        // This one follows the card, and is cut away behind it so it can't darken the card.
         .background {
             RoundedRectangle(cornerRadius: 22)
                 .fill(.black)
@@ -422,46 +456,62 @@ private struct ReviewView: View {
         .onChange(of: model.feedbackFocusTick) { feedbackFocused = true }
     }
 
-    private var hints: String {
-        var parts = ["tab  Next field", "← →  Change a choice", "⌘D  " + (manifest.isPanel ? "Source" : "Script")]
-        if !model.isImport { parts.append("⌘T  Trust") }
-        if model.isDraft && !model.isImport { parts += ["⌘L  Ask for changes", "⌘S  Save"] }
-        parts.append("esc  Close")
-        return parts.joined(separator: "     ")
-    }
-
     private var header: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Label(model.isImport ? "Shared skill: \(manifest.title)" : model.kind == .fix ? "Fix for \(manifest.title)" : model.kind == .extend ? "Updated skill: \(manifest.title)"
-                 : model.isDraft ? "New skill: \(manifest.title)" : manifest.title, systemImage: model.isImport ? "square.and.arrow.down" : manifest.isPanel ? "macwindow" : "terminal")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(QuicklyStyle.secondary)
-            Text(model.summary)
-                .font(.system(size: 22, weight: .semibold))
-                .fixedSize(horizontal: false, vertical: true)
-            if !model.notes.isEmpty {
-                Text(model.notes)
-                    .font(.system(size: 13))
-                    .foregroundStyle(QuicklyStyle.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+        HStack(alignment: .center, spacing: 12) {
+            Image(systemName: model.isImport ? "square.and.arrow.down" : manifest.isPanel ? "macwindow" : "terminal")
+                .font(.system(size: 18, weight: .medium))
+                .frame(width: 38, height: 38)
+                .plate(radius: 10)
+                .accessibilityHidden(true)
+                .help(manifest.title)
+            VStack(alignment: .leading, spacing: 4) {
+                if model.isImport || model.isDraft {
+                    let status = model.isImport ? "Shared skill" : model.kind == .fix ? "Proposed fix"
+                        : model.kind == .extend ? "Updated skill" : "New skill"
+                    Text(status + "  ·  " + manifest.title)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(QuicklyStyle.secondary)
+                }
+                let summary = model.summary
+                Text(summary.isEmpty ? manifest.title : summary)
+                    .font(.system(size: 20, weight: .semibold))
+                    .accessibilityAddTraits(.isHeader)
+                if !model.notes.isEmpty {
+                    Text(model.notes)
+                        .font(.system(size: 13))
+                        .foregroundStyle(QuicklyStyle.secondary)
+                }
             }
+            .fixedSize(horizontal: false, vertical: true)
         }
     }
 
     private var arguments: some View {
-        Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 8) {
+        // Keep related fields aligned. When a prompt needs more than a
+        // short label column, put the labels above the inputs as a group.
+        let labelWidth: CGFloat = 108
+        let font = NSFont.systemFont(ofSize: 13, weight: .medium)
+        let stacked = manifest.parameters.contains {
+            ($0.displayLabel as NSString).size(withAttributes: [.font: font]).width > labelWidth
+        }
+        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+                             : AnyLayout(HStackLayout(alignment: .center, spacing: 12))
+        return VStack(alignment: .leading, spacing: stacked ? 14 : 10) {
             ForEach(manifest.parameters, id: \.name) { parameter in
-                GridRow {
+                layout {
                     Text(parameter.displayLabel)
-                        .foregroundStyle(QuicklyStyle.secondary)
-                        .gridColumnAlignment(.trailing)
-                    VStack(alignment: .leading, spacing: 3) {
+                        .fontWeight(.medium)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(width: stacked ? nil : labelWidth, alignment: .leading)
+                    VStack(alignment: .leading, spacing: 4) {
                         control(for: parameter)
                         if let problem = model.problem(for: parameter) {
                             Label(problem, systemImage: "exclamationmark.circle.fill")
                                 .font(.system(size: 11, weight: .medium))
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
         }
@@ -486,7 +536,6 @@ private struct ReviewView: View {
         default:
             TextField(parameter.default.map(parameter.describe) ?? (parameter.type == .duration ? "40 minutes" : ""), text: text)
                 .inputStyle()
-                .frame(maxWidth: 320)
                 .focused($focusedParameter, equals: parameter.name)
                 .accessibilityLabel(parameter.displayLabel)
         }
@@ -509,8 +558,10 @@ private struct ReviewView: View {
     }
 
     private func choice(_ parameter: SkillParameter, values: [String], labels: [String: String]?, text: Binding<String>) -> some View {
-        let control = ChoiceControl(values: values, labels: labels, selection: text, isFocused: focusedParameter == parameter.name)
+        let control = ChoiceControl(parameter: parameter, values: values, labels: labels, selection: text, isFocused: focusedParameter == parameter.name)
         return control
+            .onChange(of: text.wrappedValue) { _, _ in focusedParameter = parameter.name }
+            .help("Use ← and → to change the choice. Tab moves to the next field.")
             .focusable(interactions: .edit)
             .focused($focusedParameter, equals: parameter.name)
             .focusEffectDisabled()
@@ -519,6 +570,7 @@ private struct ReviewView: View {
             .onKeyPress(.space) { control.step(1); return .handled }
             .accessibilityElement()
             .accessibilityLabel(parameter.displayLabel)
+            .accessibilityHint("Use the left and right arrows to change the selection.")
             .accessibilityValue(labels?[text.wrappedValue] ?? text.wrappedValue)
             .accessibilityAdjustableAction { direction in control.step(direction == .increment ? 1 : -1) }
     }
@@ -534,7 +586,11 @@ private struct ReviewView: View {
             }
             if !manifest.permissions.isEmpty || manifest.needsAdmin {
                 Label {
-                    Text("macOS may ask you to allow: " + (manifest.permissions + (manifest.needsAdmin ? ["your administrator password"] : [])).joined(separator: ", "))
+                    let permissions = manifest.permissions.map { permission in
+                        let prefix = "Automation: "
+                        return permission.hasPrefix(prefix) ? "Automation access to " + permission.dropFirst(prefix.count) : permission
+                    }
+                    Text("May request " + (permissions + (manifest.needsAdmin ? ["your administrator password"] : [])).joined(separator: ", "))
                 } icon: {
                     Image(systemName: "lock.shield")
                 }
@@ -552,6 +608,7 @@ private struct ReviewView: View {
             }
         }
         .font(.system(size: 12))
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     /// The real page, with the card's arguments, and quickly.run switched off.
@@ -565,8 +622,6 @@ private struct ReviewView: View {
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(QuicklyStyle.secondary)
                 ZStack {
-                    // A transparent panel floats over whatever is behind it, so show it over something.
-                    QuicklyStyle.subtle
                     PanelPreview(skill: model.skill, arguments: checked)
                         .frame(width: size.width, height: size.height)
                         .clipShape(RoundedRectangle(cornerRadius: manifest.panel?.transparent == true ? 0 : 14))
@@ -614,37 +669,38 @@ private struct ReviewView: View {
         }
     }
 
+    private var disclosure: some View {
+        Button {
+            model.showsScript.toggle()
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 9, weight: .bold))
+                    .rotationEffect(.degrees(model.showsScript ? 90 : 0))
+                Text(manifest.isPanel ? "Source" : "Script")
+                KeyHint("⌘D")
+            }
+        }
+        .buttonStyle(ActionStyle(kind: .quiet))
+        .fixedSize()
+        .help(manifest.entry)
+        .accessibilityLabel(model.showsScript ? "Hide source" : "Show source")
+    }
+
     private var script: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Button {
-                model.showsScript.toggle()
-            } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 9, weight: .bold))
-                        .rotationEffect(.degrees(model.showsScript ? 90 : 0))
-                    Text(manifest.isPanel ? "Source" : "Script")
-                        .font(.system(size: 12, weight: .semibold))
-                    Text(manifest.entry)
-                        .font(.system(size: 11, design: .monospaced))
-                        .foregroundStyle(QuicklyStyle.secondary)
-                }
-                .contentShape(Rectangle())
+            Text(manifest.entry)
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundStyle(QuicklyStyle.secondary)
+            ScrollView {
+                Text(ScriptColors.attributed(model.skill.script.trimmingCharacters(in: .newlines)))
+                    .font(.system(size: 11.5, design: .monospaced))
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(10)
             }
-            .buttonStyle(.plain)
-            .foregroundStyle(QuicklyStyle.secondary)
-            .accessibilityLabel(model.showsScript ? "Hide the script" : "Show the script")
-            if model.showsScript {
-                ScrollView {
-                    Text(ScriptColors.attributed(model.skill.script.trimmingCharacters(in: .newlines)))
-                        .font(.system(size: 11.5, design: .monospaced))
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(10)
-                }
-                .frame(height: min(manifest.isPanel ? 150 : 230, max(74, CGFloat(model.skill.script.split(separator: "\n").count) * 16 + 24)))
-                .plate()
-            }
+            .frame(height: min(manifest.isPanel ? 150 : 230, max(74, CGFloat(model.skill.script.split(separator: "\n").count) * 16 + 24)))
+            .plate()
         }
     }
 
@@ -672,7 +728,7 @@ private struct ReviewView: View {
 
     private var changes: some View {
         HStack(spacing: 8) {
-            TextField("Want something different? Tell Claude what to change.", text: $model.feedback)
+            TextField("Tell Claude what to change   ⌘L", text: $model.feedback)
                 .inputStyle()
                 .focused($feedbackFocused)
                 .onSubmit { actions.sendFeedback() }
@@ -687,39 +743,51 @@ private struct ReviewView: View {
         return false
     }
 
+    private var cancelButton: some View {
+        Button(action: actions.cancel) {
+            HStack(spacing: 8) { Text("Cancel"); KeyHint("esc") }
+        }
+    }
+
     private var buttons: some View {
         HStack(spacing: 8) {
             if model.isImport {
-                Text(model.replacesExisting ? "You already have a skill with this id." : "It will ask before every run.")
+                Text(model.replacesExisting ? "A skill with this ID already exists." : "Asks before every run.")
                     .font(.system(size: 12))
                     .foregroundStyle(QuicklyStyle.secondary)
-                Spacer()
-                Button("Cancel  esc") { actions.cancel() }
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                cancelButton
                 if model.replacesExisting {
                     Button("Replace Mine") { actions.addImport(replacing: true) }
                 }
-                Button(model.replacesExisting ? "Add as a Copy" : "Add Skill") { actions.addImport(replacing: false) }
-                    .buttonStyle(ActionStyle(kind: .primary))
+                Button {
+                    actions.addImport(replacing: false)
+                } label: {
+                    HStack { Text(model.replacesExisting ? "Add as a Copy" : "Add Skill"); KeyHint("⌘↩") }
+                }
+                .buttonStyle(ActionStyle(kind: .primary))
+                .fixedSize()
             } else {
+                Toggle(isOn: $model.trust) {
+                    HStack(spacing: 6) { Text("Trust skill"); KeyHint("⌘T").foregroundStyle(QuicklyStyle.secondary) }
+                }
+                .help("A trusted skill runs after a short countdown, without this card. Any change to the skill turns trust off again.")
+                Spacer(minLength: 0)
                 if model.isDraft {
                     Button("Discard", role: .destructive) { actions.discard() }
-                }
-                Toggle("Trust skill  ⌘T", isOn: $model.trust)
-                    .help("A trusted skill runs after a short countdown, without this card. Any change to the skill turns trust off again.")
-                Spacer()
-                if model.isDraft {
-                    Button(model.kind == .fix ? "Save Fix" : "Save Without Running") { actions.save() }
-                } else {
-                    Button("Cancel  esc") { actions.cancel() }
+                        .help("Discard this draft (⇧⌘Delete)")
+                    Button(action: actions.save) {
+                        HStack { Text(model.kind == .fix ? "Save Fix" : "Save Without Running"); KeyHint("⌘S") }
                     }
-                Button {
-                    actions.run()
-                } label: {
-                    Text(model.kind == .fix ? "Run Again  ⌘↩" : "Run  ⌘↩")
+                } else {
+                    cancelButton
+                }
+                Button(action: actions.run) {
+                    HStack(spacing: 8) { Text(model.kind == .fix ? "Run Again" : "Run"); KeyHint("⌘↩") }
                 }
                 .buttonStyle(ActionStyle(kind: .primary))
                 .disabled(!canRun)
-                .accessibilityLabel("Run")
             }
         }
     }
