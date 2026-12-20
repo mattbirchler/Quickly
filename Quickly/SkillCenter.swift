@@ -46,7 +46,7 @@ struct RunRecord: Codable {
     var code: String?
     var detail: String?
     var logTail: [String]
-    /// True when a trusted skill started after its countdown, with no press of Run.
+    /// True when a trusted skill ran without a review card.
     var startedByItself: Bool?
     var exitCode: Int32?
 }
@@ -95,7 +95,7 @@ final class ActiveRun {
 /// Owns the skills library, the build jobs and the running skills.
 ///
 /// The rule everything here keeps: a build only writes files, and a skill
-/// runs after approval on the card or a verified trusted countdown.
+/// runs after approval on the card or a fresh check of its trust and inputs.
 final class SkillCenter {
     static let shared = SkillCenter()
     static let maxBuilds = 2
@@ -245,6 +245,7 @@ final class SkillCenter {
             if let problem = SkillValidator.syntaxProblem(of: skill) { reasons[skill.id] = problem }
         }
         brokenReasons = reasons
+        SkillShortcuts.shared.sync(skills)
     }
 
     private func saveStates() {
@@ -292,6 +293,7 @@ final class SkillCenter {
     func delete(_ skill: Skill) {
         do { try store.delete(id: skill.id) } catch { return }
         HomeStore.shared.removePinEverywhere("skill:" + skill.id)
+        SkillShortcuts.shared.clear(skill.id)
         trusted[skill.id] = nil
         saveTrust()
         reloadSkills()
@@ -650,7 +652,7 @@ final class SkillCenter {
     // MARK: Running
 
     /// Runs a skill. Called when Run is pressed on the review card, or when
-    /// a trusted skill's countdown ends, with arguments that passed the
+    /// a trusted skill is invoked, with arguments that passed the
     /// manifest's checks.
     func run(_ skill: Skill, arguments: [String: SkillValue], startedByItself: Bool = false, privateInput: Bool = false) {
         guard case .success(let checked) = skill.manifest.validate(arguments) else { return }
@@ -830,7 +832,7 @@ final class SkillCenter {
 
     /// Before a trusted skill runs by itself on the on-device model's word,
     /// Claude is asked the same question. Only when both say the same skill
-    /// with the same arguments does the countdown start. Offline (fallback
+    /// with the same arguments does the skill run. Offline (fallback
     /// off) the on-device answer stands, after the app's own checks.
     func isConfirmed(_ request: String, skillID: String, arguments: [String: SkillValue]) async -> Bool {
         guard usesClaudeFallback else { return true }
@@ -884,7 +886,7 @@ final class SkillCenter {
     /// choose the skill. Unresolved requests still go through the card.
     func launch(_ skill: Skill, request: String = "", review: Bool = false) {
         let args = skill.manifest.directArguments(for: request, selected: true)
-        if !review, let args, runAfterCountdown(skill, arguments: args, confidence: 1, direct: true) { return }
+        if !review, let args, runIfTrusted(skill, arguments: args, confidence: 1, direct: true) { return }
         ReviewWindowController.shared.show(skill: skill, arguments: args ?? [:])
     }
 
@@ -895,35 +897,29 @@ final class SkillCenter {
             skill.manifest.directArguments(for: request, selected: false).map { (skill, $0) }
         }
         guard matches.count == 1, let (skill, args) = matches.first else { return false }
-        return runAfterCountdown(skill, arguments: args, confidence: 1, direct: true)
+        return runIfTrusted(skill, arguments: args, confidence: 1, direct: true)
     }
 
-    func runAfterCountdown(_ skill: Skill, arguments: [String: SkillValue], confidence: Double, direct: Bool = false) -> Bool {
-        guard isTrusted(skill), brokenReasons[skill.id] == nil else { return false }
-        let risk = SkillValidator.scan(skill).level
-        let preferences = ReviewModel.preferences(for: skill)
-        guard let checked = skill.manifest.automaticArguments(arguments, remembered: preferences, risk: risk,
-                                                             confidence: confidence, direct: direct) else { return false }
-        let risky = risk == .high
-        let summary = skill.manifest.summary(for: checked)
-        let start: () -> Void = { [weak self] in
-            guard let self else { return }
-            // An editor or a trust change can race the countdown. Check the
-            // files the runner will actually open, not the cached script.
-            guard case .success(let fresh) = SkillStore.read(skill.folder),
-                  fresh.manifest == skill.manifest, fresh.files == skill.files, isTrusted(fresh) else {
-                ToastCenter.shared.show(Toast(symbol: "hand.raised", title: "Run cancelled",
-                                              message: "The skill or its trust changed. Review it before running."))
-                return
-            }
-            run(fresh, arguments: checked, startedByItself: true)
+    func trustedArguments(for skill: Skill, arguments: [String: SkillValue], confidence: Double, direct: Bool) -> [String: SkillValue]? {
+        guard isTrusted(skill), brokenReasons[skill.id] == nil else { return nil }
+        return skill.manifest.automaticArguments(arguments, remembered: ReviewModel.preferences(for: skill),
+                                                 risk: SkillValidator.scan(skill).level, confidence: confidence, direct: direct)
+    }
+
+    /// Returns false if the caller should continue to manual review.
+    func runIfTrusted(_ skill: Skill, arguments: [String: SkillValue], confidence: Double, direct: Bool = false) -> Bool {
+        guard let checked = trustedArguments(for: skill, arguments: arguments, confidence: confidence, direct: direct) else { return false }
+        // The folder watcher can lag behind an external edit. Check the
+        // actual files before running anything without a review card.
+        guard case .success(let fresh) = SkillStore.read(skill.folder),
+              fresh.manifest == skill.manifest, fresh.files == skill.files, isTrusted(fresh) else {
+            reloadSkills()
+            changed()
+            ToastCenter.shared.show(Toast(symbol: "hand.raised", title: "Run cancelled",
+                                          message: "The skill changed. Review it before running."))
+            return true
         }
-        ToastCenter.shared.show(Toast(
-            symbol: risky ? "exclamationmark.triangle.fill" : "bolt.fill", title: summary, message: "Click to review  ·  ⌘Esc cancels",
-            duration: risky ? 10 : 3,
-            onClick: { ReviewWindowController.shared.show(skill: skill, arguments: checked) },
-            action: .init(label: "Run now", handler: start),
-            countsDown: true, isWarning: risky, onExpire: start))
+        run(fresh, arguments: checked, startedByItself: true)
         return true
     }
 

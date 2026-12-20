@@ -104,22 +104,9 @@ private struct SettingsView: View {
         _tone = State(initialValue: emoji.defaultTone)
     }
 
-    /// Both shortcuts stand down while one is being recorded, so pressing
-    /// the other's keys records them instead of opening the launcher.
-    private func suspendShortcuts() {
-        hotkeys.suspend()
-        emojiHotkeys.suspend()
-    }
-
-    private func resumeShortcuts() {
-        hotkeys.resume()
-        emojiHotkeys.resume()
-    }
-
     /// - Returns: a note to show when the shortcut couldn't be used, or "".
     private func record(_ new: KeyCombo, for center: HotkeyCenter, other: HotkeyCenter, otherName: String) -> String {
-        defer { resumeShortcuts() }
-        if new.display == "⌘D" { return "⌘D starts dictation in Quickly." }
+        if let problem = SkillShortcuts.shared.conflict(new) { return problem }
         if new == other.combo { return "\(new.display) already opens \(otherName)." }
         return center.change(to: new) ? "" : "\(new.display) is in use by another app."
     }
@@ -279,7 +266,7 @@ private struct SettingsView: View {
     @ViewBuilder private var general: some View {
         section("Launcher") {
             SettingRow("Open Quickly") {
-                ShortcutRecorder(combo: combo, onStart: suspendShortcuts, onCancel: resumeShortcuts) { new in
+                ShortcutRecorder(combo: combo) { new in
                     hotkeyNote = record(new, for: hotkeys, other: emojiHotkeys, otherName: "the emoji picker")
                     combo = hotkeys.combo
                 }
@@ -351,7 +338,7 @@ private struct SettingsView: View {
     @ViewBuilder private var emojiSettings: some View {
         section("Picker") {
             SettingRow("Open the emoji picker") {
-                ShortcutRecorder(combo: emojiCombo, onStart: suspendShortcuts, onCancel: resumeShortcuts) { new in
+                ShortcutRecorder(combo: emojiCombo) { new in
                     emojiHotkeyNote = record(new, for: emojiHotkeys, other: hotkeys, otherName: "Quickly")
                     emojiCombo = emojiHotkeys.combo
                 }
@@ -413,7 +400,7 @@ private struct SettingsView: View {
                     loadTrusted()
                 }
             }
-            note("Trusted skills run after a short countdown. Editing a skill turns trust off.")
+            note("Trusted skills run immediately when their inputs are ready. Editing a skill turns trust off.")
         }
     }
 
@@ -477,97 +464,5 @@ private struct SettingsView: View {
             checkResult = ClaudeService.describe(await ClaudeService.shared.check())
             isChecking = false
         }
-    }
-}
-
-/// A button that shows a shortcut and, once clicked, takes the next key
-/// combination pressed as the new one.
-private struct ShortcutRecorder: NSViewRepresentable {
-    let combo: KeyCombo
-    let onStart: () -> Void
-    let onCancel: () -> Void
-    let onChange: (KeyCombo) -> Void
-
-    func makeNSView(context: Context) -> RecorderButton {
-        let button = RecorderButton()
-        button.update(combo: combo, onStart: onStart, onCancel: onCancel, onChange: onChange)
-        return button
-    }
-
-    func sizeThatFits(_ proposal: ProposedViewSize, nsView: RecorderButton, context: Context) -> CGSize? {
-        nsView.intrinsicContentSize
-    }
-
-    func updateNSView(_ button: RecorderButton, context: Context) {
-        button.update(combo: combo, onStart: onStart, onCancel: onCancel, onChange: onChange)
-    }
-}
-
-final class RecorderButton: NSButton {
-    private var combo = KeyCombo.optionSpace
-    private var onStart: () -> Void = {}
-    private var onCancel: () -> Void = {}
-    private var onChange: (KeyCombo) -> Void = { _ in }
-    private var monitor: Any?
-
-    func update(combo: KeyCombo, onStart: @escaping () -> Void, onCancel: @escaping () -> Void, onChange: @escaping (KeyCombo) -> Void) {
-        self.combo = combo
-        self.onStart = onStart
-        self.onCancel = onCancel
-        self.onChange = onChange
-        isBordered = false
-        font = .systemFont(ofSize: 13, weight: .medium)
-        toolTip = "Click to record a shortcut"
-        target = self
-        action = #selector(toggleRecording)
-        if monitor == nil { title = combo.display }
-        setAccessibilityLabel("Record shortcut, currently " + combo.display)
-    }
-
-    override var intrinsicContentSize: NSSize {
-        NSSize(width: max(96, super.intrinsicContentSize.width + 22), height: 30)
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 7, yRadius: 7)
-        NSColor.labelColor.withAlphaComponent(monitor == nil ? 0.06 : 0.15).setFill()
-        path.fill()
-        NSColor.labelColor.withAlphaComponent(0.12).setStroke()
-        path.stroke()
-        super.draw(dirtyRect)
-    }
-
-    @objc private func toggleRecording() {
-        if monitor != nil { return stop(cancelled: true) }
-        title = "Type a shortcut"
-        onStart()
-        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self else { return event }
-            let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
-            if event.keyCode == 53, flags.isEmpty {
-                stop(cancelled: true)
-            } else if !flags.subtracting(.shift).isEmpty {
-                // A shortcut needs Command, Option or Control, or it would
-                // swallow ordinary typing everywhere.
-                let new = KeyCombo(keyCode: event.keyCode, flags: flags)
-                stop(cancelled: false)
-                onChange(new)
-            } else {
-                NSSound.beep()
-            }
-            return nil
-        }
-    }
-
-    private func stop(cancelled: Bool) {
-        if let monitor { NSEvent.removeMonitor(monitor) }
-        monitor = nil
-        title = combo.display
-        if cancelled { onCancel() }
-    }
-
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        if window == nil, monitor != nil { stop(cancelled: true) }
     }
 }

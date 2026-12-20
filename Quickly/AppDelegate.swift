@@ -75,6 +75,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         emojiHotkeys = HotkeyCenter(key: "emojiHotkey", default: .controlCommandSpace) { [weak self] time in
             self?.launcher.toggle(.emoji, at: time)
         }
+        SkillShortcuts.shared.connect(launcher: hotkeys, emoji: emojiHotkeys) { [weak self] skill in
+            self?.launcher.hide()
+            SkillCenter.shared.launch(skill)
+        }
         settings = SettingsWindowController(hotkeys: hotkeys, emojiHotkeys: emojiHotkeys, emoji: emoji)
         launcher.onHome = { [weak self] in self?.settings.showHome() }
         launcher.onTheme = { [weak self] request in self?.settings.showTheme(request) }

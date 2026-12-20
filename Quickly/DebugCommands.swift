@@ -199,12 +199,12 @@ enum DebugCommands {
             log("card key=\(window?.isKeyWindow ?? false) active=\(NSApp.isActive) responder=\(String(describing: window?.firstResponder).prefix(60))")
         }
         listen("toastdismiss") { ToastCenter.shared.dismissNewest() }
-        // Trusts the stand-in skill and starts its countdown, as a confident match would.
+        // Trusts and runs the stand-in skill, as a confident match would.
         listen("trusttest") {
             if case .success(let skill) = SkillStore.read(folder.appendingPathComponent("test-skill.quicklyskill")) {
                 SkillCenter.shared.setTrusted(true, skill)
-                let started = SkillCenter.shared.runAfterCountdown(skill, arguments: ["minutes": .integer(10)], confidence: 0.95)
-                log("trusttest: countdown started \(started), trusted \(SkillCenter.shared.isTrusted(skill))")
+                let started = SkillCenter.shared.runIfTrusted(skill, arguments: ["minutes": .integer(10)], confidence: 0.95)
+                log("trusttest: started \(started), trusted \(SkillCenter.shared.isTrusted(skill))")
             }
         }
         // Runs the saved skill named in type.txt with its defaults. Only for harmless test skills.

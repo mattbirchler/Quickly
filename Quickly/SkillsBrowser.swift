@@ -425,9 +425,16 @@ private struct SkillRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(skill.manifest.title)
-                .font(.system(size: 13, weight: .medium))
-                .lineLimit(1)
+            HStack(spacing: 5) {
+                Text(skill.manifest.title)
+                    .font(.system(size: 13, weight: .medium))
+                    .lineLimit(1)
+                if let combo = SkillShortcuts.shared.assignments[skill.id] {
+                    Spacer(minLength: 0)
+                    Text(combo.display).font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(QuicklyStyle.secondary).fixedSize()
+                }
+            }
             HStack(spacing: 4) {
                 ForEach(badges, id: \.self) { badge in
                     Text(badge)
@@ -454,6 +461,7 @@ private struct SkillDetail: View {
     let actions: SkillsBrowserController
     @State private var confirmingDeletion = false
     @State private var newExample = ""
+    @State private var shortcutError: String?
 
     private var manifest: SkillManifest { skill.manifest }
     private var risk: RiskReport { SkillValidator.scan(skill) }
@@ -464,6 +472,7 @@ private struct SkillDetail: View {
                 header
                 if let problem = SkillCenter.shared.brokenReasons[skill.id] { broken(problem) }
                 buttons
+                shortcut.groupPanel()
                 if !manifest.parameters.isEmpty { parameters.groupPanel() }
                 examples.groupPanel()
                 facts.groupPanel()
@@ -543,9 +552,46 @@ private struct SkillDetail: View {
             } else {
                 Toggle("Trusted", isOn: Binding(get: { SkillCenter.shared.isTrusted(skill) }, set: { SkillCenter.shared.setTrusted($0, skill) }))
                     .controlSize(.small)
-                    .help("A trusted skill runs after a short countdown instead of asking first. Any change to the skill turns trust off.")
+                    .help("A trusted skill can run immediately. Changes to the skill reset trust.")
             }
         }
+    }
+
+    private var shortcut: some View {
+        let shortcuts = SkillShortcuts.shared
+        let combo = shortcuts.assignments[skill.id]
+        let note = shortcutError ?? (shortcuts.unavailable.contains(skill.id) ? "Shortcut unavailable. Record a different combination." : nil)
+        return HStack(spacing: 10) {
+            Image(systemName: "keyboard").foregroundStyle(QuicklyStyle.secondary)
+            VStack(alignment: .leading, spacing: 4) {
+                heading("Global shortcut")
+                Text(note ?? shortcutHint)
+                    .font(.system(size: 12, weight: note == nil ? .regular : .medium))
+                    .foregroundStyle(note == nil ? QuicklyStyle.secondary : QuicklyStyle.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+            ShortcutRecorder(combo: combo) { new in
+                shortcutError = shortcuts.assign(new, to: skill.id)
+            }
+            if combo != nil {
+                Button {
+                    shortcutError = shortcuts.clear(skill.id) ? nil : "Couldn’t remove the shortcut."
+                } label: { Image(systemName: "xmark.circle.fill") }
+                .buttonStyle(.plain)
+                .foregroundStyle(QuicklyStyle.secondary)
+                .accessibilityLabel("Remove shortcut").help("Remove shortcut")
+            }
+        }
+    }
+
+    private var shortcutHint: String {
+        let center = SkillCenter.shared
+        guard center.brokenReasons[skill.id] == nil else { return "Fix the script before running it." }
+        if center.trustedArguments(for: skill, arguments: [:], confidence: 1, direct: true) != nil {
+            return "Runs immediately from any app."
+        }
+        return "Opens the review card from any app."
     }
 
     private func heading(_ text: String) -> some View {

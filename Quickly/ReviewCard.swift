@@ -950,7 +950,7 @@ private struct ReviewView: View {
                     Toggle(isOn: $model.trust) {
                         HStack(spacing: 6) { Text("Trust skill"); KeyHint("⌘T").foregroundStyle(QuicklyStyle.secondary) }
                     }
-                    .help("A trusted skill can run after a short countdown. Press ⌥Return in the launcher to review it first. Changes reset trust.")
+                    .help("A trusted skill can run immediately. Press ⌥Return in the launcher to review it first. Changes reset trust.")
                 }
                 Spacer(minLength: 0)
                 if model.isDraft {

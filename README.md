@@ -71,9 +71,15 @@ To pair a layout with a macOS Focus, add Quickly under **System Settings → Foc
 
 ## Run a trusted skill
 
-Turn on **Trust skill** when you run a skill you’ve reviewed. Next time, select it in search, on Home or in Skills. Quickly uses the choices you specify, then remembered inputs and defaults. A clear request like “turn on dark mode” can run after a three-second countdown. Press **⌘Return** to run immediately, **⌘Esc** to cancel, or click the countdown to review.
+Turn on **Trust skill** when you run a skill you’ve reviewed. Next time, select it in search, on Home or in Skills. Quickly uses the choices you specify, then remembered inputs and defaults. A clear request like “turn on dark mode” runs immediately when the inputs are ready.
 
 Press **⌥Return** on a skill result or Option-click **Run** in Skills to review its inputs first. Quickly still asks when it needs more information, the skill requests context, or the saved files have changed. Selecting a high-risk skill directly always opens the card.
+
+### Global shortcuts
+
+In **Skills**, select a skill and click **Record shortcut**. Press a key with Command, Option or Control. Press Escape to cancel recording. Click the current shortcut to replace it, or **×** to clear it. If the combination is taken, Quickly keeps the previous shortcut.
+
+Use the shortcut from any app while Quickly is running in the menu bar. The launcher stays closed. The shortcut uses the same inputs and review rules as **Run** in Skills. Assigning a shortcut does not grant trust. Shortcuts stay on this Mac and are excluded from exported skills. Enable **Settings → General → Open at login** to have them ready after login.
 
 ## Customize a skill
 

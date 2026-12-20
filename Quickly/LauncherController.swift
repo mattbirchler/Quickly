@@ -818,7 +818,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
                 // A trusted skill may run by itself, but only on a match that holds up twice.
                 var runsByItself = false
                 if center.isTrusted(skill), confidence >= 0.9, await center.isConfirmed(request, skillID: id, arguments: arguments) {
-                    runsByItself = center.runAfterCountdown(skill, arguments: arguments, confidence: confidence)
+                    runsByItself = center.runIfTrusted(skill, arguments: arguments, confidence: confidence)
                 }
                 if !runsByItself {
                     ReviewWindowController.shared.show(skill: skill, arguments: arguments, missing: missing)

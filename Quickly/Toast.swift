@@ -12,12 +12,6 @@ struct Toast {
     var onClick: (() -> Void)?
     /// What Command-Return does while the toast is showing.
     var action: Action?
-    /// Shows the seconds left, for a trusted skill about to run.
-    var countsDown = false
-    /// A strong outline for risky actions that are about to run automatically.
-    var isWarning = false
-    /// Called when the time runs out without a click, a shortcut or a dismissal.
-    var onExpire: (() -> Void)?
 
     struct Action {
         var label: String
@@ -35,6 +29,7 @@ final class ToastCenter {
     private var showing: [ToastPanel] = []
     private var actionKey: Hotkey?
     private var dismissKey: Hotkey?
+    var recordingShortcut = false { didSet { updateShortcuts() } }
 
     func show(_ toast: Toast) {
         let panel = ToastPanel(toast)
@@ -53,7 +48,7 @@ final class ToastCenter {
     /// toast with an action is on screen. The rest of the time other apps
     /// get them as usual.
     private func updateShortcuts() {
-        let hasAction = showing.contains { $0.toast.action != nil }
+        let hasAction = !recordingShortcut && showing.contains { $0.toast.action != nil }
         guard hasAction != (actionKey != nil) else { return }
         if hasAction {
             actionKey = Hotkey(KeyCombo(keyCode: UInt32(kVK_Return), modifiers: UInt32(cmdKey))) { [weak self] _ in self?.performAction() }
@@ -117,15 +112,6 @@ final class ToastPanel: NSPanel {
     private var timer: Timer?
     private var remaining: TimeInterval
     private var timerStarted = Date()
-    private var hintLabel: NSTextField?
-    private var ticker: Timer?
-
-    private func updateCountdown() {
-        guard toast.countsDown, let action = toast.action else { return }
-        let running = timer?.isValid == true
-        let left = running ? remaining - Date().timeIntervalSince(timerStarted) : remaining
-        hintLabel?.stringValue = "⌘↩ " + action.label + "  " + String(max(0, Int(left.rounded(.up))))
-    }
 
     init(_ toast: Toast) {
         self.toast = toast
@@ -153,8 +139,7 @@ final class ToastPanel: NSPanel {
         }
 
         let hint = toast.action.map { action -> NSTextField in
-            // Measured at its widest, so the card doesn't change size as the seconds tick.
-            let label = NSTextField(labelWithString: "⌘↩ " + action.label + (toast.countsDown ? "  00" : ""))
+            let label = NSTextField(labelWithString: "⌘↩ " + action.label)
             label.font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
             label.textColor = QuicklyStyle.muted
             return label
@@ -223,10 +208,7 @@ final class ToastPanel: NSPanel {
                                 width: ceil(hintSize.width) + 6, height: ceil(hintSize.height))
             card.keyFrame = hint.frame.insetBy(dx: -6, dy: -4)
             card.addSubview(hint)
-            hintLabel = hint
         }
-        card.isWarning = toast.isWarning
-        updateCountdown()
         setAccessibilityLabel([toast.title, toast.message].compactMap { $0 }.joined(separator: ". "))
     }
 
@@ -262,7 +244,6 @@ final class ToastPanel: NSPanel {
 
     func leave() {
         timer?.invalidate()
-        ticker?.invalidate()
         ignoresMouseEvents = true
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.18
@@ -277,7 +258,6 @@ final class ToastPanel: NSPanel {
     private func pause() {
         guard let timer, timer.isValid else { return }
         timer.invalidate()
-        ticker?.invalidate()
         remaining = max(1, remaining - Date().timeIntervalSince(timerStarted))
     }
 
@@ -286,14 +266,7 @@ final class ToastPanel: NSPanel {
         timerStarted = Date()
         timer = Timer.scheduledTimer(withTimeInterval: remaining, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated {
-                self?.toast.onExpire?()
                 self?.onDone?()
-            }
-        }
-        if toast.countsDown {
-            ticker?.invalidate()
-            ticker = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
-                MainActor.assumeIsolated { self?.updateCountdown() }
             }
         }
     }
@@ -303,7 +276,6 @@ private final class ToastCard: NSView {
     var onHover: ((Bool) -> Void)?
     var onClick: (() -> Void)?
     var cornerRadius: CGFloat = 18
-    var isWarning = false
 
     override var isFlipped: Bool { true }
 
@@ -312,8 +284,8 @@ private final class ToastCard: NSView {
         QuicklyStyle.surface.setFill()
         let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: cornerRadius, yRadius: cornerRadius)
         shape.fill()
-        shape.lineWidth = isWarning ? 2 : 1
-        QuicklyStyle.highlight.withAlphaComponent(isWarning ? 0.9 : 0.14).setStroke()
+        shape.lineWidth = 1
+        QuicklyStyle.highlight.withAlphaComponent(0.14).setStroke()
         shape.stroke()
         if !keyFrame.isEmpty {
             NSColor.labelColor.withAlphaComponent(0.08).setFill()
