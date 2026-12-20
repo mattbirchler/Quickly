@@ -29,6 +29,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         case emoji
     }
 
+    var onHome: (() -> Void)?
     var onTheme: ((String) -> Void)?
     private let catalog: AppCatalog
     private let emoji: EmojiStore
@@ -49,6 +50,9 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
     private var dictatingByHold = false
     private let divider = NSBox()
     private let results = ResultsView()
+    private let scroller = NSScrollView()
+    private let homeButton = NSButton()
+    private var showingHome = false
     private let footer = NSTextField(labelWithString: "")
     private var hideGeneration = 0
     private var noteGeneration = 0
@@ -85,6 +89,14 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         panel.onQuickPick = { [weak self] in self?.activate(row: $0) }
         panel.onAsk = { [weak self] in self?.ask() }
         files.onResults = { [weak self] in self?.filesArrived() }
+        panel.onPin = { [weak self] in
+            guard let self, !showsGrid else { return }
+            togglePin(at: results.selection)
+        }
+        results.onTogglePin = { [weak self] in self?.togglePin(at: $0) }
+        panel.onHome = { [weak self] in self?.customizeHome() }
+        results.onCustomize = panel.onHome
+        HomeStore.shared.onChange = { [weak self] in self?.refreshHome() }
         results.onActivate = { [weak self] in self?.activate(row: $0) }
         IconCache.shared.onUpdate = { [weak self] in
             guard let self, isVisible else { return }
@@ -103,7 +115,30 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         }
     }
 
+    @objc private func customizeHome() {
+        guard !voice.active else { return }
+        hideNow()
+        onHome?()
+    }
+
+    private func togglePin(at index: Int) {
+        guard !voice.active, results.rows.indices.contains(index), let id = results.rows[index].pinID else { return }
+        let title = results.rows[index].title
+        HomeStore.shared.layout.togglePin(id)
+        let pinned = HomeStore.shared.layout.pins.contains(id)
+        ToastCenter.shared.show(Toast(symbol: pinned ? "pin.fill" : "pin.slash", title: title,
+                                     message: pinned ? "Pinned to Home" : "Removed from Home", duration: 2))
+    }
+
+    func refreshHome() {
+        guard isVisible, showingHome, !voice.active else { return }
+        keptSelection = results.selectedRow
+        update(query: field.stringValue)
+        keptSelection = nil
+    }
+
     private func refreshTheme() {
+        ResultsView.refreshSymbols()
         let radius = ThemeStore.shared.style.radius
         glass.layer?.cornerRadius = radius
         (panel.contentView as? ShadowView)?.cornerRadius = radius
@@ -152,9 +187,26 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         voiceButton.target = self
         voiceButton.action = #selector(dictate)
         content.addSubview(voiceButton)
+        homeButton.image = NSImage(systemSymbolName: "slider.horizontal.3", accessibilityDescription: "Customize Home")
+        homeButton.imagePosition = .imageOnly
+        homeButton.isBordered = false
+        homeButton.toolTip = "Customize Home (⌘,)"
+        homeButton.setAccessibilityLabel("Customize Home")
+        homeButton.target = self
+        homeButton.action = #selector(customizeHome)
+        homeButton.isHidden = true
+        content.addSubview(homeButton)
         updateVoiceButton()
         content.addSubview(divider)
-        content.addSubview(results)
+        scroller.drawsBackground = false
+        scroller.borderType = .noBorder
+        scroller.hasVerticalScroller = true
+        scroller.autohidesScrollers = true
+        scroller.scrollerStyle = .overlay
+        scroller.verticalScrollElasticity = .none
+        scroller.horizontalScrollElasticity = .none
+        scroller.documentView = results
+        content.addSubview(scroller)
         grid.isHidden = true
         content.addSubview(grid)
         content.addSubview(footer)
@@ -393,11 +445,14 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             editorContainer.alphaValue = 1
         }
         voiceButton.display(voice.phase, progress: progress, held: dictatingByHold)
+        homeButton.isHidden = !showingHome || voice.active || !HomeStore.shared.layout.enabled
+        homeButton.contentTintColor = QuicklyStyle.muted
         let width = voice.active ? 162.0 : 68.0
         voiceButton.frame = NSRect(x: Self.width - width - 15, y: 13, width: width, height: 32)
+        homeButton.frame = NSRect(x: voiceButton.frame.minX - 40, y: 13, width: 32, height: 32)
         let lineHeight = ceil(QueryField.textFont.ascender - QueryField.textFont.descender + QueryField.textFont.leading)
         editorContainer.frame = NSRect(x: 22, y: ((Self.fieldHeight - lineHeight) / 2).rounded(),
-                                        width: voiceButton.frame.minX - 32, height: lineHeight)
+                                        width: (homeButton.isHidden ? voiceButton : homeButton).frame.minX - 32, height: lineHeight)
         field.frame = editorContainer.bounds
         preview.frame = editorContainer.frame
         if voice.phase == .listening {
@@ -456,9 +511,13 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         switch selector {
         case #selector(NSResponder.moveDown(_:)):
             movedSelection = true
-            results.moveSelection(by: 1)
+            results.moveVertical(by: 1)
         case #selector(NSResponder.moveUp(_:)):
             movedSelection = true
+            results.moveVertical(by: -1)
+        case #selector(NSResponder.moveRight(_:)) where results.isHome:
+            results.moveSelection(by: 1)
+        case #selector(NSResponder.moveLeft(_:)) where results.isHome:
             results.moveSelection(by: -1)
         // Tab jumps to Ask Claude, wherever the selection is.
         case #selector(NSResponder.insertTab(_:)):
@@ -494,9 +553,17 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         return true
     }
 
+    private func setHome(_ visible: Bool) {
+        let showButton = visible && !voice.active && HomeStore.shared.layout.enabled
+        guard visible != showingHome || homeButton.isHidden == showButton else { return }
+        showingHome = visible
+        updateVoiceButton()
+    }
+
     private func update(query: String) {
         var rows: [LauncherRow] = []
         let trimmed = query.trimmingCharacters(in: .whitespaces)
+        setHome(mode == .launcher && trimmed.isEmpty)
         if mode == .emoji || trimmed.hasPrefix(":") {
             showEmoji(matching: mode == .emoji ? trimmed : String(trimmed.dropFirst()))
             return
@@ -504,7 +571,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         if showsGrid {
             showsGrid = false
             grid.isHidden = true
-            results.isHidden = false
+            scroller.isHidden = false
         }
         var selected = 0
         let skills = SkillCenter.shared
@@ -519,6 +586,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
                 rows.append(LauncherRow(icon: .symbol("timer"), title: run.summary,
                                         detail: (run.countdown.map { $0 + " left, " } ?? "Running, ") + "↩ cancels", action: .cancelRun(run.id)))
             }
+            rows += HomeStore.shared.rows(catalog: catalog, skills: skills.skills)
         } else if let request = ThemeRequest.prompt(for: trimmed) {
             files.stop()
             let title = request.isEmpty ? "Customize Quickly" : "Preview a Quickly theme"
@@ -574,9 +642,13 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             }
         }
         // When file rows arrive under a selection the user made, it stays on the row they chose.
-        if let kept = keptSelection, let index = rows.firstIndex(where: { $0.title == kept.title && $0.detail == kept.detail }) { selected = index }
+        if let kept = keptSelection, let index = rows.firstIndex(where: {
+            if let id = kept.pinID { return $0.pinID == id }
+            return $0.title == kept.title && $0.detail == kept.detail
+        }) { selected = index }
         results.show(rows, selecting: selected)
-        layoutContent(listHeight: ResultsView.height(for: rows.count))
+        layoutContent(listHeight: min(results.contentHeight, ResultsView.height(for: Self.maxRows)))
+        results.revealSelection()
     }
 
     private let files = FileSearch()
@@ -616,7 +688,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         if !showsGrid {
             showsGrid = true
             results.show([])
-            results.isHidden = true
+            scroller.isHidden = true
             grid.isHidden = false
             grid.pickLabel = Paster.isAllowed ? "Paste" : "Copy"
         }
@@ -639,9 +711,14 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         // Always full height (the glass clips it), so its backing store is
         // made once instead of every time the row count changes.
         let fullHeight = ResultsView.height(for: Self.maxRows)
-        if results.frame.height != fullHeight {
-            results.frame = NSRect(x: 0, y: Self.fieldHeight, width: Self.width, height: fullHeight)
+        let documentHeight = max(fullHeight, results.contentHeight)
+        if scroller.frame.height != fullHeight {
+            scroller.frame = NSRect(x: 0, y: Self.fieldHeight, width: Self.width, height: fullHeight)
         }
+        if results.frame.height != documentHeight {
+            results.frame = NSRect(x: 0, y: 0, width: Self.width, height: documentHeight)
+        }
+        if scroller.contentView.bounds.minY != 0 { results.scroll(.zero) }
         if grid.frame.height != EmojiGridView.height {
             grid.frame = NSRect(x: 0, y: Self.fieldHeight, width: Self.width, height: EmojiGridView.height)
         }
@@ -736,6 +813,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
                 rows.append(LauncherRow(icon: .symbol("sparkles"), title: "Build a new skill for this", action: .build(request)))
                 if !stillHere { show(.launcher) }
                 field.stringValue = ""
+                setHome(false)
                 results.show(rows)
                 layoutContent(listHeight: ResultsView.height(for: rows.count))
             case .extend(let id):
@@ -756,6 +834,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
     /// The panel is free at once: typing starts a new search.
     private func showNote(_ text: String, staysFor seconds: Double = 2.8) {
         field.stringValue = ""
+        setHome(false)
         results.show([LauncherRow(icon: .symbol("sparkles"), title: text, action: .note)])
         layoutContent(listHeight: ResultsView.height(for: 1))
         noteGeneration += 1
@@ -830,7 +909,9 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
 
     func chooseTone() { grid.activate(choosingTone: true) }
     func moveInGrid(dx: Int, dy: Int) {
-        if showsGrid { grid.move(dx: dx, dy: dy) } else if dy != 0 { results.moveSelection(by: dy) }
+        if showsGrid { grid.move(dx: dx, dy: dy) }
+        else if dy != 0 { results.moveVertical(by: dy) }
+        else if results.isHome { results.moveSelection(by: dx) }
     }
 
     var rowTitles: [String] { results.rows.map(\.title) }

@@ -4,6 +4,8 @@ import AppKit
 /// non-activating, so the app in front stays in front (and keeps its own
 /// focus) until something is picked.
 final class LauncherPanel: NSPanel {
+    var onPin: (() -> Void)?
+    var onHome: (() -> Void)?
     var onDictate: (() -> Void)?
     var onResignKey: (() -> Void)?
     /// Command-1 through Command-9.
@@ -41,9 +43,17 @@ final class LauncherPanel: NSPanel {
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        if flags.subtracting(.capsLock) == .command, event.charactersIgnoringModifiers?.lowercased() == "d" {
-            if !event.isARepeat { onDictate?() }
-            return true
+        if flags.subtracting(.capsLock) == .command {
+            switch event.charactersIgnoringModifiers?.lowercased() {
+            case "p":
+                if !event.isARepeat { onPin?() }
+                return true
+            case ",": onHome?(); return true
+            case "d":
+                if !event.isARepeat { onDictate?() }
+                return true
+            default: break
+            }
         }
         if flags == .command, let digit = event.charactersIgnoringModifiers.flatMap(Int.init), (1...9).contains(digit) {
             onQuickPick?(digit - 1)

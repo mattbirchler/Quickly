@@ -38,11 +38,12 @@ struct LauncherRow {
     var detail: String = ""
     var isRunning = false
     var action: Action
+    var home: LauncherHome.Section?
 }
 
 /// The results list. It draws itself: eight rows of text and icons take a
 /// fraction of a millisecond, with no view per row and no layout pass.
-final class ResultsView: NSView {
+final class ResultsView: NSView, NSViewToolTipOwner {
     static let rowHeight: CGFloat = 40
     static let padding: CGFloat = 6
 
@@ -52,6 +53,11 @@ final class ResultsView: NSView {
     private var details: [TextLine?] = []
     private var hoverEnabled = false
     var onActivate: ((Int) -> Void)?
+    var onTogglePin: ((Int) -> Void)?
+    var onCustomize: (() -> Void)?
+    private var geometry: HomeGeometry?
+    var isHome: Bool { geometry != nil }
+    var contentHeight: CGFloat { geometry?.height ?? Self.height(for: rows.count) }
 
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { false }
@@ -63,6 +69,13 @@ final class ResultsView: NSView {
 
     func show(_ rows: [LauncherRow], selecting index: Int = 0) {
         self.rows = rows
+        if geometry != nil { removeAllToolTips() }
+        geometry = rows.contains { $0.home != nil } ? HomeGeometry(rows: rows, width: LauncherController.width) : nil
+        if let geometry {
+            for frame in geometry.frames {
+                addToolTip(frame, owner: self, userData: nil)
+            }
+        }
         selection = rows.isEmpty ? 0 : min(max(index, 0), rows.count - 1)
         titles = rows.map(Self.title)
         details = rows.map { $0.detail.isEmpty ? nil : Self.detail($0.detail) }
@@ -77,15 +90,29 @@ final class ResultsView: NSView {
     func select(_ index: Int) {
         guard rows.indices.contains(index), selection != index else { return }
         selection = index
+        if isHome { revealSelection() }
         needsDisplay = true
         speakSelection()
     }
 
     func moveSelection(by delta: Int) {
         guard !rows.isEmpty else { return }
-        selection = (selection + delta + rows.count) % rows.count
-        needsDisplay = true
-        speakSelection()
+        select((selection + delta + rows.count) % rows.count)
+    }
+
+    func moveVertical(by delta: Int) {
+        if let geometry { select(geometry.vertical(from: selection, delta: delta)) }
+        else { moveSelection(by: delta) }
+    }
+
+    func revealSelection() {
+        guard let geometry, geometry.frames.indices.contains(selection) else { return }
+        var frame = geometry.frames[selection]
+        if let heading = geometry.headings.last(where: { $0.y < frame.minY }), frame.minY - heading.y < 30 {
+            frame.origin.y -= 26
+            frame.size.height += 26
+        }
+        scrollToVisible(frame)
     }
 
     // MARK: Accessibility
@@ -99,7 +126,7 @@ final class ResultsView: NSView {
         // Key hints are drawn as symbols, which don't read well aloud.
         let detail = [("⇧", "Shift "), ("⌃", "Control "), ("⌥", "Option "), ("⌘", "Command "), ("↩", "Return")]
             .reduce(row.detail) { $0.replacingOccurrences(of: $1.0, with: $1.1) }
-        return ([row.title, detail] + (row.isRunning ? ["running"] : [])).filter { !$0.isEmpty }.joined(separator: ", ")
+        return ([row.title, row.home?.id.title ?? "", detail] + (row.isRunning ? ["running"] : [])).filter { !$0.isEmpty }.joined(separator: ", ")
     }
 
     private func speakSelection(afterTyping: Bool = false) {
@@ -109,7 +136,8 @@ final class ResultsView: NSView {
     }
 
     private func rowFrame(_ index: Int) -> NSRect {
-        NSRect(x: 0, y: Self.padding + CGFloat(index) * Self.rowHeight, width: bounds.width, height: Self.rowHeight)
+        if let geometry, geometry.frames.indices.contains(index) { return geometry.frames[index] }
+        return NSRect(x: 0, y: Self.padding + CGFloat(index) * Self.rowHeight, width: bounds.width, height: Self.rowHeight)
     }
 
     private func rowElements() -> [DrawnElement] {
@@ -126,7 +154,7 @@ final class ResultsView: NSView {
 
     override func isAccessibilityElement() -> Bool { !rows.isEmpty }
     override func accessibilityRole() -> NSAccessibility.Role? { .list }
-    override func accessibilityLabel() -> String? { "Results" }
+    override func accessibilityLabel() -> String? { isHome ? "Launcher home" : "Results" }
     override func accessibilityChildren() -> [Any]? { rowElements() }
     override func accessibilitySelectedChildren() -> [Any]? {
         let all = rowElements()
@@ -170,11 +198,12 @@ final class ResultsView: NSView {
     }
 
     private static var symbols: [String: NSImage] = [:]
+    static func refreshSymbols() { symbols.removeAll() }
 
     private static func symbol(_ name: String) -> NSImage? {
         if let image = symbols[name] { return image }
         let configuration = NSImage.SymbolConfiguration(pointSize: 17, weight: .medium)
-            .applying(.init(hierarchicalColor: .secondaryLabelColor))
+            .applying(.init(paletteColors: [QuicklyStyle.muted]))
         let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(configuration)
         symbols[name] = image
         return image
@@ -182,9 +211,20 @@ final class ResultsView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
+        if let geometry {
+            for heading in geometry.headings {
+                (heading.text as NSString).draw(at: NSPoint(x: 22, y: heading.y), withAttributes: [
+                    .font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: QuicklyStyle.muted
+                ])
+            }
+        }
         for (i, row) in rows.enumerated() {
-            let frame = NSRect(x: 0, y: Self.padding + CGFloat(i) * Self.rowHeight, width: bounds.width, height: Self.rowHeight)
+            let frame = rowFrame(i)
             guard frame.intersects(dirtyRect) else { continue }
+            if let section = row.home, !section.list {
+                drawCard(row, index: i, frame: frame, tile: section.id != .pinned, in: context)
+                continue
+            }
             if i == selection {
                 QuicklyStyle.selected.setFill()
                 let radius = (ThemeStore.shared.style.radius * 0.45).rounded()
@@ -192,27 +232,7 @@ final class ResultsView: NSView {
             }
 
             let iconRect = NSRect(x: 20, y: frame.midY - 14, width: 28, height: 28)
-            switch row.icon {
-            case .file(let path):
-                if let image = IconCache.shared.image(for: path) {
-                    // The view is flipped; flip back so the icon is upright.
-                    context.saveGState()
-                    context.translateBy(x: 0, y: iconRect.maxY)
-                    context.scaleBy(x: 1, y: -1)
-                    context.interpolationQuality = .high
-                    context.draw(image, in: CGRect(x: iconRect.minX, y: 0, width: iconRect.width, height: iconRect.height))
-                    context.restoreGState()
-                } else {
-                    NSColor.labelColor.withAlphaComponent(0.08).setFill()
-                    NSBezierPath(roundedRect: iconRect.insetBy(dx: 2, dy: 2), xRadius: 6, yRadius: 6).fill()
-                }
-            case .symbol(let name):
-                if let symbol = Self.symbol(name) {
-                    let size = symbol.size
-                    symbol.draw(in: NSRect(x: iconRect.midX - size.width / 2, y: iconRect.midY - size.height / 2,
-                                           width: size.width, height: size.height))
-                }
-            }
+            drawIcon(row.icon, in: iconRect, context: context)
             if row.isRunning {
                 // Like the Dock: a small dot says it's open.
                 NSColor.labelColor.withAlphaComponent(0.55).setFill()
@@ -237,6 +257,63 @@ final class ResultsView: NSView {
         }
     }
 
+    private func drawIcon(_ icon: LauncherRow.Icon, in iconRect: NSRect, context: CGContext) {
+        switch icon {
+        case .file(let path):
+            if let image = IconCache.shared.image(for: path) {
+                // The view is flipped; flip back so the icon is upright.
+                context.saveGState()
+                context.translateBy(x: 0, y: iconRect.maxY)
+                context.scaleBy(x: 1, y: -1)
+                context.interpolationQuality = .high
+                context.draw(image, in: CGRect(x: iconRect.minX, y: 0, width: iconRect.width, height: iconRect.height))
+                context.restoreGState()
+            } else {
+                NSColor.labelColor.withAlphaComponent(0.08).setFill()
+                NSBezierPath(roundedRect: iconRect.insetBy(dx: 2, dy: 2), xRadius: 6, yRadius: 6).fill()
+            }
+        case .symbol(let name):
+            if let symbol = Self.symbol(name) {
+                let size = symbol.size
+                symbol.draw(in: NSRect(x: iconRect.midX - size.width / 2, y: iconRect.midY - size.height / 2,
+                                       width: size.width, height: size.height))
+            }
+        }
+    }
+
+    private func drawCard(_ row: LauncherRow, index: Int, frame: NSRect, tile: Bool, in context: CGContext) {
+        let active = selection == index
+        let box = frame.insetBy(dx: 3, dy: 2)
+        let radius = min(11, ThemeStore.shared.style.radius * 0.5)
+        if active || !tile {
+            (active ? QuicklyStyle.selected : QuicklyStyle.text.withAlphaComponent(0.045)).setFill()
+            NSBezierPath(roundedRect: box, xRadius: radius, yRadius: radius).fill()
+        }
+        let icon = tile ? NSRect(x: frame.midX - 17, y: frame.minY + 6, width: 34, height: 34)
+                        : NSRect(x: box.minX + 10, y: frame.midY - 12, width: 24, height: 24)
+        drawIcon(row.icon, in: icon, context: context)
+        if row.isRunning {
+            QuicklyStyle.muted.setFill()
+            NSBezierPath(ovalIn: NSRect(x: icon.minX - 6, y: icon.midY - 2, width: 4, height: 4)).fill()
+        }
+        let style = NSMutableParagraphStyle()
+        style.alignment = tile ? .center : .left
+        style.lineBreakMode = .byTruncatingTail
+        let title = tile ? NSRect(x: box.minX + 6, y: frame.minY + 43, width: box.width - 12, height: 18)
+                         : NSRect(x: icon.maxX + 8, y: frame.midY - 8, width: box.width - 84, height: 18)
+        (row.title as NSString).draw(in: title, withAttributes: [
+            .font: NSFont.systemFont(ofSize: tile ? 12 : 13, weight: .medium),
+            .foregroundColor: QuicklyStyle.text, .paragraphStyle: style
+        ])
+        let hint = active ? "↩" : index < 9 ? "⌘" + String(index + 1) : ""
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: tile ? 10 : 11, weight: .medium),
+            .foregroundColor: active ? QuicklyStyle.highlight : QuicklyStyle.muted
+        ]
+        let x = box.maxX - (tile ? 5 : 11) - (hint as NSString).size(withAttributes: attributes).width
+        (hint as NSString).draw(at: NSPoint(x: x, y: tile ? box.minY + 6 : box.midY - 7), withAttributes: attributes)
+    }
+
     // MARK: Mouse
 
     override func updateTrackingAreas() {
@@ -246,10 +323,32 @@ final class ResultsView: NSView {
     }
 
     private func row(at event: NSEvent) -> Int? {
-        let y = convert(event.locationInWindow, from: nil).y - Self.padding
+        let point = convert(event.locationInWindow, from: nil)
+        if let geometry { return geometry.frames.firstIndex { $0.contains(point) } }
+        let y = point.y - Self.padding
         let index = Int(floor(y / Self.rowHeight))
         return rows.indices.contains(index) && y >= 0 ? index : nil
     }
+
+    func view(_ view: NSView, stringForToolTip tag: NSView.ToolTipTag, point: NSPoint, userData data: UnsafeMutableRawPointer?) -> String {
+        guard let i = geometry?.frames.firstIndex(where: { $0.contains(point) }) else { return "" }
+        return rows[i].title
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let menu = NSMenu()
+        if let index = row(at: event), let id = rows[index].pinID {
+            let pinned = HomeStore.shared.layout.pins.contains(id)
+            let item = menu.addItem(withTitle: pinned ? "Unpin from Home" : "Pin to Home", action: #selector(togglePin(_:)), keyEquivalent: "p")
+            item.target = self
+            item.tag = index
+        }
+        menu.addItem(withTitle: "Customize Home…", action: #selector(customizeHome), keyEquivalent: "").target = self
+        return menu
+    }
+
+    @objc private func togglePin(_ sender: NSMenuItem) { onTogglePin?(sender.tag) }
+    @objc private func customizeHome() { onCustomize?() }
 
     override func mouseMoved(with event: NSEvent) {
         // The first move after the list changes only arms hovering, so rows

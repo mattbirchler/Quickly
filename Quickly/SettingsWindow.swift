@@ -21,6 +21,11 @@ final class SettingsWindowController {
 
     var windowNumber: Int { window?.windowNumber ?? 0 }
 
+    func showHome() {
+        show()
+        HomeStore.shared.openID = UUID()
+    }
+
     func showTheme(_ request: String) {
         themes.open(request)
         show()
@@ -96,11 +101,12 @@ private struct SettingsView: View {
     }
 
     private enum Page: String, CaseIterable {
-        case general = "General", themes = "Themes", dictation = "Dictation", emoji = "Emoji", skills = "Skills", claude = "Claude Code"
+        case general = "General", home = "Home", themes = "Themes", dictation = "Dictation", emoji = "Emoji", skills = "Skills", claude = "Claude Code"
 
         var symbol: String {
             switch self {
             case .general: "slider.horizontal.3"
+            case .home: "house"
             case .themes: "paintpalette"
             case .dictation: "waveform"
             case .emoji: "face.smiling"
@@ -112,6 +118,7 @@ private struct SettingsView: View {
         var subtitle: String {
             switch self {
             case .general: "Choose how Quickly opens and looks."
+            case .home: "Choose what appears before you type."
             case .themes: "Describe a design or start with a preset."
             case .dictation: "Speak into the launcher with Parakeet Ultra."
             case .emoji: "Customize the picker and how it inserts emoji."
@@ -163,6 +170,7 @@ private struct SettingsView: View {
                         .padding(.bottom, 6)
                     switch page {
                     case .general: general
+                    case .home: HomeSettings()
                     case .themes: ThemeSettings(editor: themes)
                     case .dictation: dictation
                     case .emoji: emojiSettings
@@ -178,6 +186,9 @@ private struct SettingsView: View {
         .quicklyWindow()
         .onChange(of: themes.openID, initial: true) { _, id in
             if id != nil { page = .themes }
+        }
+        .onChange(of: HomeStore.shared.openID, initial: true) { _, id in
+            if id != nil { page = .home }
         }
         .onChange(of: appearance) { _, value in value.apply() }
         .task { await refreshStatus() }

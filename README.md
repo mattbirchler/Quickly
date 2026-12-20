@@ -42,6 +42,16 @@ Try `theme Pine`, `theme Ink`, `theme Orbit` or `theme Monochrome` to preview a 
 
 The theme schema and contrast calculations live in QuicklyKit. ThemeStore resolves the selected theme into AppKit and SwiftUI styles and persists the library in user defaults. Themes cannot run scripts or load assets. Emoji, app icons and skill-authored panel content retain their own designs.
 
+## Launcher Home
+
+Press **⌘,** in Quickly or click the sliders next to the microphone to open **Settings → Home**. Choose **Search only** for a bare field or **Show sections** to arrange the space below it. Typing replaces Home with search results. Clear the field to return. Pending reviews and running skills stay accessible in either mode.
+
+- **Pinned** holds apps and saved skills in your chosen order. Select a result and press **⌘P**, right-click it, or use the pin button in Skills. You can also search for pins with **Add** in Home settings. Pinned skills open their regular review card.
+- **Recently opened** and **Most used** use your local Quickly picks by default. The optional **This Mac** setting counts application launches while Quickly runs, beginning with currently open apps. It stores app identifiers, counts and launch times locally. Switching back to Quickly clears that separate history.
+- **Recently added** uses the date an app was added to `/Applications` or `~/Applications`. Replacing an app during an update can change that date.
+
+Use the arrows to reorder sections and pins, select a grid or list for each section, and choose one to six apps per automatic section. Pins take priority. Earlier sections take the next available apps, so each item appears once and empty sections disappear. Use arrow keys or Tab to navigate, Return to open, or ⌘1–9 to jump directly to an item.
+
 ## Customize a skill
 
 Open a saved skill and choose **Customize** in the library or press **⌘L** on its review card. Type a change or press **⇧⌘D** to dictate, then repeat to finish. Try “Add buttons for 5, 10 and 25 minutes and remember the last duration” or “Let me choose several images from Finder and preview their new names.”

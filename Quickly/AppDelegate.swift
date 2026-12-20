@@ -76,6 +76,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.launcher.toggle(.emoji, at: time)
         }
         settings = SettingsWindowController(hotkeys: hotkeys, emojiHotkeys: emojiHotkeys, emoji: emoji)
+        launcher.onHome = { [weak self] in self?.settings.showHome() }
         launcher.onTheme = { [weak self] request in self?.settings.showTheme(request) }
         buildStatusItem()
         SkillCenter.shared.showReview = { ReviewWindowController.shared.show(job: $0) }
@@ -242,8 +243,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let id = sender.representedObject as? String { SkillCenter.shared.review(id) }
     }
 
-    func showSettingsForDebug() -> Int {
-        settings.show()
+    func showSettingsForDebug(home: Bool = false) -> Int {
+        if home { settings.showHome() } else { settings.show() }
         return settings.windowNumber
     }
 

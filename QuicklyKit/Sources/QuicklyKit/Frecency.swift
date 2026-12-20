@@ -8,6 +8,8 @@ public struct Frecency: Codable, Sendable, Equatable {
     struct Entry: Codable, Sendable, Equatable {
         var weight: Double
         var at: Date
+        /// Old histories only know the most recent pick and a decayed score.
+        var count: Int?
     }
 
     /// How often each item is picked, by item id.
@@ -27,6 +29,15 @@ public struct Frecency: Codable, Sendable, Equatable {
         guard !key.isEmpty else { return }
         queries[key, default: [:]][id] = Self.bumped(queries[key]?[id], halfLife: Self.queryHalfLife, now: now)
         if queries.count > Self.maxQueries { dropOldestQueries() }
+    }
+
+    /// Initial running applications and launch notifications can describe
+    /// the same process, even across a restart of Quickly.
+    @discardableResult
+    public mutating func recordLaunch(_ id: String, at date: Date) -> Bool {
+        guard items[id].map({ $0.at < date }) ?? true else { return false }
+        recordPick(id, query: "", now: date)
+        return true
     }
 
     /// Points to add to an item's match score for this query.
@@ -68,7 +79,8 @@ public struct Frecency: Codable, Sendable, Equatable {
     }
 
     private static func bumped(_ entry: Entry?, halfLife: TimeInterval, now: Date) -> Entry {
-        Entry(weight: (entry.map { decayed($0, halfLife: halfLife, now: now) } ?? 0) + 1, at: now)
+        Entry(weight: (entry.map { decayed($0, halfLife: halfLife, now: now) } ?? 0) + 1, at: now,
+              count: (entry?.count ?? (entry == nil ? 0 : 1)) + 1)
     }
 
     private mutating func dropOldestQueries() {

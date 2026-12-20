@@ -12,6 +12,7 @@ final class AppCatalog {
     private let frecencyFile: FrecencyFile
     private var stream: FSEventStreamRef?
     private var rescan: DispatchWorkItem?
+    private var datesAdded: [String: Date] = [:]
     private var panes: [SearchItem] = []
     private var activationObserver: NSObjectProtocol?
 
@@ -58,6 +59,7 @@ final class AppCatalog {
         }
         frecency.recordPick(item.id, query: query)
         frecencyFile.save(frecency)
+        if item.kind == .app { HomeStore.shared.rank(history: frecency, dates: datesAdded) }
     }
 
     /// Logs how long the app takes to come to the front after being picked.
@@ -82,12 +84,19 @@ final class AppCatalog {
 
     private func reload(includingPanes: Bool) {
         let knownPanes = panes
-        DispatchQueue.global(qos: .userInitiated).async {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let apps = AppScanner.scan()
+            let folders = ["/Applications/", NSHomeDirectory() + "/Applications/"]
+            var dates: [String: Date] = [:]
+            for app in apps where folders.contains(where: { app.url.path.hasPrefix($0) }) {
+                dates[app.id] = try? app.url.resourceValues(forKeys: [.addedToDirectoryDateKey]).addedToDirectoryDate
+            }
             let panes = includingPanes ? SettingsPanes.scan() : knownPanes
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 self.panes = panes
+                self.datesAdded = dates
+                HomeStore.shared.setApps(apps, history: self.frecency, dates: dates)
                 let items = apps + panes
                 if items != self.index.items { self.index.replace(with: items) }
                 IconCache.shared.warm(items.compactMap(\.iconPath))
@@ -128,7 +137,10 @@ final class AppCatalog {
         center.addObserver(forName: NSWorkspace.didLaunchApplicationNotification, object: nil, queue: .main) { [weak self] note in
             guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
                   let id = app.bundleIdentifier else { return }
-            MainActor.assumeIsolated { self?.running[id] = app }
+            MainActor.assumeIsolated {
+                self?.running[id] = app
+                HomeStore.shared.appLaunched(app)
+            }
         }
         center.addObserver(forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main) { [weak self] note in
             guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,

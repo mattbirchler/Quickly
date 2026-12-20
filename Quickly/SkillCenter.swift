@@ -290,7 +290,8 @@ final class SkillCenter {
     }
 
     func delete(_ skill: Skill) {
-        try? store.delete(id: skill.id)
+        do { try store.delete(id: skill.id) } catch { return }
+        HomeStore.shared.layout.pins.removeAll { $0 == "skill:" + skill.id }
         trusted[skill.id] = nil
         saveTrust()
         reloadSkills()

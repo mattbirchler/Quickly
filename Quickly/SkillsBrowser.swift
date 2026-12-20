@@ -90,6 +90,7 @@ final class SkillsBrowserController: NSObject, NSWindowDelegate {
     static let editorKey = "skillEditor"
     private var window: NSWindow?
     private let model = SkillsBrowserModel()
+    var savedSkills: [Skill] { model.skills }
 
     var windowNumber: Int { window?.windowNumber ?? 0 }
 
@@ -516,6 +517,13 @@ private struct SkillDetail: View {
                 .buttonStyle(ActionStyle(kind: .primary))
                 .disabled(SkillCenter.shared.brokenReasons[skill.id] != nil)
             Button("Customize", systemImage: "slider.horizontal.3") { ReviewWindowController.shared.show(skill: skill, customize: true) }
+            let key = "skill:" + skill.id
+            let pinned = HomeStore.shared.layout.pins.contains(key)
+            Button { HomeStore.shared.layout.togglePin(key) } label: {
+                Image(systemName: pinned ? "pin.fill" : "pin")
+            }
+            .help(pinned ? "Unpin from Home" : "Pin to Home")
+            .accessibilityLabel(pinned ? "Unpin from Home" : "Pin to Home")
             Menu {
                 Button("Open in Editor") { actions.openInEditor(skill) }
                 Button("Open the Folder in Editor") { actions.openInEditor(skill, wholeFolder: true) }

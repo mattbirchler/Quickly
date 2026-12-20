@@ -62,6 +62,10 @@ enum DebugCommands {
         listen("window") {
             try? String(launcher.windowNumber).write(to: folder.appendingPathComponent("window.txt"), atomically: true, encoding: .utf8)
         }
+        listen("homesettings") {
+            let number = (NSApp.delegate as? AppDelegate)?.showSettingsForDebug(home: true) ?? 0
+            try? String(number).write(to: folder.appendingPathComponent("window.txt"), atomically: true, encoding: .utf8)
+        }
         listen("settings") {
             let number = (NSApp.delegate as? AppDelegate)?.showSettingsForDebug() ?? 0
             try? String(number).write(to: folder.appendingPathComponent("window.txt"), atomically: true, encoding: .utf8)
