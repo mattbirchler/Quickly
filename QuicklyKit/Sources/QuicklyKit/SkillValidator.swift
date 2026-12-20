@@ -104,9 +104,13 @@ public enum SkillValidator {
         process.standardError = errors
         process.standardOutput = FileHandle.nullDevice
         process.standardInput = FileHandle.nullDevice
+        // waitUntilExit runs the run loop while it waits. On the main thread that lets other work start
+        // in the middle of whoever called this, so wait on a semaphore instead.
+        let exited = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in exited.signal() }
         do { try process.run() } catch { return "Couldn't run the syntax check: \(error.localizedDescription)" }
         let output = String(decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-        process.waitUntilExit()
+        exited.wait()
         guard process.terminationStatus != 0 else { return nil }
         let message = output.replacingOccurrences(of: source.path, with: skill.manifest.entry).trimmingCharacters(in: .whitespacesAndNewlines)
         return message.isEmpty ? "The script doesn't parse." : message
