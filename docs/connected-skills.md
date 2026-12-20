@@ -7,11 +7,19 @@ A connected skill is a regular Quickly panel. Claude Code writes HTML, CSS and J
 1. Open **Settings → Connections**, or type `api` in Quickly. Enter a name, public documentation URL and API origin. Check the origin carefully. For a route like `https://api.example.org/v2/items`, enter `https://api.example.org`. The path belongs in the skill.
 2. Choose the authentication header. **Bearer** adds the prefix for you. **Authorization** uses the whole supplied header value. **X-API-Key** sends the key in that header. **None** works for public data. Use a scoped key and enter it only in the secure field.
 3. Add optional topics like `orders, shipments`. They let the launcher associate a question with this service even if you omit its name.
-4. Select one or more connections. Try “Make a dashboard that compares open orders from both stores. Include a warehouse picker, a daily chart and a widget I can pin.” You can also type `api` followed by a description in the launcher.
-5. Open the finished build, inspect the routes and controls, and request any changes. The preview uses sample data. Run it and review the native permission dialog before reading real data.
+4. Select one or more connections. Choose **Ask** to get a text answer. For a reusable panel, choose **Build Skill**. Try “Make a dashboard that compares open orders from both stores. Include a warehouse picker, a daily chart and a widget I can pin.” You can also type `api` followed by a description in the launcher.
+5. Click **Watch** to see progress in Activity. Open the finished build, inspect the routes and controls, and request any changes. The preview uses sample data. Run it and review the native permission dialog before reading real data.
 6. Use the panel’s pin button or **⌘K → Pin Widget to Home** after it publishes a summary. Rearrange widgets in **Home → Pins**. Select a widget and use **⌘K** to refresh, copy its value or unpin it.
 
 The builder receives the description, selected service names, origins and public documentation. Quickly reads public HTML, Markdown or OpenAPI files over HTTPS. For a JavaScript-only documentation site, link to its raw specification. Use the final URL with no redirects, query string or fragment. Quickly saves keys separately in the Mac’s Keychain. Keep credentials out of names, URLs, topics, prompts and skill inputs.
+
+## One-time questions
+
+Ask a question in the launcher with the connection’s name or topics, or choose **Ask** in Connections. A direct question takes precedence over a saved panel for that service. The answer card shows progress, offers Copy and closes with Escape. No skill is created. Ask for a widget or panel explicitly when you want a reusable interface.
+
+Quickly asks Claude Code to propose up to five GET routes using the public documentation. Inspect the routes on first use. To allow them once, turn off **Remember these routes for future questions**. Saved question grants are separate from skill grants. Reset both with **Connections → … → Revoke Read Permissions**.
+
+Quickly resolves named records locally and can use a returned identifier in a later request to the same service. A second tools-disabled Claude request receives the question, route templates, and a description of the response fields and types. Field names may themselves be account-specific. Quickly selects values, calculates aggregates and formats the final text locally. If a name is ambiguous or the data cannot be matched, try a more specific question.
 
 ## Manifest
 

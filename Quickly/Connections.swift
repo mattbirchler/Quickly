@@ -132,6 +132,36 @@ private enum APIKeys {
         if reads { UserDefaults.standard.set(grants + [fingerprint], forKey: key) }
     }
 
+    // Question permissions apply only to matching GET templates. They do
+    // not grant any access to generated skills or their widgets.
+    func permitsQuestion(_ read: APIQuestion.Plan.Read) -> Bool {
+        guard let service = services.first(where: { $0.name == read.connection }) else { return false }
+        return UserDefaults.standard.stringArray(forKey: grantKey(service))?.contains("question:" + read.path) == true
+    }
+
+    func allowQuestions(_ reads: [APIQuestion.Plan.Read]) {
+        for read in reads {
+            guard let service = services.first(where: { $0.name == read.connection }) else { continue }
+            let key = grantKey(service)
+            var grants = UserDefaults.standard.stringArray(forKey: key) ?? []
+            let permission = "question:" + read.path
+            if !grants.contains(permission) { grants.append(permission) }
+            UserDefaults.standard.set(grants, forKey: key)
+        }
+    }
+
+    func readForQuestion(_ service: APIConnection, path: String) async throws -> Data {
+        guard services.contains(service) else { throw APIProblem("Connection removed.") }
+        let key = try await Task.detached { try APIKeys.read(service) }.value
+        try Task.checkCancellation()
+        guard services.contains(service) else { throw APIProblem("Connection removed.") }
+        let data = try await APIClient.fetch(service.request(path: path, key: key))
+        guard services.contains(service), key.isEmpty || data.range(of: Data(key.utf8)) == nil else {
+            throw APIProblem("The response could not be displayed safely.")
+        }
+        return data
+    }
+
     func send(_ message: [String: Any], from session: PanelSession) async throws -> String {
         guard session.mode == .live || session.mode == .widget,
               let name = message["request"] as? String, let endpoint = session.skill.manifest.requests?.first(where: { $0.name == name }),

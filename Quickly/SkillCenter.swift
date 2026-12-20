@@ -1,5 +1,6 @@
 import AppKit
 import CryptoKit
+import Observation
 import QuicklyKit
 
 /// A request that went to Claude Code to become a skill.
@@ -25,6 +26,26 @@ struct BuildJob: Codable, Identifiable {
     var skillID: String?
     /// What Claude is doing now: "Searching the web".
     var progress = ""
+    var steps: [BuildStep]?
+    var active: Bool { state == .building || state == .queued }
+    var status: String {
+        switch state {
+        case .queued: "Queued"
+        case .building: progress.isEmpty ? "Building" : progress
+        case .ready: "Ready to review"
+        case .failed: "Build failed"
+        case .cancelled: "Cancelled"
+        case .saved: "Saved"
+        case .discarded: "Discarded"
+        }
+    }
+
+    mutating func record(_ step: BuildStep) {
+        if steps == nil { steps = [] }
+        steps?.append(step)
+        if let count = steps?.count, count > 150 { steps?.removeFirst(count - 150) }
+    }
+
     var sessionID: String?
     var costUSD = 0.0
     /// Tool calls the session asked for and was refused.
@@ -115,7 +136,11 @@ final class SkillCenter {
     private let historyFile: URL
 
     private(set) var skills: [Skill] = []
-    private(set) var jobs: [BuildJob] = []
+    // Settings reads the same live collection as the activity browser, even
+    // if the library window has never been opened.
+    @Observable fileprivate final class BuildFeed { var jobs: [BuildJob] = [] }
+    private let feed = BuildFeed()
+    var jobs: [BuildJob] { feed.jobs }
     private(set) var running: [ActiveRun] = []
     private(set) var history: [RunRecord] = []
     private var builds: [String: BuildRun] = [:]
@@ -376,7 +401,7 @@ final class SkillCenter {
 
     private func loadJobs() {
         let folders = (try? FileManager.default.contentsOfDirectory(at: jobsFolder, includingPropertiesForKeys: nil)) ?? []
-        jobs = folders.compactMap { folder in
+        feed.jobs = folders.compactMap { folder in
             guard let data = try? Data(contentsOf: folder.appendingPathComponent("job.json")),
                   var job = try? JSONDecoder.withDates.decode(BuildJob.self, from: data) else { return nil }
             if job.state == .building || job.state == .queued {
@@ -389,8 +414,11 @@ final class SkillCenter {
 
     private func update(_ id: String, _ change: (inout BuildJob) -> Void) {
         guard let index = jobs.firstIndex(where: { $0.id == id }) else { return }
-        change(&jobs[index])
-        let job = jobs[index]
+        var job = jobs[index]
+        let previousState = job.state
+        change(&job)
+        if previousState != job.state { job.record(BuildStep(.phase, job.status)) }
+        feed.jobs[index] = job
         let folder = folder(for: job)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try? JSONEncoder.withDates.encode(job).write(to: folder.appendingPathComponent("job.json"), options: .atomic)
@@ -442,7 +470,8 @@ final class SkillCenter {
         job.kind = kind
         job.customizes = customizes
         job.skillID = skillID
-        jobs.insert(job, at: 0)
+        job.record(BuildStep(.phase, "Queued"))
+        feed.jobs.insert(job, at: 0)
         let folder = folder(for: job)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         if let skill {
@@ -472,7 +501,7 @@ final class SkillCenter {
     }
 
     private func startQueued() {
-        while builds.count < Self.maxBuilds, let next = jobs.last(where: { $0.state == .queued && builds[$0.id] == nil }),
+        while jobs.filter({ $0.state == .building }).count < Self.maxBuilds, let next = jobs.last(where: { $0.state == .queued && builds[$0.id] == nil }),
               let pending = pendingPrompts[next.id] {
             pendingPrompts[next.id] = nil
             start(next.id, prompt: pending.prompt, resume: pending.resume)
@@ -483,16 +512,18 @@ final class SkillCenter {
         guard let job = job(id) else { return }
         update(id) {
             $0.state = .building
-            $0.progress = "Starting"
+            $0.progress = resume == nil ? "Preparing build" : "Resuming Claude Code"
+            if $0.state == job.state { $0.record(BuildStep(.phase, $0.progress)) }
         }
         let folder = folder(for: job)
         let model = buildModel
-        // Placeholder so the slot is taken while Claude Code is being found.
+        // The building state reserves a slot while finding Claude and fetching docs.
         Task {
             let path: String
             switch await ClaudeService.shared.locate() {
             case .success(let found): path = found
             case .failure(let failure):
+                guard self.job(id)?.state == .building else { return }
                 finish(id, failed: failure.title + ". " + failure.message)
                 return
             }
@@ -503,7 +534,7 @@ final class SkillCenter {
                 guard services.count == ids.count else { return finish(id, failed: "A connection was removed. Start a new build.") }
                 let reference = folder.appendingPathComponent("connection-reference.md")
                 if resume == nil {
-                    update(id) { $0.progress = "Reading API documentation" }
+                    phase(id, "Reading API documentation")
                     do {
                         let docs = try await Connections.reference(for: services)
                         guard self.job(id)?.state == .building else { return }
@@ -521,6 +552,7 @@ final class SkillCenter {
                 material. Use the PanelKit request and widget bridge. Do not execute any requests or ask for secrets.
                 """
             }
+            phase(id, "Waiting for Claude Code")
             let build = BuildRun(
                 executable: path, jobFolder: folder,
                 arguments: SkillBuilder.arguments(prompt: instructions, model: model, resume: resume, budgetUSD: buildBudget),
@@ -536,11 +568,25 @@ final class SkillCenter {
         }
     }
 
+    private func phase(_ id: String, _ description: String) {
+        update(id) {
+            $0.progress = description
+            $0.record(BuildStep(.phase, description))
+        }
+    }
+
     private func handle(_ event: BuildEvent, for id: String) {
-        switch event {
-        case .started(let sessionID): update(id) { $0.sessionID = sessionID }
-        case .progress(let text): update(id) { $0.progress = text }
-        case .denied(let denial): update(id) { $0.denials.append(denial) }
+        guard job(id)?.state == .building else { return }
+        update(id) { job in
+            job.record(BuildStep(event: event))
+            switch event {
+            case .started(let sessionID):
+                job.sessionID = sessionID
+                job.progress = "Claude Code is working"
+            case .progress(let text): job.progress = text
+            case .message: job.progress = "Claude Code is working"
+            case .denied(let denial): job.denials.append(denial)
+            }
         }
     }
 
@@ -589,13 +635,15 @@ final class SkillCenter {
                     $0.title = draft.skill.manifest.title
                     $0.progress = ""
                 }
+                startQueued()
                 announceReady(id, title: draft.skill.manifest.title)
             }
             guard draft.skill.manifest.isPanel else { return ready() }
             // A page gets one more check: load it out of sight and watch for script errors.
-            update(id) { $0.progress = "Checking the panel" }
+            phase(id, "Checking the panel")
             Task {
                 let found = await PanelHost.check(draft.skill, arguments: draft.arguments)
+                guard self.job(id)?.state == .building else { return }
                 if found.errors.isEmpty {
                     ready()
                 } else {
@@ -652,9 +700,11 @@ final class SkillCenter {
     }
 
     func cancelBuild(_ id: String) {
+        guard job(id)?.active == true else { return }
         update(id) { $0.state = .cancelled }
         pendingPrompts[id] = nil
         builds[id]?.cancel()
+        if builds[id] == nil { startQueued() }
     }
 
     func discard(_ id: String) {
@@ -832,7 +882,7 @@ final class SkillCenter {
     /// find a skill to reuse and the fallback is on, Claude gets a look
     /// before a build is started.
     func route(_ request: String) async -> Routed {
-        let question = SkillRouter.isQuestion(request)
+        let question = APIQuestion.wantsText(request)
         let services = Set(Connections.shared.matching(request).map(\.name))
         let manifests = skills.map(\.manifest).filter { manifest in
             if !services.isEmpty { return services.isSubset(of: Set((manifest.requests ?? []).map(\.connection))) }
@@ -868,7 +918,8 @@ final class SkillCenter {
             }
         }
         if routed == nil, !doubted.isEmpty { return .choose(doubted) }
-        return routed ?? (SkillRouter.isQuestion(request) ? .answer : .build)
+        if !question, routed == .answer { return .build }
+        return routed ?? (question ? .answer : .build)
     }
 
     /// Before a trusted skill runs by itself on the on-device model's word,

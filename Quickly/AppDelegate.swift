@@ -39,6 +39,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let id = sender.representedObject as? String { PanelHost.shared.close(id) }
     }
 
+    @objc private func openActivity() {
+        SkillsBrowserController.shared.showActivity()
+    }
+
+    @objc private func watchBuild(_ sender: NSMenuItem) {
+        SkillsBrowserController.shared.showActivity(jobID: sender.representedObject as? String)
+    }
+
     @objc private func openSkills() {
         SkillsBrowserController.shared.show()
     }
@@ -170,13 +178,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         openEmoji.target = self
         openEmoji.tag = 2
         menu.addItem(.separator())
+        menu.addItem(withTitle: "Activity…", action: #selector(openActivity), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Skills…", action: #selector(openSkills), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Check Claude Code", action: #selector(checkClaude), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",").target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Quickly", action: #selector(quitQuickly), keyEquivalent: "q").target = self
         for (action, symbol) in [(#selector(openLauncher), "magnifyingglass"), (#selector(openEmojiPicker), "face.smiling"),
-                                 (#selector(openSkills), "bolt"), (#selector(checkClaude), "terminal"),
+                                 (#selector(openSkills), "bolt"), (#selector(openActivity), "waveform.path.ecg"), (#selector(checkClaude), "terminal"),
                                  (#selector(openSettings), "gearshape"), (#selector(quitQuickly), "power")] {
             menu.items.first { $0.action == action }?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
         }
@@ -257,7 +266,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !center.building.isEmpty {
             header("Building")
             for job in center.building {
-                line("“\(job.request.shortened(to: 44))”" + (job.state == .queued ? "  (next in line)" : job.progress.isEmpty ? "" : "  (\(job.progress))"))
+                action("Watch “\(job.request.shortened(to: 36))”  ·  " + job.status, #selector(watchBuild(_:)), id: job.id)
                 action("Cancel", #selector(cancelBuild(_:)), id: job.id, indent: 1)
             }
         }

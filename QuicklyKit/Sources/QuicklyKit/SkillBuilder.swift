@@ -16,6 +16,7 @@ public enum BuildEvent: Equatable, Sendable {
     case started(sessionID: String)
     /// What Claude is doing now, for the jobs list: "Searching the web".
     case progress(String)
+    case message(String)
     case denied(BuildDenial)
 }
 
@@ -385,12 +386,14 @@ public struct BuildStream: Sendable {
     public private(set) var denials: [BuildDenial] = []
     /// The final `result` line, once it has arrived.
     public private(set) var resultLine: Data?
+    private(set) var timestamp: String?
 
     public init() {}
 
     public mutating func consume(_ line: String) -> [BuildEvent] {
         guard let object = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
               let type = object["type"] as? String else { return [] }
+        timestamp = object["timestamp"] as? String ?? object["written_at"] as? String
         var events: [BuildEvent] = []
         if sessionID == nil, let id = object["session_id"] as? String {
             sessionID = id
@@ -399,7 +402,12 @@ public struct BuildStream: Sendable {
         switch type {
         case "assistant":
             let content = (object["message"] as? [String: Any])?["content"] as? [[String: Any]] ?? []
-            for block in content where block["type"] as? String == "tool_use" {
+            for block in content {
+                if block["type"] as? String == "text", let text = block["text"] as? String {
+                    let message = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !message.isEmpty { events.append(.message(String(message.prefix(1200)))) }
+                }
+                guard block["type"] as? String == "tool_use" else { continue }
                 if let text = Self.describe(tool: block["name"] as? String ?? "", input: block["input"] as? [String: Any] ?? [:]) {
                     events.append(.progress(text))
                 }
@@ -432,8 +440,10 @@ public struct BuildStream: Sendable {
         case "WebSearch": return "Searching the web"
         case "WebFetch": return "Reading " + (URL(string: input["url"] as? String ?? "")?.host ?? "a web page")
         case "Read": return "Reading " + name("file_path")
-        case "Glob", "Grep": return "Looking around this Mac"
-        case "Write", "Edit": return "Writing " + name("file_path")
+        case "Glob": return "Finding files"
+        case "Grep": return "Searching files"
+        case "Write": return "Writing " + name("file_path")
+        case "Edit": return "Editing " + name("file_path")
         case "Bash":
             let command = input["command"] as? String ?? ""
             return command.contains("-n ") || command.hasPrefix("osacompile") ? "Checking the script" : "Checking this Mac"
@@ -518,7 +528,7 @@ public final class BuildRun: @unchecked Sendable {
                 output.fileHandleForReading.readabilityHandler = nil
                 errors.fileHandleForReading.readabilityHandler = nil
                 if !self.pending.isEmpty {
-                    _ = self.stream.consume(String(decoding: self.pending, as: UTF8.self))
+                    for event in self.stream.consume(String(decoding: self.pending, as: UTF8.self)) { onEvent(event) }
                 }
                 try? transcript?.close()
                 let reply: Result<ClaudeReply, ClaudeFailure>

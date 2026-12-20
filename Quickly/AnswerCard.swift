@@ -7,6 +7,7 @@ import SwiftUI
 final class AnswerWindowController: NSObject, NSWindowDelegate {
     static let shared = AnswerWindowController()
     private var window: NSWindow?
+    private var connected: ConnectedAnswer?
     private(set) var actions: ActionList?
 
     private struct Reply: Decodable {
@@ -33,14 +34,32 @@ final class AnswerWindowController: NSObject, NSWindowDelegate {
         }
     }
 
-    func show(question: String, answer: String) {
+    func ask(_ question: String, using services: [APIConnection]) {
         window?.close()
+        let model = ConnectedAnswer(question: question, services: services)
+        connected = model
+        model.onAnswer = { [weak self] text in self?.setActions(question: question, answer: text) }
+        setActions(question: question, answer: nil)
+        present(ConnectedAnswerView(model: model) { [weak self] in self?.window?.close() })
+        model.start()
+    }
+
+    private func setActions(question: String, answer: String?) {
         var list = ActionList(title: "Answer")
-        list.add("Copy Answer", "doc.on.doc") { ActionList.copy(answer) }
+        if let answer { list.add("Copy Answer", "doc.on.doc") { ActionList.copy(answer) } }
         list.add("Copy Question", "questionmark.bubble") { ActionList.copy(question) }
         list.add("Close Answer", "xmark") { [weak self] in self?.window?.close() }
         actions = list
-        let host = NSHostingController(rootView: AnswerView(question: question, answer: answer) { [weak self] in self?.window?.close() })
+    }
+
+    func show(question: String, answer: String) {
+        window?.close()
+        setActions(question: question, answer: answer)
+        present(AnswerView(question: question, answer: answer) { [weak self] in self?.window?.close() })
+    }
+
+    private func present<Content: View>(_ content: Content) {
+        let host = NSHostingController(rootView: content)
         host.sizingOptions = [.preferredContentSize]
         let window = NSWindow(contentViewController: host)
         window.styleMask = [.titled, .closable, .fullSizeContentView]
@@ -58,6 +77,8 @@ final class AnswerWindowController: NSObject, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
+        connected?.cancel()
+        connected = nil
         window = nil
         actions = nil
     }

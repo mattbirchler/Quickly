@@ -53,7 +53,16 @@ extension ActionList {
             menu.add("Copy Event Title", "doc.on.doc") { copy(row.title); hide() }
         case .copy:
             menu.add("Copy Result", "equal.circle") { pick(false) }
-        case .ask, .spotlight, .build, .theme, .skills, .review:
+        case .activity(let id):
+            menu.add("Show Activity", "waveform.path.ecg") { pick(false) }
+            if let id, SkillCenter.shared.job(id)?.active == true {
+                menu.add("Cancel Build", "stop.circle") { SkillCenter.shared.cancelBuild(id); hide() }
+            }
+            return menu
+        case .review(let id):
+            menu.add("Review", "doc") { pick(false) }
+            menu.add("Show Build Activity", "waveform.path.ecg") { hide(); SkillsBrowserController.shared.showActivity(jobID: id) }
+        case .ask, .spotlight, .build, .theme, .skills:
             menu.add(row.title, "arrow.turn.down.left") { pick(false) }
         case .cancelRun:
             menu.add("Cancel Run", "stop.circle") { pick(false) }

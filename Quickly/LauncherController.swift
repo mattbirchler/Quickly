@@ -694,6 +694,19 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
                     }
                 }
             }
+        } else if ["activity", "skill activity", "builds", "quickly activity"].contains(trimmed.lowercased()) {
+            files.stop()
+            for job in skills.building.prefix(4) {
+                rows.append(LauncherRow(icon: .symbol("waveform.path.ecg"), title: job.request.shortened(to: 48),
+                                        detail: "Watch build", action: .activity(job.id)))
+            }
+            rows.append(LauncherRow(icon: .symbol("clock"), title: "Activity", detail: "Builds and runs", action: .activity(nil)))
+            for hit in catalog.search(trimmed, limit: Self.maxRows - rows.count - 1) {
+                rows.append(LauncherRow(icon: hit.item.iconPath.map { .file($0) } ?? .symbol("app.dashed"),
+                                        title: hit.item.title, matches: hit.titleMatches, isRunning: catalog.isRunning(hit.item), action: .open(hit.item)))
+            }
+            rows.append(LauncherRow(icon: .symbol("magnifyingglass"), title: "Search with Spotlight",
+                                    detail: "Files", action: .spotlight(trimmed)))
         } else if ["api", "apis", "connections", "connect api", "api connections"].contains(trimmed.lowercased())
                     || trimmed.lowercased().hasPrefix("api ") {
             files.stop()
@@ -722,8 +735,13 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
                 rows.append(LauncherRow(icon: .symbol("equal.circle.fill"), title: answer.display,
                                         detail: "Copy", action: .copy(answer.copyable)))
             }
+            let connections = Connections.shared
+            let matches = connections.matching(trimmed)
+            let question = APIQuestion.wantsText(trimmed)
+            let showBuilder = !connections.services.isEmpty && (question || !matches.isEmpty)
             let saved = skills.skills(matching: trimmed, limit: 2)
-            let hits = catalog.search(trimmed, limit: Self.maxRows - rows.count - 3 - saved.count)
+            let reserve = showBuilder ? 1 : 0
+            let hits = catalog.search(trimmed, limit: max(0, Self.maxRows - rows.count - 3 - saved.count - reserve))
             for hit in hits {
                 rows.append(LauncherRow(icon: hit.item.iconPath.map { .file($0) } ?? .symbol("app.dashed"),
                                         title: hit.item.title, matches: hit.titleMatches,
@@ -739,7 +757,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             // Files arrive a moment after typing stops. Until they do, and when there are none, Spotlight is one row away.
             let found = isAnswered ? [] : files.hits(for: trimmed)
             if !isAnswered { files.search(trimmed) }
-            for file in found.prefix(max(0, Self.maxRows - rows.count - 1)) {
+            for file in found.prefix(max(0, Self.maxRows - rows.count - 1 - reserve)) {
                 rows.append(LauncherRow(icon: .file(file.path), title: file.name, detail: file.place.shortenedInTheMiddle(to: 40), action: .file(file.path)))
             }
             if found.isEmpty {
@@ -748,17 +766,15 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             } else {
                 IconCache.shared.warm(found.map(\.path))
             }
-            let connections = Connections.shared
-            let matches = connections.matching(trimmed)
-            let question = SkillRouter.isQuestion(trimmed)
-            if !connections.services.isEmpty, question || !matches.isEmpty {
+            if showBuilder {
                 rows.append(LauncherRow(icon: .symbol("link"), title: "Build with connected APIs", detail: "Connections", action: .connections(trimmed)))
             }
-            let title = matches.isEmpty ? "Ask Claude" : "Ask " + matches.map(\.name).joined(separator: " + ")
+            let serviceNames = matches.map(\.name).joined(separator: " + ")
+            let title = matches.isEmpty ? "Ask Claude" : (question ? "Get an answer from " : "Use ") + serviceNames
             rows.append(LauncherRow(icon: .symbol(matches.isEmpty ? "sparkles" : "link"), title: title, detail: "⌘↩", action: .ask(trimmed)))
             // A sentence is a request, not an app's name. So is anything no app matches.
             let words = trimmed.split(separator: " ").count
-            if command == nil, !isAnswered, words >= 3 || (hits.isEmpty && saved.isEmpty && found.isEmpty) {
+            if command == nil, !isAnswered, words >= 3 || (question && !matches.isEmpty) || (hits.isEmpty && saved.isEmpty && found.isEmpty) {
                 selected = saved.isEmpty || question || !matches.isEmpty ? rows.count - 1 : hits.count
                 // A request is being typed: have the on-device model loaded
                 // by the time Return is pressed.
@@ -945,6 +961,10 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             hideNow()
             command.perform()
             return
+        case .activity(let id):
+            hideNow()
+            SkillsBrowserController.shared.showActivity(jobID: id)
+            return
         case .skills:
             hideNow()
             SkillsBrowserController.shared.show()
@@ -959,8 +979,13 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
     /// choice between two, or a build in the background.
     private func ask(for request: String) {
         let center = SkillCenter.shared
-        let question = SkillRouter.isQuestion(request)
+        let question = APIQuestion.wantsText(request)
         let matches = Connections.shared.matching(request)
+        if question && !matches.isEmpty {
+            hideNow()
+            AnswerWindowController.shared.ask(request, using: matches)
+            return
+        }
         let hasConnectedSkill = center.skills.contains { $0.manifest.connected }
         guard !center.skills.isEmpty, !question || hasConnectedSkill else {
             if question && matches.isEmpty {
@@ -981,6 +1006,27 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             let routed = await center.route(request)
             // The panel may be closed, or showing something else, by now.
             let stillHere = panel.isVisible && field.stringValue.isEmpty
+            if question {
+                // The saved skill tells us which connection to query. A question
+                // never opens its panel, runs a script or starts a new build.
+                guard stillHere else { return }
+                let ids: [String]
+                switch routed {
+                case .reuse(let id, _, _, _), .extend(let id): ids = [id]
+                case .choose:
+                    // Ambiguous account data needs a deliberate source choice.
+                    (NSApp.delegate as? AppDelegate)?.showConnections(request)
+                    return
+                default: ids = []
+                }
+                let names = Set(center.skills.filter { ids.contains($0.id) }.flatMap { ($0.manifest.requests ?? []).map(\.connection) })
+                let sources = Connections.shared.services.filter { names.contains($0.name) }
+                hideNow()
+                if !sources.isEmpty { AnswerWindowController.shared.ask(request, using: sources) }
+                else if !names.isEmpty { (NSApp.delegate as? AppDelegate)?.showConnections(request) }
+                else { AnswerWindowController.shared.ask(request) }
+                return
+            }
             switch routed {
             case .reuse(let id, let arguments, let missing, let confidence):
                 guard let skill = center.skills.first(where: { $0.id == id }) else { break }
@@ -1011,11 +1057,6 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
                 center.build(request)
                 if stillHere { showNote("I haven’t done this before. I’ll figure it out and let you know.") }
             case .answer:
-                if !matches.isEmpty {
-                    center.build(request, using: matches)
-                    if stillHere { showNote("Building a connected skill. I’ll let you know when it’s ready.") }
-                    return
-                }
                 if stillHere { hide() }
                 AnswerWindowController.shared.ask(request)
             }

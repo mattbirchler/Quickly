@@ -27,6 +27,7 @@ struct LauncherRow {
         case cancelRun(String)
         /// Open the skills browser.
         case skills
+        case activity(String?)
         case command(LauncherCommand)
         case connections(String)
         case widget(UUID)

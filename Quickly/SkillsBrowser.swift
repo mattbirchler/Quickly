@@ -52,17 +52,8 @@ final class SkillsBrowserModel {
         _ = revision
         let center = SkillCenter.shared
         let jobs = center.jobs.map { job -> Activity in
-            let status: String = switch job.state {
-            case .queued: "Next in line"
-            case .building: job.progress.isEmpty ? "Building" : job.progress
-            case .ready: "Waiting for you"
-            case .failed: "Couldn’t build"
-            case .cancelled: "Cancelled"
-            case .saved: "Saved"
-            case .discarded: "Discarded"
-            }
             let symbol = job.kind == .fix ? "wrench.and.screwdriver" : job.kind == .extend ? "plus.rectangle.on.rectangle" : "sparkles"
-            return Activity(id: "job-" + job.id, date: job.created, title: job.title ?? job.request, status: status, symbol: symbol, kind: .job(job))
+            return Activity(id: "job-" + job.id, date: job.created, title: job.title ?? job.request, status: job.status, symbol: job.active ? "waveform.path.ecg" : symbol, kind: .job(job))
         }
         let runs = center.history.map { run in
             Activity(id: "run-" + run.id, date: run.started, title: run.summary,
@@ -126,7 +117,9 @@ final class SkillsBrowserController: NSObject, NSWindowDelegate {
         window?.showInFront()
     }
 
-    func showActivity() {
+    func showActivity(jobID: String? = nil) {
+        let target = jobID ?? SkillCenter.shared.building.first?.id
+        model.activitySelection = target.map { "job-" + $0 } ?? model.activity.first?.id
         show(activity: true)
     }
 
@@ -239,7 +232,7 @@ private struct SkillsBrowserView: View {
                 }
                 rows
                 Divider()
-                Text(model.showsActivity ? "\(model.activity.count) builds and runs" : "\(model.shown.count) of \(model.skills.count) skills")
+                Text(model.showsActivity ? (model.activity.count == 1 ? "1 activity" : "\(model.activity.count) builds and runs") : "\(model.shown.count) of \(model.skills.count) skills")
                     .font(.instrument(size: 11, weight: .medium)).foregroundStyle(QuicklyStyle.secondary)
                     .padding(.horizontal, 18).padding(.bottom, 14)
             }
@@ -310,6 +303,7 @@ private struct SkillsBrowserView: View {
                 }.padding(.horizontal, 10)
             }
             .focusable()
+            .focusEffectDisabled()
             .onMoveCommand { direction in
                 guard direction == .down || direction == .up else { return }
                 moveSelection(by: direction == .down ? 1 : -1)
@@ -336,7 +330,7 @@ private struct SkillsBrowserView: View {
         let current = selectedID
         if model.showsActivity {
             if let item = model.activity.first(where: { $0.id == current }) {
-                ActivityDetail(item: item, actions: actions).id(item.id + String(model.revision))
+                ActivityDetail(item: item, actions: actions).id(item.id)
             } else {
                 PageHeading(symbol: "clock", title: "No activity yet", subtitle: "Builds and runs appear here.").padding(40)
             }
@@ -362,11 +356,12 @@ private struct ActivityDetail: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                PageHeading(symbol: item.symbol, title: item.title,
-                            subtitle: item.status + "  ·  " + item.date.formatted(date: .abbreviated, time: .shortened))
                 switch item.kind {
                 case .job(let job): jobBody(job)
-                case .run(let run): runBody(run)
+                case .run(let run):
+                    PageHeading(symbol: item.symbol, title: item.title,
+                                subtitle: item.status + "  ·  " + item.date.formatted(date: .abbreviated, time: .shortened))
+                    runBody(run)
                 }
             }
             .padding(24)
@@ -392,20 +387,43 @@ private struct ActivityDetail: View {
 
     @ViewBuilder
     private func jobBody(_ job: BuildJob) -> some View {
-        fact("You asked for", job.request)
-        if let notes = job.report?.notes, !notes.isEmpty { fact("Claude’s notes", notes) }
+        VStack(alignment: .leading, spacing: 6) {
+            Text(item.date.formatted(date: .abbreviated, time: .shortened))
+                .font(.instrument(size: 12, weight: .medium)).foregroundStyle(QuicklyStyle.secondary)
+            Text(item.title).font(.instrument(size: 21, weight: .semibold))
+                .lineLimit(3).help(item.title).accessibilityAddTraits(.isHeader)
+        }
+        HStack(spacing: 12) {
+            BuildIndicator(job: job)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(job.status).font(.instrument(size: 14, weight: .semibold)).lineLimit(2)
+                if job.active {
+                    HStack(spacing: 5) {
+                        Text("Elapsed")
+                        BuildElapsed(job: job)
+                    }.font(.instrument(size: 12)).foregroundStyle(QuicklyStyle.secondary)
+                }
+            }
+            Spacer()
+            if job.state == .ready {
+                Button("Review", systemImage: "arrow.up.right") { SkillCenter.shared.review(job.id) }
+                    .buttonStyle(ActionStyle(kind: .primary))
+            }
+            if job.active {
+                Button("Cancel Build", role: .destructive) { SkillCenter.shared.cancelBuild(job.id) }
+            }
+        }.groupPanel()
         if let failure = job.failure, !failure.isEmpty { fact("What went wrong", failure) }
+        BuildTimeline(job: job)
+        if job.title != nil || job.request.count > 120 { fact("You asked for", job.request) }
+        if let notes = job.report?.notes, !notes.isEmpty { fact("Claude’s notes", notes) }
         if job.costUSD > 0 { let cost = job.costUSD; fact("Usage", cost.formatted(.currency(code: "USD").precision(.fractionLength(2)))) }
         if !job.denials.isEmpty {
             fact("Refused during the build", "Claude asked for these and Quickly said no.")
             code(job.denials.map { $0.tool + ": " + $0.what.firstLine.shortened(to: 110) }.joined(separator: "\n"))
         }
-        HStack {
-            if job.state == .ready { Button("Review") { SkillCenter.shared.review(job.id) }.buttonStyle(ActionStyle(kind: .primary)) }
-            if job.state == .building || job.state == .queued { Button("Cancel") { SkillCenter.shared.cancelBuild(job.id) } }
-            Button("Show the Transcript") {
-                NSWorkspace.shared.activateFileViewerSelecting([SkillCenter.shared.folder(for: job).appendingPathComponent("transcript.jsonl")])
-            }
+        Button("Show Transcript in Finder", systemImage: "folder") {
+            NSWorkspace.shared.activateFileViewerSelecting([SkillCenter.shared.folder(for: job).appendingPathComponent("transcript.jsonl")])
         }
     }
 

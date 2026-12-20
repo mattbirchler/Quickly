@@ -47,7 +47,11 @@ Type **quit** or **restart** and press Return on **Quit Quickly** or **Restart Q
 
 ## Connected skills and widgets
 
-Type **api** to open **Settings → Connections**. Add a service’s public docs URL, API origin and key, select one or more services, then describe the panel or question. Claude Code builds the interface. Quickly manages the credentials in macOS Keychain and asks you to approve reads and confirm each write. Add topics to match launcher questions to an API by name or subject.
+Type **api** to open **Settings → Connections**. Add a service’s public docs URL, API origin and key. Select one or more services and choose **Ask** for a copyable text answer or **Build Skill** for a reusable custom interface. In the launcher, ask a question using the connection name or one of its topics. Quickly handles the lookup without creating a skill. Questions only use GET requests. You can review the routes before allowing access.
+
+Quickly stores credentials in macOS Keychain. Claude Code uses your question and public docs to plan reads, then uses field names and types to select the answer. Quickly fills in the returned values on your Mac. Connected skills also support writes with confirmation for every change.
+
+To follow a build, click **Watch** in Connections or Settings → Skills, type **activity** in the launcher, or choose **Activity** in the menu bar. The newest steps appear first, including file changes, Claude’s messages and validation. Review the finished skill or cancel a build there.
 
 A panel that publishes a summary can be pinned from **⌘K → Pin Widget to Home**. Each set of inputs can have its own widget. Use **Home → Pins** to change the order. See the [connected skills guide](docs/connected-skills.md) for examples, supported authentication methods and the PanelKit API.
 

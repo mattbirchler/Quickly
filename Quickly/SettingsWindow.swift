@@ -400,6 +400,7 @@ private struct SettingsView: View {
     }
 
     @ViewBuilder private var skills: some View {
+        BuildSummary()
         section("Build") {
             SettingRow("Claude model") {
                 ChoiceBar(selection: $buildModel, items: [("Sonnet", "sonnet"), ("Opus", "opus"), ("Haiku", "haiku")])

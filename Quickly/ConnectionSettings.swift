@@ -25,6 +25,7 @@ struct ConnectionSettings: View {
             if adding || store.services.isEmpty || replacing != nil {
                 editor
             } else {
+                BuildSummary(connectedOnly: true)
                 composer
                 HStack {
                     Text("Your APIs").fontWeight(.semibold)
@@ -63,8 +64,8 @@ struct ConnectionSettings: View {
 
     private var composer: some View {
         VStack(alignment: .leading, spacing: 11) {
-            Label("Build a connected skill", systemImage: "sparkles").font(.instrument(size: 15, weight: .semibold))
-            hint("Select one or more APIs, then describe a question, interactive panel or Home widget.")
+            Label("Ask or build", systemImage: "sparkles").font(.instrument(size: 15, weight: .semibold))
+            hint("Ask for a text answer, or build a reusable panel or Home widget.")
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 132), spacing: 6)], alignment: .leading, spacing: 6) {
                 ForEach(store.services) { service in
                     let active = selection.contains(service.id)
@@ -81,18 +82,21 @@ struct ConnectionSettings: View {
                     .accessibilityAddTraits(active ? .isSelected : [])
                 }
             }
-            TextField("Show my weekly totals with a chart and a date picker…", text: $question, axis: .vertical)
-                .lineLimit(2...5).inputStyle().accessibilityLabel("Describe your connected skill")
+            TextField("What were my totals last week?", text: $question, axis: .vertical)
+                .lineLimit(2...5).inputStyle().accessibilityLabel("Question or skill description")
             HStack(spacing: 16) {
-                hint("Claude Code gets your request and public docs. Quickly handles the keys.")
+                hint("Claude gets your prompt and public docs. Keys stay in Keychain.")
                 Spacer(minLength: 0)
+                Button("Ask", systemImage: "text.bubble") {
+                    AnswerWindowController.shared.ask(question.trimmingCharacters(in: .whitespacesAndNewlines), using: selected)
+                }.buttonStyle(ActionStyle(kind: .primary))
+                    .disabled(selected.isEmpty || question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 Button("Build Skill", systemImage: "hammer") {
                     SkillCenter.shared.build(question.trimmingCharacters(in: .whitespacesAndNewlines), using: selected)
                     question = ""
                     store.incoming = ""
-                    status = "Building in Skills → Activity. Review the panel when it’s ready."
-                }.buttonStyle(ActionStyle(kind: .primary))
-                    .disabled(selected.isEmpty || question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    status = ""
+                }.disabled(selected.isEmpty || question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }.groupPanel()
     }
