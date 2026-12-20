@@ -202,6 +202,16 @@ import Testing
         #expect(KnownValues.apply([:], to: stats) == stats)
     }
 
+    @Test func findsTheWidgetRequestsCore() {
+        #expect(SkillRouter.widgetCore(of: "add a widget for comfort zone downloads from birchcast") == "comfort zone downloads from birchcast")
+        #expect(SkillRouter.widgetCore(of: "make a widget showing my open orders") == "my open orders")
+        #expect(SkillRouter.widgetCore(of: "widget for wifi state") == "wifi state")
+        #expect(SkillRouter.widgetCore(of: "pin comfort zone downloads to home") == "comfort zone downloads")
+        #expect(SkillRouter.widgetCore(of: "add a home widget for downloads to my home") == "downloads")
+        #expect(SkillRouter.widgetCore(of: "comfort zone downloads") == nil)
+        #expect(SkillRouter.widgetCore(of: "build a widget gallery") == nil)
+    }
+
     @Test func aRequestWithNoNumberDoesNotInventOne() {
         #expect(!ArgumentReader.statesANumber("how many downloads this month"))
         #expect(ArgumentReader.statesANumber("restart tomorrow morning at 7"))

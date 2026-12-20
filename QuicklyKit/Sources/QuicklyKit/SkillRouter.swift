@@ -125,6 +125,9 @@ public enum SkillRouter {
     give it to that parameter and no other. Leave out parameters the request doesn't mention. \
     Don't invent values and don't do arithmetic.
 
+    Asking to add, make or pin a widget for something a listed skill shows is reuse of that skill: every panel skill \
+    can pin its results to Home already.
+
     confidence is how sure you are of the decision, from 0 to 1.
 
     Examples, for a library with a skill "set-volume" (parameter: level, a number) and a skill "wifi" \
@@ -135,6 +138,7 @@ public enum SkillRouter {
     - "raise the volume every morning at 9" is extend set-volume: the skill has no schedule.
     - "eject all external drives" is build: no skill is about drives.
     - "what is my wifi password" is answer.
+    - "add a widget for the wifi state" is reuse wifi: pinning is built in.
     """
 
     /// The request and the candidates, as every model is given them.
@@ -250,6 +254,25 @@ extension SkillRouter {
             if KnownValues.match(result[parameter.name] ?? "", in: values) == nil { result[parameter.name] = named.value }
         }
         return result
+    }
+
+    /// The text of a request that asks for a widget, without the asking:
+    /// "add a widget for comfort zone downloads" is "comfort zone downloads".
+    /// Nil when the request isn't about a widget. Pinning is part of every
+    /// panel, so a model shouldn't take "widget" as a missing feature.
+    public static func widgetCore(of request: String) -> String? {
+        let lower = request.lowercased()
+        let pattern = #"^\s*(?:please\s+)?(?:(?:add|make|create|pin|put|give me|show)\s+)?(?:(?:a|an|the|me a|new)\s+)?(?:home\s+)?widget\s+(?:for|of|with|showing|that shows)\s+(.+?)(?:\s+(?:to|on)\s+(?:my\s+)?home)?\s*$|^\s*(?:pin|put)\s+(.+?)\s+(?:to|on)\s+(?:my\s+)?home(?:\s+as\s+a\s+widget)?\s*$"#
+        guard let regex = try? NSRegularExpression(pattern: pattern),
+              let match = regex.firstMatch(in: lower, range: NSRange(lower.startIndex..., in: lower)) else { return nil }
+        for group in 1...2 {
+            let range = match.range(at: group)
+            if range.location != NSNotFound, let swiftRange = Range(range, in: request) {
+                let core = request[swiftRange].trimmingCharacters(in: .whitespacesAndNewlines)
+                return core.isEmpty ? nil : core
+            }
+        }
+        return nil
     }
 }
 

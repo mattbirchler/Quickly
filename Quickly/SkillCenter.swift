@@ -1081,7 +1081,9 @@ final class SkillCenter {
     /// something new. Apple's on-device model goes first; when it doesn't
     /// find a skill to reuse and the fallback is on, Claude gets a look
     /// before a build is started.
-    func route(_ request: String) async -> Routed {
+    func route(_ asked: String) async -> Routed {
+        // "Add a widget for X" is a request for X: pinning is part of every panel.
+        let request = SkillRouter.widgetCore(of: asked) ?? asked
         let question = APIQuestion.wantsText(request)
         let services = Set(Connections.shared.matching(request).map(\.name))
         let manifests = skills.map(\.manifest).filter { manifest in
@@ -1129,6 +1131,7 @@ final class SkillCenter {
     func isConfirmed(_ request: String, skillID: String, arguments: [String: SkillValue]) async -> Bool {
         guard usesClaudeFallback else { return true }
         guard case .success(let path) = await ClaudeService.shared.locate() else { return false }
+        let request = SkillRouter.widgetCore(of: request) ?? request
         let candidates = SkillRouter.candidates(for: request, in: routable(skills.map(\.manifest)))
         let cli = ClaudeCLI(executable: path, workingDirectory: AppDelegate.supportFolder.appendingPathComponent("claude"))
         guard let decision = try? await ClaudeRouterModel(claude: cli).route(request: request, candidates: candidates),
