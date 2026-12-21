@@ -85,6 +85,12 @@ public enum Metric: String, CaseIterable, Codable, Sendable {
 
     /// True when the metric is something Quickly did for you. Opening the
     /// launcher or a menu is a step on the way, and a miss is the opposite.
+    /// The metrics with a list of names, in the order the lists are shown.
+    public static let withTopLists: [Metric] = {
+        let first: [Metric] = [.appOpened, .skillRun, .emojiPicked]
+        return first + allCases.filter { $0.topTitle != nil && !first.contains($0) }
+    }()
+
     public var isAction: Bool {
         switch self {
         case .launcherOpened, .emojiPickerOpened, .actionMenuOpened, .searchMiss: false
@@ -143,6 +149,11 @@ public struct UsageLog: Codable, Sendable, Equatable {
         let all = days.keys.compactMap { Int($0.prefix(4)) }
         guard let first = all.min(), let last = all.max() else { return nil }
         return first...last
+    }
+
+    /// True when something was recorded before the period began.
+    public func hasDays(before period: UsagePeriod) -> Bool {
+        days.keys.contains { $0 < period.prefix }
     }
 
     // MARK: Reports
@@ -245,6 +256,26 @@ public enum UsagePeriod: Hashable, Sendable {
         }
     }
 
+    /// "November" or "2025", for a sentence that already says which year.
+    func shortTitle(calendar: Calendar) -> String {
+        switch self {
+        case .month(_, let month):
+            let names = calendar.standaloneMonthSymbols
+            return names.indices.contains(month - 1) ? names[month - 1] : title(calendar: calendar)
+        case .year(let year): return String(year)
+        }
+    }
+
+    /// How many days the period has.
+    public func dayCount(calendar: Calendar = .current) -> Int {
+        let start: Date?, unit: Calendar.Component
+        switch self {
+        case .month(let year, let month): (start, unit) = (calendar.date(from: DateComponents(year: year, month: month, day: 1)), .month)
+        case .year(let year): (start, unit) = (calendar.date(from: DateComponents(year: year, month: 1, day: 1)), .year)
+        }
+        return start.flatMap { calendar.range(of: .day, in: unit, for: $0)?.count } ?? 0
+    }
+
     /// A label for each bar: the days of the month, or the twelve months.
     func barLabels(calendar: Calendar) -> [String] {
         switch self {
@@ -299,11 +330,13 @@ public struct UsageReport: Sendable, Equatable {
             .prefix(limit).map { Named(name: $0.key, count: $0.value) }
     }
 
-    /// "Up 12% from November 2026", or nil with nothing to compare.
+    /// "Up 12% from November", or nil with nothing to compare. Only fair
+    /// once the period is over: three weeks of December against all of
+    /// November always looks like a bad month.
     public func change(calendar: Calendar = .current) -> String? {
         guard previousActions > 0, actions > 0 else { return nil }
         let percent = Int((Double(actions - previousActions) / Double(previousActions) * 100).rounded())
-        let earlier = period.previous.title(calendar: calendar)
+        let earlier = period.previous.shortTitle(calendar: calendar)
         if percent == 0 { return "Same as \(earlier)" }
         return "\(percent > 0 ? "Up" : "Down") \(abs(percent))% from \(earlier)"
     }

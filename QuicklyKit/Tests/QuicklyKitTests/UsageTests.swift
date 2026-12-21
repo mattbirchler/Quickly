@@ -38,7 +38,7 @@ import Testing
         #expect(report.bars[20].actions == 3)
         #expect(report.busiestDay == .init(date: calendar.startOfDay(for: day(2026, 12, 1)), actions: 3))
         #expect(report.previousActions == 5)
-        #expect(report.change(calendar: calendar) == "Up 20% from November 2026")
+        #expect(report.change(calendar: calendar) == "Up 20% from November")
     }
 
     @Test func aYearHasTwelveBarsAndComparesWithTheYearBefore() {
@@ -52,6 +52,10 @@ import Testing
         #expect(report.actions == 6)
         #expect(report.change(calendar: calendar) == "Down 50% from 2025")
         #expect(log.years == 2025...2026)
+        #expect(log.hasDays(before: .year(2026)))
+        #expect(!log.hasDays(before: .year(2025)))
+        #expect(!log.hasDays(before: .month(year: 2025, month: 6)))
+        #expect(log.hasDays(before: .month(year: 2025, month: 7)))
         #expect(log.report(for: .year(2024), calendar: calendar).isEmpty)
     }
 
@@ -65,6 +69,10 @@ import Testing
         #expect(UsagePeriod.month(year: 2027, month: 1).previous == .month(year: 2026, month: 12))
         #expect(UsagePeriod(.month, containing: day(2026, 2, 3), calendar: calendar).title(calendar: calendar) == "February 2026")
         #expect(log.report(for: .month(year: 2028, month: 2), calendar: calendar).bars.count == 29)
+        #expect(UsagePeriod.month(year: 2028, month: 2).dayCount(calendar: calendar) == 29)
+        #expect(UsagePeriod.year(2028).dayCount(calendar: calendar) == 366)
+        #expect(Metric.withTopLists.prefix(2) == [.appOpened, .skillRun])
+        #expect(Set(Metric.withTopLists) == Set(Metric.allCases.filter { $0.topTitle != nil }))
     }
 
     @Test func januaryDoesNotSwallowOctoberToDecember() {

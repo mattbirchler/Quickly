@@ -53,6 +53,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         SkillsBrowserController.shared.showActivity(jobID: sender.representedObject as? String)
     }
 
+    @objc private func openUsage() {
+        UsageWindowController.shared.show()
+    }
+
     @objc private func openSkills() {
         SkillsBrowserController.shared.show()
     }
@@ -196,12 +200,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(.separator())
         menu.addItem(withTitle: "Activity…", action: #selector(openActivity), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Skills…", action: #selector(openSkills), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "Usage…", action: #selector(openUsage), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Check Claude Code", action: #selector(checkClaude), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",").target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Quickly", action: #selector(quitQuickly), keyEquivalent: "q").target = self
         for (action, symbol) in [(#selector(openLauncher), "magnifyingglass"), (#selector(openEmojiPicker), "face.smiling"),
-                                 (#selector(openSkills), "bolt"), (#selector(openActivity), "waveform.path.ecg"), (#selector(checkClaude), "terminal"),
+                                 (#selector(openSkills), "bolt"), (#selector(openActivity), "waveform.path.ecg"), (#selector(openUsage), "chart.bar"),
+                                 (#selector(checkClaude), "terminal"),
                                  (#selector(openSettings), "gearshape"), (#selector(quitQuickly), "power")] {
             menu.items.first { $0.action == action }?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
         }

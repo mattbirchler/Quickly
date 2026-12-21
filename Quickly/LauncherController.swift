@@ -1144,6 +1144,15 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             }
             rows.append(LauncherRow(icon: .symbol("magnifyingglass"), title: "Search with Spotlight",
                                     detail: "Files", action: .spotlight(trimmed)))
+        } else if ["usage", "stats", "statistics", "usage report", "quickly usage"].contains(trimmed.lowercased()) {
+            files.stop()
+            rows.append(LauncherRow(icon: .symbol("chart.bar"), title: "Usage", detail: "Monthly and yearly reports", action: .usage))
+            for hit in catalog.search(trimmed, limit: 4) {
+                rows.append(LauncherRow(icon: hit.item.iconPath.map { .file($0) } ?? .symbol("app.dashed"),
+                                        title: hit.item.title, matches: hit.titleMatches, isRunning: catalog.isRunning(hit.item), action: .open(hit.item)))
+            }
+            rows.append(LauncherRow(icon: .symbol("magnifyingglass"), title: "Search with Spotlight",
+                                    detail: "Files", action: .spotlight(trimmed)))
         } else if ["api", "apis", "connections", "connect api", "api connections"].contains(trimmed.lowercased())
                     || trimmed.lowercased().hasPrefix("api ") {
             files.stop()
@@ -1541,6 +1550,10 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         case .health:
             hideNow()
             HealthWindowController.shared.show()
+            return
+        case .usage:
+            hideNow()
+            UsageWindowController.shared.show()
             return
         case .skills:
             hideNow()
