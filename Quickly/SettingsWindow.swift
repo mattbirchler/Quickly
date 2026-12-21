@@ -51,7 +51,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
             window.title = "Quickly Settings"
             window.isReleasedWhenClosed = false
             window.delegate = self
-            let host = NSHostingController(rootView: SettingsView(hotkeys: hotkeys, emojiHotkeys: emojiHotkeys, emoji: emoji, themes: themes))
+            let host = NSHostingController(rootView: SettingsView(hotkeys: hotkeys, emojiHotkeys: emojiHotkeys, emoji: emoji, themes: themes, launcher: launcher))
             // AppKit owns the outer size. A later SwiftUI layout pass must not
             // expand a window that has already been fitted to a small screen.
             host.sizingOptions = []
@@ -96,6 +96,7 @@ struct SettingsView: View {
     let emojiHotkeys: HotkeyCenter
     let emoji: EmojiStore
     let themes: ThemeEditor
+    let launcher: LauncherController
     @State private var combo: KeyCombo
     @State private var hotkeyNote = ""
     @State private var emojiCombo: KeyCombo
@@ -116,11 +117,12 @@ struct SettingsView: View {
     @State private var trustedSkills: [Skill] = []
     @AppStorage(SkillsBrowserController.editorKey) private var editorPath = ""
 
-    init(hotkeys: HotkeyCenter, emojiHotkeys: HotkeyCenter, emoji: EmojiStore, themes: ThemeEditor) {
+    init(hotkeys: HotkeyCenter, emojiHotkeys: HotkeyCenter, emoji: EmojiStore, themes: ThemeEditor, launcher: LauncherController) {
         self.hotkeys = hotkeys
         self.emojiHotkeys = emojiHotkeys
         self.emoji = emoji
         self.themes = themes
+        self.launcher = launcher
         _combo = State(initialValue: hotkeys.combo)
         _emojiCombo = State(initialValue: emojiHotkeys.combo)
         _tone = State(initialValue: emoji.defaultTone)
@@ -133,11 +135,21 @@ struct SettingsView: View {
         return center.change(to: new) ? "" : "\(new.display) is in use by another app."
     }
 
-    private enum Page: String, CaseIterable {
-        case general = "General", search = "Search", home = "Home", themes = "Themes", dictation = "Dictation", emoji = "Emoji", skills = "Skills", connections = "Connections", claude = "Claude Code"
+    enum Page: String, CaseIterable {
+        case guide = "What It Does"
+        case search = "Search", home = "Home", dictation = "Dictation", emoji = "Emoji", skills = "Skills", connections = "Connections"
+        case general = "General", themes = "Themes", claude = "Claude Code"
+
+        /// The sidebar, in order. What Quickly does comes before how it's set up.
+        static let groups: [(title: String?, pages: [Page])] = [
+            (nil, [.guide]),
+            ("Features", [.search, .home, .dictation, .emoji, .skills, .connections]),
+            ("Setup", [.general, .themes, .claude])
+        ]
 
         var symbol: String {
             switch self {
+            case .guide: "lightbulb"
             case .general: "slider.horizontal.3"
             case .search: "magnifyingglass"
             case .home: "house"
@@ -152,28 +164,29 @@ struct SettingsView: View {
 
         var subtitle: String {
             switch self {
-            case .general: "Choose how Quickly opens and looks."
-            case .search: "Choose where a search goes when nothing matches."
-            case .home: "Choose what appears before you type."
-            case .themes: "Describe a design or start with a preset."
-            case .dictation: "Speak into the launcher with Parakeet Ultra."
-            case .emoji: "Customize the picker and how it inserts emoji."
-            case .skills: "Manage how Quickly builds and runs your skills."
-            case .connections: "Save endpoints and describe what they can do."
-            case .claude: "Connect Quickly to your local Claude installation."
+            case .guide: "Everything Quickly can do, with examples to try."
+            case .general: "The shortcut that opens Quickly, its look and your history."
+            case .search: "Find apps and files, or send a search to the web."
+            case .home: "What you see when Quickly opens, before you type."
+            case .themes: "Change Quickly’s colors, font and corners."
+            case .dictation: "Talk instead of typing. Your voice stays on this Mac."
+            case .emoji: "Find an emoji and put it in the app you’re using."
+            case .skills: "Small jobs you describe and Claude writes a script for."
+            case .connections: "Let Quickly read from online services you use."
+            case .claude: "Writes your skills. Search, emoji and dictation work without it."
             }
         }
     }
 
     /// Set before the window first opens to start on another page.
     static var startPage: String?
-    @State private var page = Page(rawValue: SettingsView.startPage ?? "") ?? .general
+    @State private var page = Page(rawValue: SettingsView.startPage ?? "") ?? .guide
     @AppStorage(Appearance.key) private var appearance = Appearance.system
     @State private var microphone = AVCaptureDevice.authorizationStatus(for: .audio)
 
     var body: some View {
         GeometryReader { proxy in
-            let compact = proxy.size.width < SettingsPlacement.contentSize.width || proxy.size.height < 452
+            let compact = proxy.size.width < SettingsPlacement.contentSize.width || proxy.size.height < 490
             HStack(spacing: 0) {
                 if !compact {
                     sidebar
@@ -240,23 +253,15 @@ struct SettingsView: View {
                 Image(nsImage: QuicklyStyle.mark(size: 20)).foregroundStyle(QuicklyStyle.accent)
                 Text("Quickly").font(.instrument(size: 16, weight: .semibold))
             }
-            .padding(.leading, 10).padding(.bottom, 18)
-            ForEach(Page.allCases, id: \.self) { item in
-                Button { page = item } label: {
-                    HStack(spacing: 9) {
-                        Image(systemName: item.symbol).frame(width: 18)
-                        Text(item.rawValue)
-                        Spacer()
-                    }
-                    .font(.instrument(size: 13, weight: item == page ? .semibold : .medium))
-                    .padding(.vertical, 3)
-                    .contentShape(Rectangle())
+            .padding(.leading, 10).padding(.bottom, 12)
+            ForEach(Page.groups, id: \.pages) { group in
+                if let title = group.title {
+                    Text(title).font(.instrument(size: 11, weight: .semibold)).foregroundStyle(QuicklyStyle.secondary)
+                        .padding(.leading, 10).padding(.top, 9).padding(.bottom, 1).accessibilityAddTraits(.isHeader)
                 }
-                .buttonStyle(ActionStyle(kind: .row))
-                .background(QuicklyStyle.selection.opacity(item == page ? 1 : 0), in: RoundedRectangle(cornerRadius: 9))
-                .accessibilityAddTraits(item == page ? .isSelected : [])
+                ForEach(group.pages, id: \.self) { sidebarRow($0) }
             }
-            Spacer()
+            Spacer(minLength: 4)
             Button { SkillsBrowserController.shared.show() } label: {
                 Label("Open Skills", systemImage: "arrow.up.right.square")
             }
@@ -266,11 +271,29 @@ struct SettingsView: View {
         .background(QuicklyStyle.subtle.ignoresSafeArea())
     }
 
+    private func sidebarRow(_ item: Page) -> some View {
+        Button { page = item } label: {
+            HStack(spacing: 9) {
+                Image(systemName: item.symbol).frame(width: 18)
+                Text(item.rawValue)
+                Spacer()
+            }
+            .font(.instrument(size: 13, weight: item == page ? .semibold : .medium))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(ActionStyle(kind: .row))
+        .background(QuicklyStyle.selection.opacity(item == page ? 1 : 0), in: RoundedRectangle(cornerRadius: 9))
+        .accessibilityAddTraits(item == page ? .isSelected : [])
+    }
+
     private var pageContent: some View {
         VStack(alignment: .leading, spacing: 16) {
             PageHeading(symbol: page.symbol, title: page.rawValue, subtitle: page.subtitle)
                 .padding(.bottom, 6)
             switch page {
+            case .guide:
+                GuideSettings(launcherCombo: combo.display, emojiCombo: emojiCombo.display,
+                              type: { launcher.showExample($0) }, openEmoji: { launcher.showExample(nil) }, goTo: { page = $0 })
             case .general: general
             case .search: search
             case .home: HomeSettings()

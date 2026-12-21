@@ -6,6 +6,7 @@ Press a global hotkey, type a few letters, and switch to an app. Build a panel v
 
 What works today:
 
+- **What It Does.** The first page of Settings lists every feature in plain words. Click an example to open Quickly with it typed. Nothing runs until you press Return. When you add a feature, add it to `GuideSettings.swift`.
 - **Launcher.** Apps, System Settings panes, math, unit conversion, and files by name. Option-Space opens it. Veil uses an opaque surface in light and dark mode. A new prompt appears each time the launcher opens, with all 12 phrases shown before any repeat.
 - **Launcher history.** Press ↑ on the first result or an empty launcher to recall an earlier entry. Keep pressing ↑ for older entries, or ↓ for newer ones and your original draft. Edit the text or press Return to use it. Quickly keeps the last 50 distinct submissions on this Mac. Clear history or turn it off in **Settings → General → Launcher history**.
 - **Dictation.** Hold Space after pressing Option-Space, speak, then release Space. If you change your launcher shortcut, hold that shortcut instead. For hands-free dictation, click the microphone or press Command-D in Quickly, then repeat to finish. Escape cancels. A preview appears as you speak, and slides along to keep your latest words in view. The final text replaces the selection in one edit and waits for you to pick a result.

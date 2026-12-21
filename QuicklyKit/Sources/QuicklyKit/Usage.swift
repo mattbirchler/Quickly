@@ -10,6 +10,7 @@ public enum Metric: String, CaseIterable, Codable, Sendable {
     case emojiPickerOpened
     case actionMenuOpened
     case searchMiss
+    case exampleTried
 
     case appOpened
     case settingsPaneOpened
@@ -38,7 +39,7 @@ public enum Metric: String, CaseIterable, Codable, Sendable {
 
     public var group: Group {
         switch self {
-        case .launcherOpened, .emojiPickerOpened, .actionMenuOpened, .searchMiss: .launcher
+        case .launcherOpened, .emojiPickerOpened, .actionMenuOpened, .searchMiss, .exampleTried: .launcher
         case .appOpened, .settingsPaneOpened, .fileOpened, .websiteOpened, .spotlightSearch: .opened
         case .calculation, .emojiPicked, .dictation, .terminalCommand, .themeApplied: .tools
         case .skillRun, .skillRequested, .skillSaved, .claudeAsked, .apiQuestion: .skills
@@ -52,6 +53,7 @@ public enum Metric: String, CaseIterable, Codable, Sendable {
         case .emojiPickerOpened: "Emoji picker opened"
         case .actionMenuOpened: "Action menu opened"
         case .searchMiss: "Searches that found nothing"
+        case .exampleTried: "Examples tried"
         case .appOpened: "Apps opened"
         case .settingsPaneOpened: "System Settings panes opened"
         case .fileOpened: "Files opened"
@@ -93,7 +95,7 @@ public enum Metric: String, CaseIterable, Codable, Sendable {
 
     public var isAction: Bool {
         switch self {
-        case .launcherOpened, .emojiPickerOpened, .actionMenuOpened, .searchMiss: false
+        case .launcherOpened, .emojiPickerOpened, .actionMenuOpened, .searchMiss, .exampleTried: false
         default: true
         }
     }
