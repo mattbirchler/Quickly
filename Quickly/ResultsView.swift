@@ -36,7 +36,7 @@ struct LauncherRow {
         /// Put "@Title " in the field: the skill, then what to do with it.
         case mention(String)
         /// Run the named skill with values read from the words after it.
-        case mentionRun(String, String)
+        case mentionRun(String, String, review: Bool)
         /// Ask Claude to change the named skill.
         case mentionChange(String, String)
         /// Open the skills browser.
@@ -73,6 +73,9 @@ struct LauncherRow {
     var arguments: [String: SkillValue]?
     /// For a skill row: the words it was read from and where each value is.
     var said: Said?
+    /// Clicking a suggestion fills it. Return still acts on the current request.
+    var suggestion: MentionCompletion.Suggestion?
+    var mentionHint: String?
 
     struct Said {
         /// The part of the query that went to the skill.
@@ -80,11 +83,12 @@ struct LauncherRow {
         /// False when the skill was named outright, by an alias or a mention.
         var topicRequired = true
         var spans: [InlineSpan] = []
+        var completion: MentionCompletion?
     }
 
     var skillID: String? {
         switch action {
-        case .skill(let id), .mentionRun(let id, _): id
+        case .skill(let id), .reviewChoice(let id), .mentionRun(let id, _, _): id
         default: nil
         }
     }
@@ -101,12 +105,15 @@ final class ResultsView: NSView, NSViewToolTipOwner {
     private var titles: [TextLine] = []
     private var details: [TextLine?] = []
     private var hoverEnabled = false
+    var onHover: (() -> Void)?
     var onActivate: ((Int) -> Void)?
     var onTogglePin: ((Int) -> Void)?
     var onCustomize: (() -> Void)?
     private var geometry: HomeGeometry?
     var isHome: Bool { geometry != nil }
-    var contentHeight: CGFloat { geometry?.height ?? Self.height(for: rows.count) }
+    var contentHeight: CGFloat {
+        geometry?.height ?? Self.height(for: rows.count) + (rows.first?.mentionHint == nil ? 0 : 38)
+    }
 
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { false }
@@ -177,7 +184,8 @@ final class ResultsView: NSView, NSViewToolTipOwner {
         // Key hints are drawn as symbols, which don't read well aloud.
         let detail = [("⇧", "Shift "), ("⌃", "Control "), ("⌥", "Option "), ("⌘", "Command "), ("↩", "Return")]
             .reduce(row.detail) { $0.replacingOccurrences(of: $1.0, with: $1.1) }
-        return ([row.title, row.home?.id.title ?? "", detail] + (row.isRunning ? ["running"] : [])).filter { !$0.isEmpty }.joined(separator: ", ")
+        let hint = row.suggestion == nil ? "" : "Tab to accept, Return to " + (row.mentionHint ?? "open")
+        return ([row.title, row.home?.id.title ?? "", detail, hint] + (row.isRunning ? ["running"] : [])).filter { !$0.isEmpty }.joined(separator: ", ")
     }
 
     private func speakSelection(afterTyping: Bool = false) {
@@ -269,6 +277,22 @@ final class ResultsView: NSView, NSViewToolTipOwner {
                 ])
             }
         }
+        if let hint = rows.first?.mentionHint {
+            let y = Self.height(for: rows.count)
+            QuicklyStyle.text.withAlphaComponent(0.09).setFill()
+            NSRect(x: 0, y: y, width: bounds.width, height: 1).fill()
+            let attributes: [NSAttributedString.Key: Any] = [.font: NSFont.instrument(ofSize: 13, weight: .medium),
+                                                             .foregroundColor: QuicklyStyle.muted]
+            let left = rows.first?.suggestion == nil ? "⌥↑ ↓  Adjust" : "⇥  Accept"
+            (left as NSString).draw(at: NSPoint(x: 23, y: y + 9), withAttributes: attributes)
+            if let request = rows.first?.said?.request, !request.isEmpty {
+                let change = "⌘↩  Change skill" as NSString
+                change.draw(at: NSPoint(x: (bounds.width - change.size(withAttributes: attributes).width) / 2, y: y + 9),
+                            withAttributes: attributes)
+            }
+            let right = ("↩  " + hint) as NSString
+            right.draw(at: NSPoint(x: bounds.width - 23 - right.size(withAttributes: attributes).width, y: y + 9), withAttributes: attributes)
+        }
         for (i, row) in rows.enumerated() {
             let frame = rowFrame(i)
             guard frame.intersects(dirtyRect) else { continue }
@@ -293,12 +317,14 @@ final class ResultsView: NSView, NSViewToolTipOwner {
             // The key that picks this row.
             let label = QuicklyStyle.text.cgColor
             var right = bounds.width - 22
-            if i == selection {
-                Self.returnHint.draw(in: context, rightEdge: right, midY: frame.midY, color: QuicklyStyle.highlight.cgColor)
-            } else if i < 9 {
-                Self.quickPickHints[i].draw(in: context, rightEdge: right, midY: frame.midY, color: QuicklyStyle.muted.cgColor)
+            if row.mentionHint == nil {
+                if i == selection {
+                    Self.returnHint.draw(in: context, rightEdge: right, midY: frame.midY, color: QuicklyStyle.highlight.cgColor)
+                } else if i < 9 {
+                    Self.quickPickHints[i].draw(in: context, rightEdge: right, midY: frame.midY, color: QuicklyStyle.muted.cgColor)
+                }
+                right -= 34
             }
-            right -= 34
 
             if let detail = details[i] {
                 detail.draw(in: context, rightEdge: right, midY: frame.midY, color: QuicklyStyle.muted.cgColor)
@@ -566,6 +592,7 @@ final class ResultsView: NSView, NSViewToolTipOwner {
         if let index = row(at: event), index != selection {
             selection = index
             needsDisplay = true
+            onHover?()
         }
     }
 

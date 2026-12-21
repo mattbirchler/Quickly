@@ -122,7 +122,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         }
         voice.onPreview = { [weak self] in self?.previewDictation($0) }
         voice.onText = { [weak self] in self?.insertDictation($0) }
-        panel.onQuickPick = { [weak self] in self?.activate(row: $0) }
+        panel.onQuickPick = { [weak self] in self?.pickRow($0) }
         panel.onAsk = { [weak self] in self?.ask() }
         files.onResults = { [weak self] in self?.filesArrived() }
         panel.onPin = { [weak self] in
@@ -133,7 +133,8 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         panel.onHome = { [weak self] in self?.customizeHome() }
         results.onCustomize = panel.onHome
         HomeStore.shared.onChange = { [weak self] in self?.refreshHome() }
-        results.onActivate = { [weak self] in self?.activate(row: $0) }
+        results.onActivate = { [weak self] in self?.pickRow($0) }
+        results.onHover = { [weak self] in self?.refreshField() }
         IconCache.shared.onUpdate = { [weak self] in
             guard let self, isVisible else { return }
             results.needsDisplay = true
@@ -635,9 +636,16 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         }
         if showsGrid { return gridCommand(selector) }
         if textView.hasMarkedText() { return false }
+        // Option with an arrow moves a value the field has read: a number up or down, a choice along.
+        if let event = NSApp.currentEvent, event.type == .keyDown, event.keyCode == 126 || event.keyCode == 125,
+           event.modifierFlags.intersection([.option, .command, .control]) == .option,
+           stepValue(by: (event.keyCode == 126 ? 1 : -1) * (event.modifierFlags.contains(.shift) ? 10 : 1)) {
+            return true
+        }
         if !voice.active {
+            let atTop = results.selection == 0 && results.selectedRow?.suggestion == nil
             switch selector {
-            case #selector(NSResponder.moveUp(_:)) where history.position > 0 || (results.selection == 0 && (showingHome || !field.stringValue.isEmpty)):
+            case #selector(NSResponder.moveUp(_:)) where history.position > 0 || (atTop && (showingHome || !field.stringValue.isEmpty)):
                 if let input = history.older(from: .init(textView.string, selection: textView.selectedRange())) {
                     recall(input, in: textView)
                     return true
@@ -650,12 +658,6 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             default:
                 endRecall()
             }
-        }
-        // Option with an arrow moves a value the field has read: a number up or down, a choice along.
-        if let event = NSApp.currentEvent, event.type == .keyDown, event.keyCode == 126 || event.keyCode == 125,
-           event.modifierFlags.intersection([.option, .command, .control]) == .option,
-           stepValue(by: (event.keyCode == 126 ? 1 : -1) * (event.modifierFlags.contains(.shift) ? 10 : 1)) {
-            return true
         }
         if selector == #selector(NSResponder.moveRight(_:)), takeOffer() { return true }
         switch selector {
@@ -801,7 +803,9 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
                 if offset != NSNotFound {
                     shaded = said.spans.map { NSRange(location: $0.location + offset, length: $0.length) }
                     values = (skill.manifest, said, offset, id)
-                    if caretIsAtEnd {
+                    if caretIsAtEnd, let suggestion = row.suggestion {
+                        offer = .value(suggestion.suffix(after: typed.substring(from: offset)))
+                    } else if caretIsAtEnd, said.completion == nil {
                         let lastRun = SkillCenter.shared.history.first { $0.skillID == id }?.arguments ?? [:]
                         if let text = skill.manifest.amountOffer(for: typed.substring(from: offset), stated: row.arguments ?? [:],
                                                                  lastRun: lastRun, topicRequired: said.topicRequired) {
@@ -824,14 +828,20 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         mark(mention: mentionLength, values: shaded)
         switch offer {
         case .finish(let text), .answer(let text): ghost.show(text, after: query, in: field.currentEditor() as? NSTextView)
-        case .value(let text): ghost.show(text, after: query, key: "⇥", in: field.currentEditor() as? NSTextView)
+        case .value(let text): ghost.show(text, after: query, key: results.selectedRow?.suggestion == nil ? "⇥" : "", in: field.currentEditor() as? NSTextView)
         case nil: ghost.clear()
         }
     }
 
     /// Puts what the field is offering into the field.
     private func takeOffer(valuesOnly: Bool = false) -> Bool {
-        guard ghost.isShowing, caretIsAtEnd else { return false }
+        guard caretIsAtEnd else { return false }
+        // A long skill title can leave no room for grey text. The selected
+        // suggestion is still visible in the list and Tab always takes it.
+        if let suggestion = results.selectedRow?.suggestion, case .value = offer {
+            return accept(suggestion)
+        }
+        guard ghost.isShowing else { return false }
         let text: String
         switch offer {
         case .value(let addition): text = field.stringValue + addition
@@ -875,7 +885,13 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             selection.location >= $0.location + values.offset && NSMaxRange(selection) <= $0.location + $0.length + values.offset
         } ?? spans[spans.count - 1]
         let wasSelected = selection == NSRange(location: span.location + values.offset, length: span.length)
-        guard let moved = values.manifest.step(values.said.request, span, by: delta, topicRequired: values.said.topicRequired) else { return true }
+        let change: (request: String, span: InlineSpan)?
+        if let completion = values.said.completion {
+            change = completion.step(values.said.request, span: span, by: delta)
+        } else {
+            change = values.manifest.step(values.said.request, span, by: delta, topicRequired: values.said.topicRequired)
+        }
+        guard let moved = change else { return true }
         let typed = field.stringValue as NSString
         let text = typed.replacingCharacters(in: NSRange(location: values.offset, length: (values.said.request as NSString).length), with: moved.request)
         let place = NSRange(location: moved.span.location + values.offset, length: moved.span.length)
@@ -885,8 +901,15 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
 
     func debugField(_ key: String) {
         switch key {
-        case "tab": if !takeOffer(valuesOnly: true) { _ = selectValue(by: 1) }
-        case "right": _ = takeOffer()
+        case "tab", "right", "next", "previous":
+            guard let editor = field.currentEditor() as? NSTextView else { return }
+            let selector = switch key {
+            case "tab": #selector(NSResponder.insertTab(_:))
+            case "right": #selector(NSResponder.moveRight(_:))
+            case "next": #selector(NSResponder.moveDown(_:))
+            default: #selector(NSResponder.moveUp(_:))
+            }
+            _ = control(field, textView: editor, doCommandBy: selector)
         case "up": _ = stepValue(by: 1)
         case "down": _ = stepValue(by: -1)
         default: break
@@ -926,26 +949,69 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         case .named(let id, let rest, _):
             guard let skill = skills.first(where: { $0.id == id }) else { return [] }
             let title = skill.manifest.title
+            let center = SkillCenter.shared
+            let completion = MentionCompletion(skill.manifest, known: center.knownValues[id] ?? [:])
+            let inline = completion.match(rest)
+            let last = center.history.first { $0.skillID == id }?.arguments ?? [:]
+            // Reserve one row of height for the keyboard hints.
+            let offers = completion.suggestions(for: rest, match: inline, lastRun: last, limit: Self.maxRows - 1)
+            let said = LauncherRow.Said(request: rest, topicRequired: false, spans: inline?.spans ?? [], completion: completion)
+            let partial = !rest.isEmpty && inline == nil && (!offers.isEmpty || completion.isAmbiguous(rest))
+            let action: LauncherRow.Action = partial ? .reviewChoice(id) : .skill(id)
+            if !offers.isEmpty {
+                var hint = partial ? "Review request" : rest.isEmpty ? "Open skill" : "Open"
+                if !partial, let defaultValue = offers.first(where: \.isDefault) {
+                    hint += " · " + defaultValue.title
+                }
+                return offers.map { option in
+                    LauncherRow(icon: .symbol(option.symbol), title: option.title, detail: option.detail, action: action,
+                                arguments: inline?.arguments ?? [:], said: said, suggestion: option, mentionHint: hint)
+                }
+            }
             guard !rest.isEmpty else {
-                return [LauncherRow(icon: .symbol("bolt.fill"), title: title, detail: "Say what to do, or ↩ to open", action: .skill(id), arguments: [:],
-                                    said: .init(request: "", topicRequired: false))]
+                return [LauncherRow(icon: .symbol("bolt.fill"), title: title, detail: "Say what to do, or ↩ to open",
+                                    action: .skill(id), arguments: [:], said: said)]
             }
             var rows: [LauncherRow] = []
-            // Values that can be read right here need no model at all.
-            if let inline = skill.manifest.inlineMatch(for: rest, topicRequired: false) {
-                rows.append(LauncherRow(icon: .symbol("bolt.fill"), title: inline.summary, detail: skillDetail(skill.manifest, inline, otherwise: "Skill"),
-                                        action: .skill(id), arguments: inline.arguments,
-                                        said: .init(request: rest, topicRequired: false, spans: inline.spans)))
+            if let inline {
+                return [LauncherRow(icon: .symbol("bolt.fill"), title: inline.summary, detail: skillDetail(skill.manifest, inline, otherwise: ""),
+                                    action: .skill(id), arguments: inline.arguments, said: said, mentionHint: "Open")]
+            }
+            if partial {
+                rows.append(LauncherRow(icon: .symbol("list.bullet"), title: "Review inputs for " + title, detail: "Ambiguous name", action: action))
             } else {
-                rows.append(LauncherRow(icon: .symbol("bolt.fill"), title: title + ": " + rest, detail: "Run", action: .mentionRun(id, rest)))
+                let review = completion.hasNames
+                rows.append(LauncherRow(icon: .symbol("bolt.fill"), title: title + ": " + rest, detail: review ? "Review request" : "Run",
+                                        action: .mentionRun(id, rest, review: review)))
             }
             rows.append(LauncherRow(icon: .symbol("sparkles"), title: "Change " + title, detail: "⌘↩", action: .mentionChange(id, rest)))
             return rows
         }
     }
 
+    /// A click, accessibility press or numbered shortcut chooses the visible
+    /// value. Return always submits just what has been typed or accepted.
+    private func pickRow(_ index: Int) {
+        guard !voice.active, results.rows.indices.contains(index) else { return }
+        if let suggestion = results.rows[index].suggestion {
+            _ = accept(suggestion)
+        } else {
+            activate(row: index)
+        }
+    }
+
+    private func accept(_ suggestion: MentionCompletion.Suggestion) -> Bool {
+        guard mentionLength > 0, let id = results.selectedRow?.skillID else { return false }
+        let title = (field.stringValue as NSString).substring(to: mentionLength)
+        let text = title + " " + suggestion.request + (suggestion.isName ? " " : "")
+        let skills = SkillCenter.shared.skills.map { ($0.id, $0.manifest.title) }
+        guard case .named(id, _, _) = SkillMention(query: text, skills: skills) else { return false }
+        retype(text, selecting: nil)
+        return true
+    }
+
     /// Runs a mentioned skill with whatever the words after it say.
-    private func run(mentioned id: String, with rest: String) {
+    private func run(mentioned id: String, with rest: String, review: Bool) {
         let center = SkillCenter.shared
         guard let skill = center.skills.first(where: { $0.id == id }) else { return }
         showNote("Reading that for " + skill.manifest.title + "…", staysFor: 30)
@@ -953,7 +1019,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             guard case .reuse(_, let arguments, let missing, let confidence) = await center.read(rest, for: skill) else { return }
             if panel.isVisible && field.stringValue.isEmpty { hideNow() }
             var runsByItself = false
-            if center.isTrusted(skill), confidence >= 0.9 {
+            if !review, center.isTrusted(skill), confidence >= 0.9 {
                 runsByItself = center.runIfTrusted(skill, arguments: arguments, confidence: confidence)
             }
             if !runsByItself { ReviewWindowController.shared.show(skill: skill, arguments: arguments, missing: missing) }
@@ -1262,6 +1328,9 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         if isTerminal, let row = results.rows.first(where: { if case .terminal = $0.action { true } else { false } }) {
             return activate(row, query: field.stringValue)
         }
+        if let row = results.selectedRow, row.mentionHint != nil, let id = row.skillID, let rest = row.said?.request, !rest.isEmpty {
+            return activate(LauncherRow(icon: .symbol("sparkles"), title: row.title, action: .mentionChange(id, rest)), query: field.stringValue)
+        }
         if let row = results.rows.first(where: { if case .mentionChange = $0.action { true } else { false } }) {
             return activate(row, query: field.stringValue)
         }
@@ -1415,8 +1484,8 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             field.currentEditor()?.selectedRange = NSRange(location: (text as NSString).length, length: 0)
             update(query: text)
             return
-        case .mentionRun(let id, let rest):
-            run(mentioned: id, with: rest)
+        case .mentionRun(let id, let rest, let needsReview):
+            run(mentioned: id, with: rest, review: review || needsReview)
             return
         case .mentionChange(let id, let rest):
             guard let skill = SkillCenter.shared.skills.first(where: { $0.id == id }) else { return }

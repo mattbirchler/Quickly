@@ -185,6 +185,7 @@ final class SkillCenter {
         scratch = support.appendingPathComponent("runs", isDirectory: true)
         historyFile = support.appendingPathComponent("run-history.json")
         try? SkillHelpers.install(into: helpers)
+        _ = knownValues // Warm the local options before the first keystroke.
         reloadSkills()
         loadJobs()
         startWatching()
@@ -1186,7 +1187,7 @@ final class SkillCenter {
     /// skill is settled, so this never comes back as another skill or a
     /// build: at worst it's the skill's card with nothing filled in.
     func read(_ request: String, for skill: Skill) async -> Routed {
-        let candidates = [skill.manifest]
+        let candidates = routable([skill.manifest])
         if AppleRouterModel.unavailableReason == nil,
            let decision = try? await AppleRouterModel().route(request: request, candidates: candidates),
            case .reuse(let id, let arguments, let missing, let confidence) = SkillRouter.resolve(decision, request: request, candidates: candidates) {

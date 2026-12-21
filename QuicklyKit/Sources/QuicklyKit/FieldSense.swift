@@ -26,7 +26,7 @@ public enum FieldSense {
 
 extension SkillManifest {
     /// The one number or length of time a request could state.
-    private var amountParameter: SkillParameter? {
+    var amountParameter: SkillParameter? {
         let open = parameters.filter {
             $0.context == nil && $0.control != .files && $0.control != .multiple && [.integer, .number, .duration].contains($0.type)
         }
@@ -54,8 +54,24 @@ extension SkillManifest {
         }
         guard let value = candidates.first ?? nil, let number = Double(value.text), number > 0 else { return nil }
 
-        var amount: String
+        let amount = amountText(number, for: parameter)
         var lead = ""
+        let pieces = summaryTemplate.components(separatedBy: "{\(parameter.name)}")
+        if pieces.count == 2, let before = pieces[0].split(separator: " ").last.map({ $0.lowercased() }), FieldSense.leadIns.contains(before) {
+            lead = before + " "
+        }
+        let gap = request.isEmpty || request.last?.isWhitespace == true ? "" : " "
+        // Only offer what would be understood once it's in the field.
+        for offer in [gap + lead + amount, gap + amount] {
+            if let match = inlineMatch(for: request + offer, topicRequired: topicRequired), match.arguments[parameter.name] != nil {
+                return offer
+            }
+        }
+        return nil
+    }
+
+    func amountText(_ number: Double, for parameter: SkillParameter) -> String {
+        var amount: String
         if parameter.type == .duration {
             amount = DurationParser.words(for: Int(number))
         } else {
@@ -70,18 +86,7 @@ extension SkillManifest {
                 amount += "%"
             }
         }
-        let pieces = summaryTemplate.components(separatedBy: "{\(parameter.name)}")
-        if pieces.count == 2, let before = pieces[0].split(separator: " ").last.map({ $0.lowercased() }), FieldSense.leadIns.contains(before) {
-            lead = before + " "
-        }
-        let gap = request.isEmpty || request.last?.isWhitespace == true ? "" : " "
-        // Only offer what would be understood once it's in the field.
-        for offer in [gap + lead + amount, gap + amount] {
-            if let match = inlineMatch(for: request + offer, topicRequired: topicRequired), match.arguments[parameter.name] != nil {
-                return offer
-            }
-        }
-        return nil
+        return amount
     }
 
     /// The request with one of its stated values moved: "sleep in 20

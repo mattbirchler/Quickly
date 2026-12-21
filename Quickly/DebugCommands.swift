@@ -307,7 +307,7 @@ enum DebugCommands {
             }
         }
         listen("pick") { launcher.pickSelection() }
-        // "tab", "right", "up" or "down" in type.txt: the keys that take or change what the field read.
+        // "next"/"previous" browse suggestions, "tab"/"right" take one, "up"/"down" adjust a value.
         listen("fieldkey") {
             let key = (try? String(contentsOf: folder.appendingPathComponent("type.txt"), encoding: .utf8)) ?? ""
             launcher.debugField(key.trimmingCharacters(in: .whitespacesAndNewlines))
