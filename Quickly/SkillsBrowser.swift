@@ -118,8 +118,14 @@ final class SkillsBrowserController: NSObject, NSWindowDelegate {
     }
 
     func showActivity(jobID: String? = nil) {
-        let target = jobID ?? SkillCenter.shared.building.first?.id
-        model.activitySelection = target.map { "job-" + $0 } ?? model.activity.first?.id
+        showActivity(row: (jobID ?? SkillCenter.shared.building.first?.id).map { "job-" + $0 })
+    }
+
+    /// Opens Activity on one row, or on the newest. Being here counts as
+    /// having seen whatever failed.
+    func showActivity(row: String?) {
+        SkillCenter.shared.clearTroubles()
+        model.activitySelection = row ?? model.activity.first?.id
         show(activity: true)
     }
 

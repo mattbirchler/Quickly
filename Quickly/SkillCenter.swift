@@ -114,6 +114,8 @@ final class ActiveRun {
     let summary: String
     /// When a waiting skill will act, for the countdown.
     var endsAt: Date?
+    /// How long the whole wait is, to show how much of it is left.
+    var wait: TimeInterval = 0
     var privateInput = false
     var startedByItself = false
 
@@ -123,6 +125,12 @@ final class ActiveRun {
     }
 
     var id: String { run.id }
+
+    /// From 1 when the wait begins to 0 when the skill acts.
+    var fractionLeft: Double? {
+        guard let endsAt, wait > 0 else { return nil }
+        return endsAt.timeIntervalSinceNow / wait
+    }
 
     /// "9:41", or "1:02:03" past an hour.
     var countdown: String? {
@@ -471,6 +479,28 @@ final class SkillCenter {
     /// Finished builds nobody has looked at yet.
     var waiting: [BuildJob] { jobs.filter { $0.state == .ready } }
     var building: [BuildJob] { jobs.filter { $0.state == .building || $0.state == .queued } }
+    var asking: [BuildJob] { jobs.filter { $0.state == .asking } }
+
+    /// Something that failed while Quickly was open and hasn't been looked at.
+    struct Trouble: Identifiable {
+        /// The row in Activity that has the details.
+        let id: String
+        let title: String
+    }
+
+    private(set) var troubles: [Trouble] = []
+
+    private func noteTrouble(_ id: String, _ title: String) {
+        troubles.removeAll { $0.id == id }
+        troubles.insert(Trouble(id: id, title: title), at: 0)
+    }
+
+    /// The user has seen these. With no list, all of them.
+    func clearTroubles(_ ids: [String]? = nil) {
+        guard troubles.contains(where: { ids?.contains($0.id) ?? true }) else { return }
+        troubles.removeAll { ids?.contains($0.id) ?? true }
+        changed()
+    }
 
     func job(_ id: String) -> BuildJob? {
         jobs.first { $0.id == id }
@@ -842,6 +872,7 @@ final class SkillCenter {
 
     private func finish(_ id: String, failed message: String) {
         builds[id] = nil
+        if isWatched?(id) != true { noteTrouble("job-" + id, job(id).map { $0.title ?? $0.request } ?? "Build") }
         update(id) {
             $0.state = .failed
             $0.failure = message
@@ -1006,6 +1037,7 @@ final class SkillCenter {
         switch event {
         case .scheduled(let seconds, _):
             active.endsAt = Date().addingTimeInterval(TimeInterval(seconds))
+            active.wait = TimeInterval(seconds)
             ToastCenter.shared.show(Toast(symbol: "timer", title: active.summary, message: "Cancel it from the menu bar."))
         case .progress(let text):
             ToastCenter.shared.show(Toast(symbol: "ellipsis.circle", title: active.run.skill.manifest.title, message: text))
@@ -1054,6 +1086,7 @@ final class SkillCenter {
         } else if outcome.code == .cancelled {
             ToastCenter.shared.show(Toast(symbol: "xmark.circle.fill", title: "Cancelled", message: summary))
         } else {
+            noteTrouble("run-" + record.id, summary)
             // With no report from the script, its last complaint says more than "It didn't work."
             let said = outcome.message == SkillOutcome.genericFailure ? (outcome.detail?.split(separator: "\n").last.map(String.init) ?? outcome.message) : outcome.message
             let message = [said, outcome.hint].compactMap { $0 }.joined(separator: " ")
