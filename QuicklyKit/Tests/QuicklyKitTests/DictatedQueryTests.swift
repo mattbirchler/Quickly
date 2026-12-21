@@ -25,4 +25,10 @@ import QuicklyKit
         #expect(DictatedQuery.insertion("another", in: query, replacing: (query as NSString).range(of: "this")) == "another")
         #expect(DictatedQuery.insertion("x", in: "", replacing: NSRange(location: 9, length: 1)) == nil)
     }
+
+    @Test func theLineSlidesOnlyOnceTheSpokenWordsRunOut() {
+        #expect(DictatedQuery.scroll(spoken: 200, visible: 400) == 0)
+        #expect(DictatedQuery.scroll(spoken: 388, visible: 400) == 0)
+        #expect(DictatedQuery.scroll(spoken: 600, visible: 400) == 212)
+    }
 }

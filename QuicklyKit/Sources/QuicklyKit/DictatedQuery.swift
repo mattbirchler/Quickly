@@ -11,6 +11,13 @@ public enum DictatedQuery {
         return pairs.prefix { normalize($0) == normalize($1) }.map { $1 }.joined(separator: " ")
     }
 
+    /// How far to slide a line left so the words being spoken stay in view.
+    /// `spoken` is where they end, which isn't the end of the line when
+    /// dictating into the middle of a query.
+    public static func scroll(spoken: Double, visible: Double, margin: Double = 12) -> Double {
+        max(0, spoken + margin - visible)
+    }
+
     /// AppKit selections use UTF-16. Return just the replacement so the field
     /// editor can perform an ordinary, undoable edit without moving focus.
     public static func insertion(_ speech: String, in query: String, replacing selection: NSRange) -> String? {
