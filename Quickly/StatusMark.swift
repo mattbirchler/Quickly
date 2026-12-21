@@ -26,9 +26,7 @@ enum StatusMark {
     /// Draws in a flipped context. More than one ring means one is fading
     /// into the next. `pointer` is its size, growing out of the ring's
     /// center, and `turn` is how far around the building ring has gone.
-    /// `press` is how far a key has pushed the pointer in, and `tilt` turns
-    /// it, in degrees.
-    static func draw(_ rings: [(light: StatusLight, alpha: CGFloat)], pointer: CGFloat, press: CGFloat = 0, tilt: CGFloat = 0, turn: CGFloat = 0, levels: [CGFloat] = stillLevels,
+    static func draw(_ rings: [(light: StatusLight, alpha: CGFloat)], pointer: CGFloat, turn: CGFloat = 0, levels: [CGFloat] = stillLevels,
                      color: NSColor, rect: CGRect, in context: CGContext) {
         context.saveGState()
         defer { context.restoreGState() }
@@ -47,16 +45,10 @@ enum StatusMark {
         for ring in rings where ring.alpha > 0 {
             context.saveGState()
             context.setAlpha(ring.alpha)
-            if press != 0 {
-                // The ring gives a little under the pointer.
-                context.translateBy(x: center.x, y: center.y)
-                context.scaleBy(x: 1 - press * 0.12, y: 1 - press * 0.12)
-                context.translateBy(x: -center.x, y: -center.y)
-            }
             drawRing(ring.light, turn: turn, levels: levels, color: color, in: context)
             context.restoreGState()
         }
-        if pointer > 0.02 { drawPointer(scale: pointer, press: press, tilt: tilt, color: color, in: context) }
+        if pointer > 0.02 { drawPointer(scale: pointer, color: color, in: context) }
     }
 
     private static func drawRing(_ light: StatusLight, turn: CGFloat, levels: [CGFloat], color: NSColor, in context: CGContext) {
@@ -101,11 +93,10 @@ enum StatusMark {
         }
     }
 
-    private static func drawPointer(scale: CGFloat, press: CGFloat, tilt: CGFloat, color: NSColor, in context: CGContext) {
+    private static func drawPointer(scale: CGFloat, color: NSColor, in context: CGContext) {
         context.saveGState()
         defer { context.restoreGState() }
-        context.translateBy(x: center.x - press * 110, y: center.y - press * 110)
-        context.rotate(by: tilt * .pi / 180)
+        context.translateBy(x: center.x, y: center.y)
         context.scaleBy(x: scale, y: scale)
         context.translateBy(x: -center.x, y: -center.y)
         let pointer = CGMutablePath()
@@ -131,37 +122,67 @@ enum StatusMark {
 
 /// The launcher's logo. It says what the menu bar icon says, with room to
 /// move: the building ring turns smoothly, the pointer tucks into the ring
-/// and springs back, and the sound bars follow the microphone. Each key typed
-/// taps the pointer into the ring. It draws a frame only while something is moving and the launcher is open.
+/// and springs back, and the sound bars follow the microphone. Color
+/// flows through it the whole time the launcher is open, at its own pace:
+/// typing never changes it. With Reduce Motion on, or no Metal, it's one flat
+/// color and draws only when something changes.
 final class StatusMarkView: NSView {
-    /// Space around the logo for the pointer to overshoot into.
+    /// Space around the logo for the pointer and sparkles to overshoot into.
     static let margin: CGFloat = 4
     private static let turnTime = 2.4
     private static let fadeTime = 0.18
+    /// How long the flat logo takes to fill with color.
+    private static let shimmerFadeTime = 0.6
 
-    var color = NSColor.labelColor { didSet { needsDisplay = true } }
+    var color = NSColor.labelColor {
+        didSet {
+            needsDisplay = true
+            updateShimmerColor()
+        }
+    }
     private(set) var light = StatusLight()
     private var previous: StatusLight?
     private var fade: CGFloat = 1
     private var pointer: CGFloat = 1
     private var velocity: CGFloat = 0
     private var turn: CGFloat = 0
-    private var press: CGFloat = 0
-    private var pressVelocity: CGFloat = 0
-    private var tilt: CGFloat = 0
-    /// Which way the pointer tips, swapped with each key.
-    private var tiltSide: CGFloat = 1
     private var levels = StatusMark.stillLevels
     private var heard: [CGFloat] = [0, 0, 0]
     private var link: CADisplayLink?
     private var lastFrame: CFTimeInterval = 0
+    private var shimmer: StatusShimmer?
+    private var shimmerTime = 0.0
+    private var shimmerAmount: CGFloat = 0
+    /// Only the plain logo sparkles: the other states are saying something.
+    private var sparkles: CGFloat = 0
+    /// The shimmer draws the whole logo, so while it shows, the view doesn't.
+    private var isShimmering = false
+    private var needsStencil = true
+
+    init() {
+        super.init(frame: .zero)
+        wantsLayer = true
+        // Made at launch, so opening the launcher never waits for it.
+        Task { [weak self] in
+            guard let engine = await StatusShimmer.Engine.make(), let self else { return }
+            let shimmer = StatusShimmer(engine: engine)
+            self.shimmer = shimmer
+            layer?.addSublayer(shimmer.layer)
+            fitShimmer()
+            updateShimmerColor()
+            if window?.isVisible == true, !isStill { start() }
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
 
     override var isFlipped: Bool { true }
 
     private var target: CGFloat { light.showsPointer ? 1 : 0 }
     private var isStill: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
-    private var isMoving: Bool { light.ring == .building || fade < 1 || pointer != target || isPressed }
-    private var isPressed: Bool { press != 0 || pressVelocity != 0 || tilt != 0 }
+    /// The logo's shape is changing, which needs the display's full frame rate.
+    private var isMoving: Bool { light.ring == .building || fade < 1 || pointer != target }
 
     func show(_ next: StatusLight) {
         guard next != light else { return }
@@ -179,6 +200,7 @@ final class StatusMarkView: NSView {
             levels = isStill ? StatusMark.stillLevels : [0, 0, 0, 0, 0]
         }
         light = next
+        needsStencil = true
         toolTip = next.label
         needsDisplay = true
         if window?.isVisible == true, !isStill { start() } else { settle() }
@@ -187,18 +209,9 @@ final class StatusMarkView: NSView {
     /// The launcher is opening: begin from where things stand now, not
     /// partway through a change nobody saw.
     func open() {
+        stop()
         settle()
-        if isMoving, !isStill { start() }
-    }
-
-    /// A key changed the query. Only the plain logo answers: the other
-    /// rings are saying something.
-    func tap() {
-        guard light.ring == .ready, window?.isVisible == true, !isStill else { return }
-        // The limit keeps a held key from pushing the pointer out of the view.
-        pressVelocity = min(12, pressVelocity + 9)
-        tiltSide = -tiltSide
-        start()
+        if isMoving || shimmer != nil, !isStill { start() }
     }
 
     /// The newest sound is the middle bar, and older ones move outward.
@@ -206,12 +219,42 @@ final class StatusMarkView: NSView {
         guard light.ring == .listening else { return }
         heard = [CGFloat(level)] + heard.dropLast()
         levels = [heard[2], heard[1], heard[0], heard[1], heard[2]]
+        needsStencil = true
         needsDisplay = true
     }
 
     func stop() {
         link?.invalidate()
         link = nil
+        shimmer?.layer.isHidden = true
+        shimmerAmount = 0
+        sparkles = 0
+        isShimmering = false
+        needsDisplay = true
+    }
+
+    override func setFrameSize(_ size: NSSize) {
+        super.setFrameSize(size)
+        fitShimmer()
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        fitShimmer()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateShimmerColor()
+    }
+
+    private func fitShimmer() {
+        shimmer?.fit(bounds, scale: window?.backingScaleFactor ?? 2)
+        needsStencil = true
+    }
+
+    private func updateShimmerColor() {
+        effectiveAppearance.performAsCurrentDrawingAppearance { shimmer?.setAccent(color) }
     }
 
     private func settle() {
@@ -219,9 +262,7 @@ final class StatusMarkView: NSView {
         fade = 1
         pointer = target
         velocity = 0
-        press = 0
-        pressVelocity = 0
-        tilt = 0
+        needsStencil = true
         needsDisplay = true
     }
 
@@ -240,6 +281,7 @@ final class StatusMarkView: NSView {
         }
         let elapsed = lastFrame == 0 ? 1 / 60 : min(0.05, link.timestamp - lastFrame)
         lastFrame = link.timestamp
+        if isMoving { needsStencil = true }
         fade = min(1, fade + elapsed / Self.fadeTime)
         if fade == 1 { previous = nil }
         turn = (turn + elapsed / Self.turnTime).truncatingRemainder(dividingBy: 1)
@@ -247,29 +289,52 @@ final class StatusMarkView: NSView {
         for _ in 0..<4 {
             velocity += (520 * (target - pointer) - 29 * velocity) * elapsed / 4
             pointer = max(0, pointer + velocity * elapsed / 4)
-            pressVelocity += (-420 * press - 24 * pressVelocity) * elapsed / 4
-            press += pressVelocity * elapsed / 4
         }
         if abs(target - pointer) < 0.004, abs(velocity) < 0.05 {
             pointer = target
             velocity = 0
         }
-        tilt += (tiltSide * press * 22 - tilt) * min(1, elapsed * 30)
-        if abs(press) < 0.002, abs(pressVelocity) < 0.05, abs(tilt) < 0.05 {
-            press = 0
-            pressVelocity = 0
-            tilt = 0
+        guard let shimmer else {
+            needsDisplay = true
+            if !isMoving { stop() }
+            return
         }
-        needsDisplay = true
-        if !isMoving { stop() }
+        // The flow is slow enough to look smooth at half the usual rate,
+        // and it runs the whole time the launcher is open.
+        let range = isMoving ? CAFrameRateRange.default : CAFrameRateRange(minimum: 24, maximum: 30, preferred: 30)
+        if link.preferredFrameRateRange != range { link.preferredFrameRateRange = range }
+        shimmerTime += elapsed
+        if isShimmering { shimmerAmount = min(1, shimmerAmount + elapsed / Self.shimmerFadeTime) }
+        let sparkling = isShimmering && light == StatusLight()
+        sparkles = min(shimmerAmount, max(0, sparkles + (sparkling ? elapsed / Self.shimmerFadeTime : -elapsed / Self.fadeTime)))
+        if needsStencil {
+            shimmer.cut { drawMark(in: $0) }
+            needsStencil = false
+        }
+        // Strong shading would blur the light and dim parts of a busy ring.
+        let amount = shimmerAmount * 0.35 + sparkles * 0.65
+        guard shimmer.render(time: shimmerTime, amount: amount, sparkles: sparkles) else {
+            needsDisplay = !isShimmering
+            return
+        }
+        if !isShimmering {
+            // The first frame matches the flat logo, so the swap can't be seen.
+            shimmer.layer.isHidden = false
+            isShimmering = true
+            needsDisplay = true
+        }
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        guard !isShimmering, let context = NSGraphicsContext.current?.cgContext else { return }
+        drawMark(in: context)
+    }
+
+    private func drawMark(in context: CGContext) {
         var rings: [(light: StatusLight, alpha: CGFloat)] = []
         if let previous { rings.append((previous, 1 - fade)) }
         rings.append((light, fade))
-        StatusMark.draw(rings, pointer: pointer, press: press, tilt: tilt, turn: turn, levels: levels, color: color,
+        StatusMark.draw(rings, pointer: pointer, turn: turn, levels: levels, color: color,
                         rect: bounds.insetBy(dx: Self.margin, dy: Self.margin), in: context)
     }
 }
