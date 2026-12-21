@@ -2,7 +2,7 @@
 
 A keyboard-first Mac launcher that opens apps and runs errands. Quickly is a working name.
 
-Press a global hotkey, type a few letters, and switch to an app. Anything that isn't an app becomes a reusable, reviewable skill built with Claude Code.
+Press a global hotkey, type a few letters, and switch to an app. Build a panel visually or describe a custom skill to Claude Code.
 
 What works today:
 
@@ -54,6 +54,20 @@ Type **quit** or **restart** and press Return on **Quit Quickly** or **Restart Q
 - **Aliases.** Press ⌘K on an app or skill and choose **Set Alias**. Typing the alias puts that result first, and values can follow it ("tt 7"). An alias is one word of up to 16 letters or digits.
 - **When nothing matches.** **Settings → Search** holds an ordered list: Spotlight, then web searches for Google, Wikipedia, GitHub and Maps. Reorder them, switch them off, or add your own with `{query}` in an https address. A keyword goes straight to one: "g mechanical keyboards".
 - **Things you looked for.** Searches that found nothing, and requests you typed and abandoned, are kept in a list of up to 40 on this Mac. It appears under your skills in the Skills window, with a **Build** button on each. Turn it off in **Settings → Search**.
+
+## Creating a panel
+
+Choose **Skills → New Skill** (⌘N) or type **new skill** in the launcher. A request such as “Make a large blue ten minute timer called Laundry” offers an editable panel alongside Ask Claude. You can also choose **Create a Panel** from the Ask row’s ⌘K menu. For custom interfaces beyond the three starters, use Ask Claude.
+
+- **Timer** counts down whole minutes. Press Start to try the preview. Opening the panel starts the timer.
+- **Counter** adds or subtracts a step and resets to zero.
+- **Metric** totals daily numbers, oldest first, over the selected number of days. Enter comma-separated values or select a connected API. A shorter series shows how many days were available. Enable the trend for a chart. Save and run a metric to pin its current view to Home.
+
+Use the controls directly, or type or dictate (⌘D) a change and choose **Apply with Claude** (⌘Return). The editor sends the request and draft settings, plus public reference material for the selected connection. Manually entered daily values stay out of the draft sent to Claude. Review the preview and use **Undo edit** before making further changes. The controls and local panels work without Claude.
+
+**Open Once** opens a temporary panel. Closing it leaves no skill, stored panel values or run record. Launcher history follows your existing settings. Press ⌘K on the temporary panel and choose **Save as Skill** to keep a copy. **Save Skill** stores a reusable definition. Leave the input switch on to change minutes, step or days on each run. Use **Edit Panel** in Skills to save a new version. Changes reset trust and require pinning the new version again.
+
+A connected metric accepts one relative GET path like `/stats?days={days}` and an optional dotted field such as `daily.count` for an array of rows. Use daily values or a numeric period total from a path with `{days}`. The preview uses sample data. Open Once asks before each read without remembering permission. A saved skill uses normal connection approvals. Keep secrets out of titles, paths and input values. Entered numbers and API paths are part of saved skills and their exports.
 
 ## Following a build
 

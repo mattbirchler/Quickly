@@ -102,6 +102,10 @@ private struct AnswerView: View {
                 .fixedSize(horizontal: false, vertical: true)
             HStack {
                 Spacer()
+                Button("Make a Panel") {
+                    close()
+                    PanelEditor.show(request: question)
+                }
                 Button("Copy", systemImage: "doc.on.doc") {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(answer, forType: .string)

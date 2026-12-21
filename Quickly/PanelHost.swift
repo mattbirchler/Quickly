@@ -50,7 +50,7 @@ final class PanelWebView: WKWebView {
 /// out-of-sight check after a build. Owns the web view, serves the skill's
 /// files to it, and answers the page's calls.
 final class PanelSession: NSObject, WKURLSchemeHandler, WKScriptMessageHandlerWithReply, WKNavigationDelegate, WKUIDelegate, NSWindowDelegate {
-    enum Mode { case live, preview, check, widget }
+    enum Mode { case live, temporary, preview, check, widget }
 
     let id = UUID().uuidString.lowercased()
     let skill: Skill
@@ -94,7 +94,7 @@ final class PanelSession: NSObject, WKURLSchemeHandler, WKScriptMessageHandlerWi
         configuration.setURLSchemeHandler(self, forURLScheme: PanelKit.scheme)
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         configuration.userContentController.addUserScript(WKUserScript(
-            source: PanelKit.bridge(arguments: arguments, isPreview: mode == .preview || mode == .check, isWidget: mode == .widget), injectionTime: .atDocumentStart, forMainFrameOnly: true))
+            source: PanelKit.bridge(arguments: arguments, isPreview: mode == .preview || mode == .check, isWidget: mode == .widget, temporary: mode == .temporary), injectionTime: .atDocumentStart, forMainFrameOnly: true))
         configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: PanelKit.handlerName)
         let size = Self.size(for: skill.manifest)
         webView = PanelWebView(frame: NSRect(origin: .zero, size: size), configuration: configuration)
@@ -244,7 +244,7 @@ final class PanelSession: NSObject, WKURLSchemeHandler, WKScriptMessageHandlerWi
                     if outcome.message.isEmpty { outcome.message = SkillOutcome.genericFailure }
                 }
             }
-            if mode == .live { finish(outcome) }
+            if mode == .live || mode == .temporary { finish(outcome) }
             return (nil, nil)
         case "resize":
             guard mode == .live, let window, let width = body["width"] as? Double, let height = body["height"] as? Double,
@@ -255,7 +255,7 @@ final class PanelSession: NSObject, WKURLSchemeHandler, WKScriptMessageHandlerWi
             window.setFrame(NSRect(x: window.frame.minX, y: window.frame.maxY - size.height, width: size.width, height: size.height), display: true)
             return (nil, nil)
         case "notify":
-            guard mode == .live, let text = body["message"] as? String else { return (nil, nil) }
+            guard mode == .live || mode == .temporary, let text = body["message"] as? String else { return (nil, nil) }
             ToastCenter.shared.show(Toast(symbol: "bell.fill", title: String(text.prefix(120)), message: skill.manifest.title))
             // Only a plain sound name reaches NSSound, which looks in the system's sound folders.
             if let sound = body["sound"] as? String, sound.range(of: "^[A-Za-z]{1,24}$", options: .regularExpression) != nil {
@@ -288,7 +288,7 @@ final class PanelSession: NSObject, WKURLSchemeHandler, WKScriptMessageHandlerWi
             if let what = body["what"] as? String { blocked.append(String(what.prefix(300))) }
             return (nil, nil)
         case "drag":
-            if mode == .live, let window, let event = webView.lastMouseDown, NSEvent.pressedMouseButtons & 1 == 1 { window.performDrag(with: event) }
+            if mode == .live || mode == .temporary, let window, let event = webView.lastMouseDown, NSEvent.pressedMouseButtons & 1 == 1 { window.performDrag(with: event) }
             return (nil, nil)
         default:
             return (nil, "quickly.\(name) isn't something a panel can do")
@@ -298,6 +298,7 @@ final class PanelSession: NSObject, WKURLSchemeHandler, WKScriptMessageHandlerWi
     private var storageFile: URL { PanelHost.storageFolder.appendingPathComponent(skill.id + ".json") }
 
     private func storage() -> [String: String] {
+        if mode == .temporary { return scratchStorage }
         if mode != .live, !scratchStorage.isEmpty { return scratchStorage }
         return (try? JSONDecoder().decode([String: String].self, from: Data(contentsOf: storageFile))) ?? [:]
     }
@@ -330,7 +331,7 @@ final class PanelSession: NSObject, WKURLSchemeHandler, WKScriptMessageHandlerWi
         errors.append(error)
         onError?(error)
         // A page that throws has failed, the same as a script that exits with an error.
-        if mode == .live {
+        if mode == .live || mode == .temporary {
             finish(SkillOutcome(succeeded: false, message: "The panel hit an error.", code: .failed, detail: errors.joined(separator: "\n"), fixableBy: "skill"))
         }
     }
@@ -368,7 +369,7 @@ final class PanelSession: NSObject, WKURLSchemeHandler, WKScriptMessageHandlerWi
     }
 
     func windowDidMove(_ notification: Notification) {
-        guard let window else { return }
+        guard mode == .live, let window else { return }
         UserDefaults.standard.set([window.frame.minX, window.frame.maxY], forKey: PanelHost.placeKey(skill.id))
     }
 
@@ -407,9 +408,10 @@ enum PanelRules {
     static func list(allowing domains: [String]) async -> WKContentRuleList? {
         let key = domains.sorted().joined(separator: ",")
         if let cached = cache[key] { return cached }
-        var rules: [[String: Any]] = [
-            ["trigger": ["url-filter": "^(https?|wss?|ftp|file):"], "action": ["type": "block"]],
-        ]
+        // WebKit content blockers don't support regular expression alternation.
+        var rules: [[String: Any]] = ["https?", "wss?", "ftp", "file"].map { scheme in
+            ["trigger": ["url-filter": "^" + scheme + ":"], "action": ["type": "block"]]
+        }
         for domain in domains {
             let escaped = domain.replacingOccurrences(of: ".", with: "\\.")
             rules.append(["trigger": ["url-filter": "^https://\(escaped)[/:]"], "action": ["type": "ignore-previous-rules"]])
@@ -432,13 +434,14 @@ final class PanelHost {
     var onChange: (() -> Void)?
 
     @discardableResult
-    func open(_ skill: Skill, arguments: [String: SkillValue], startedByItself: Bool = false, privateInput: Bool = false) -> PanelSession {
-        let session = PanelSession(skill: skill, arguments: arguments, mode: .live)
+    func open(_ skill: Skill, arguments: [String: SkillValue], startedByItself: Bool = false, privateInput: Bool = false, temporary: Bool = false) -> PanelSession {
+        let session = PanelSession(skill: skill, arguments: arguments, mode: temporary ? .temporary : .live)
         session.privateInput = privateInput
         session.startedByItself = startedByItself
         session.onFinish = { [weak self] session, outcome in
             self?.open.removeAll { $0 === session }
-            SkillCenter.shared.finishPanel(session, outcome: outcome)
+            if session.mode == .live { SkillCenter.shared.finishPanel(session, outcome: outcome) }
+            else if !outcome.succeeded { ActionList.notify(outcome.message) }
             self?.onChange?()
         }
         open.append(session)
@@ -470,7 +473,7 @@ final class PanelHost {
         case .center: origin = NSPoint(x: area.midX - size.width / 2, y: area.midY - size.height / 2)
         case .nearCursor: origin = NSPoint(x: mouse.x + 12, y: mouse.y - size.height - 12)
         }
-        if let place = UserDefaults.standard.array(forKey: Self.placeKey(session.skill.id)) as? [Double], place.count == 2 {
+        if session.mode == .live, let place = UserDefaults.standard.array(forKey: Self.placeKey(session.skill.id)) as? [Double], place.count == 2 {
             let saved = NSPoint(x: place[0], y: place[1] - size.height)
             // Only if that spot is still on a screen.
             if NSScreen.screens.contains(where: { $0.visibleFrame.intersects(NSRect(origin: saved, size: size).insetBy(dx: 20, dy: 20)) }) { origin = saved }

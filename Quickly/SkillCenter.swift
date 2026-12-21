@@ -396,6 +396,29 @@ final class SkillCenter {
         return saved
     }
 
+    func savePanel(_ draft: PanelDraft, replacing original: Skill?) throws -> Skill {
+        if let original {
+            guard store.skill(id: original.id) == original, PanelDraft.read(original) != nil else {
+                throw APIProblem("This skill changed. Reopen it before saving.")
+            }
+        }
+        let id = original?.id ?? store.freeID(startingWith: draft.kind.rawValue)
+        var panel = try draft.skill(id: id, folder: store.folder(for: id))
+        if let original {
+            panel.readme = original.readme
+            panel.manifest.examples = draft.examples(replacing: original.manifest)
+        }
+        panel.manifest.origin = .init(createdBy: "quickly", createdAt: Date().formatted(.iso8601))
+        let saved = try store.save(panel)
+        trusted[id] = nil
+        states[id] = SkillState(savedFingerprint: Self.fingerprint(of: saved), lastRun: states[id]?.lastRun,
+                                lastRunFingerprint: states[id]?.lastRunFingerprint, runCount: states[id]?.runCount)
+        saveStates()
+        reloadSkills()
+        saveTrust()
+        return saved
+    }
+
     func setExamples(_ examples: [String], for skill: Skill) {
         var updated = skill
         updated.manifest.examples = examples

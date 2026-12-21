@@ -137,6 +137,12 @@ struct ConnectedAnswerView: View {
                     .foregroundStyle(QuicklyStyle.secondary).lineLimit(1)
                 Spacer()
                 if let text = model.answer {
+                    if model.services.count == 1 {
+                        Button("Make a Panel") {
+                            close()
+                            PanelEditor.show(request: model.question, source: model.services.first)
+                        }
+                    }
                     Button("Copy", systemImage: "doc.on.doc") { ActionList.copy(text); close() }
                     Button("Done", action: close).buttonStyle(ActionStyle(kind: .primary)).keyboardShortcut(.defaultAction)
                 } else {

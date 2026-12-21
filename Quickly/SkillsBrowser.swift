@@ -218,6 +218,10 @@ private struct SkillsBrowserView: View {
                 }
                 .padding(.horizontal, 14)
                 if !model.showsActivity {
+                    Button { PanelEditor.show() } label: {
+                        Label("New Skill", systemImage: "plus").frame(maxWidth: .infinity)
+                    }
+                    .keyboardShortcut("n").padding(.horizontal, 14)
                     HStack {
                         Image(systemName: "magnifyingglass").foregroundStyle(QuicklyStyle.secondary)
                         TextField("Search skills", text: $model.search).textFieldStyle(.plain).focused($searching)
@@ -372,7 +376,7 @@ private struct SkillsBrowserView: View {
             PageHeading(symbol: "magnifyingglass", title: "No matching skills", subtitle: "Try a different name or example.").padding(40)
         } else {
             VStack(alignment: .leading, spacing: 18) {
-                PageHeading(symbol: "bolt", title: "No skills yet", subtitle: "Type a request in Quickly and choose Ask Claude to build your first skill.")
+                PageHeading(symbol: "bolt", title: "No skills yet", subtitle: "Choose New Skill to make a panel, or describe a custom skill in the launcher.")
                 Button("Import Skill…") { actions.importSkill() }
             }.padding(40)
         }
@@ -594,7 +598,11 @@ private struct SkillDetail: View {
                 .help("Option-click to review the inputs before running.")
                 .buttonStyle(ActionStyle(kind: .primary))
                 .disabled(SkillCenter.shared.brokenReasons[skill.id] != nil)
-            Button("Customize", systemImage: "slider.horizontal.3") { ReviewWindowController.shared.show(skill: skill, customize: true) }
+            if PanelDraft.read(skill) != nil {
+                Button("Edit Panel", systemImage: "slider.horizontal.3") { PanelEditor.show(original: skill) }
+            } else {
+                Button("Customize", systemImage: "slider.horizontal.3") { ReviewWindowController.shared.show(skill: skill, customize: true) }
+            }
             let key = "skill:" + skill.id
             let pinned = HomeStore.shared.layout.pins.contains(key)
             Button { HomeStore.shared.hidden.remove(key); HomeStore.shared.layout.togglePin(key) } label: {

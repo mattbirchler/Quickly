@@ -125,6 +125,20 @@ private enum APIKeys {
         let key = grantKey(service)
         let fingerprint = session.apiVersion
         let grants = UserDefaults.standard.stringArray(forKey: key) ?? []
+        if session.mode == .temporary {
+            guard reads, let window = session.window, !approving else { throw APIProblem("Read unavailable.") }
+            approving = true
+            defer { approving = false }
+            let alert = NSAlert()
+            alert.messageText = "Allow this one read from “\(service.name)”?"
+            alert.informativeText = "GET \(service.origin)\(path)\nThis temporary panel won’t remember permission."
+            alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+            alert.addButton(withTitle: "Allow Once")
+            NSApp.activate(ignoringOtherApps: true)
+            guard alert.runModal() == .alertSecondButtonReturn, session.window === window,
+                  services.contains(service) else { throw APIProblem("Request cancelled.") }
+            return
+        }
         if reads && grants.contains(fingerprint) { return }
         guard session.mode == .live, !approving, session.window != nil else {
             throw APIProblem("Open the skill to approve access to \(service.name).")
@@ -187,7 +201,7 @@ private enum APIKeys {
     }
 
     func send(_ message: [String: Any], from session: PanelSession) async throws -> String {
-        guard session.mode == .live || session.mode == .widget,
+        guard session.mode == .live || session.mode == .widget || session.mode == .temporary,
               let name = message["request"] as? String, let endpoint = session.skill.manifest.requests?.first(where: { $0.name == name }),
               session.skill.panelScript == nil, session.skill.manifest.network?.isEmpty != false,
               session.mode == .live || endpoint.method == .GET else {
@@ -210,7 +224,7 @@ private enum APIKeys {
         try approve(endpoint, service: service, session: session, path: path, body: body)
         let key = try await Task.detached { try APIKeys.read(service) }.value
         guard !session.isFinished, services.contains(service) else { throw APIProblem("Connection closed.") }
-        if endpoint.method == .GET,
+        if endpoint.method == .GET, session.mode != .temporary,
            !(UserDefaults.standard.stringArray(forKey: grantKey(service)) ?? []).contains(session.apiVersion) {
             throw APIProblem("Access was revoked.")
         }

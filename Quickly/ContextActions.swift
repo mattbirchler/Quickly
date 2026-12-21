@@ -7,6 +7,7 @@ extension ActionList {
         menu.add("Settings", "gearshape") { (NSApp.delegate as? AppDelegate)?.showPreferences(home: false) }
         menu.home()
         menu.add("API Connections", "link") { (NSApp.delegate as? AppDelegate)?.showConnections("") }
+        menu.add("New Skill…", "plus") { hide(); PanelEditor.show() }
         menu.add("Open Skills", "bolt") { hide(); SkillsBrowserController.shared.show() }
         menu.add("Show Activity", "clock") { hide(); SkillsBrowserController.shared.showActivity() }
         for command in [LauncherCommand.restart, .quit] {
@@ -63,7 +64,10 @@ extension ActionList {
         case .review(let id):
             menu.add("Review", "doc") { pick(false) }
             menu.add("Show Build Activity", "waveform.path.ecg") { hide(); SkillsBrowserController.shared.showActivity(jobID: id) }
-        case .ask, .spotlight, .build, .theme, .skills, .health, .watchBuild, .answer:
+        case .ask(let text):
+            menu.add(row.title, "arrow.turn.down.left") { pick(false) }
+            menu.add("Create a Panel…", "rectangle.badge.plus") { hide(); PanelEditor.show(request: text) }
+        case .compose, .spotlight, .build, .theme, .skills, .health, .watchBuild, .answer:
             menu.add(row.title, "arrow.turn.down.left") { pick(false) }
         case .cancelRun:
             menu.add("Cancel Run", "stop.circle") { pick(false) }
@@ -104,6 +108,9 @@ extension ActionList {
         pin("skill:" + skill.id, active: active)
         shortcut(skill.id)
         alias("skill:" + skill.id)
+        if PanelDraft.read(skill) != nil {
+            add("Edit Panel", "rectangle.and.pencil.and.ellipsis") { hide(); PanelEditor.show(original: skill) }
+        }
         add("Customize Skill", "slider.horizontal.3") { hide(); ReviewWindowController.shared.show(skill: skill, customize: true) }
         if active {
             add("Open in Skills", "bolt") { hide(); SkillsBrowserController.shared.show(selecting: skill.id) }
@@ -141,6 +148,11 @@ extension ActionList {
 
     static func panel(_ session: PanelSession) -> Self {
         var menu = Self(title: session.skill.manifest.title)
+        if session.mode == .temporary {
+            menu.add("Save as Skill…", "plus") { PanelEditor.show(temporary: session.skill) }
+            menu.add("Close Panel", "xmark") { PanelHost.shared.close(session.id) }
+            return menu
+        }
         menu.add("Open in Skills", "bolt") { SkillsBrowserController.shared.show(selecting: session.skill.id) }
         if session.snapshot != nil {
             menu.add("Pin Widget to Home", "chart.xyaxis.line") { SkillWidgets.shared.confirmPin(session) }

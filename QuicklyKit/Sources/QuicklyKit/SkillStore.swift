@@ -215,7 +215,17 @@ public struct SkillStore: Sendable {
     public func duplicate(id: String) throws -> Skill {
         guard var copy = skill(id: id) else { throw CocoaError(.fileNoSuchFile) }
         copy.manifest.id = freeID(startingWith: id + "-copy")
-        copy.manifest.title += " copy"
+        if var draft = PanelDraft.read(copy) {
+            draft.title = String(draft.title.prefix(55)) + " copy"
+            let rendered = try draft.skill(id: copy.id, folder: copy.folder)
+            copy.script = rendered.script
+            copy.extras = rendered.extras
+            copy.manifest.summaryTemplate = rendered.manifest.summaryTemplate
+            copy.manifest.examples = draft.examples(replacing: copy.manifest)
+            copy.manifest.title = draft.title
+        } else {
+            copy.manifest.title += " copy"
+        }
         copy.manifest.version = 1
         copy.manifest.origin = .init(createdBy: "you", createdAt: ISO8601DateFormatter().string(from: Date()))
         return try save(copy)

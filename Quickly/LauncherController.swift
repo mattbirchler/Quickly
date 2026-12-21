@@ -726,6 +726,9 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
                     }
                 }
             }
+        } else if ["new skill", "create skill", "new panel"].contains(trimmed.lowercased()) {
+            files.stop()
+            rows.append(LauncherRow(icon: .symbol("rectangle.badge.plus"), title: "New Skill…", detail: "Panel editor", action: .compose("")))
         } else if ["activity", "skill activity", "builds", "quickly activity"].contains(trimmed.lowercased()) {
             files.stop()
             for job in skills.building.prefix(4) {
@@ -870,6 +873,19 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             } else if saved.first?.inline != nil, !question {
                 // "volume 30" says what it wants. The row that understood it is the pick.
                 selected = firstSkill
+            }
+            // Keep Ask available for arbitrary custom builds. Never displace
+            // a saved match, alias, app, or explicit local command.
+            if trimmed.count >= 5, !browse, command == nil, !isAnswered, aliasRow == nil,
+               let kind = PanelDraft.suggestion(for: trimmed) {
+                let row = LauncherRow(icon: .symbol("rectangle.badge.plus"),
+                                      title: "Create a " + kind.rawValue + " panel…", detail: "Edit & preview",
+                                      action: .compose(trimmed))
+                let index = rows.count - 1
+                rows.insert(row, at: index)
+                let explicitView = trimmed.lowercased().contains(/\b(widget|panel|chart|graph|create|build|make)\b/)
+                let preferEditor = saved.isEmpty && words >= 3 && (explicitView || skills.skills.isEmpty)
+                if selected == index && !preferEditor { selected += 1 }
             }
             if let aliasRow { selected = aliasRow }
             // A request Quickly would hand to Claude is a miss too, if it's then abandoned.
@@ -1025,6 +1041,10 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             NSPasteboard.general.setString(text, forType: .string)
         case .spotlight(let text):
             NSWorkspace.shared.showSearchResults(forQueryString: text)
+        case .compose(let request):
+            hideNow()
+            PanelEditor.show(request: request)
+            return
         case .ask(let request):
             // Asking Claude for it isn't a miss: it's about to become a skill or an answer.
             missCandidate = nil

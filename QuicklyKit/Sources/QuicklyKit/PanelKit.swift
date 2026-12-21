@@ -61,7 +61,7 @@ public enum PanelKit {
 
     /// The script that puts `window.quickly` on the page, before any of the
     /// page's own code runs. Arguments go in as JSON data, never as code.
-    public static func bridge(arguments: [String: SkillValue], isPreview: Bool, isWidget: Bool = false) -> String {
+    public static func bridge(arguments: [String: SkillValue], isPreview: Bool, isWidget: Bool = false, temporary: Bool = false) -> String {
         var values: [String: Any] = [:]
         for (name, value) in arguments {
             switch value {
@@ -83,6 +83,7 @@ public enum PanelKit {
             args: Object.freeze(JSON.parse(\(literal)[0])),
             preview: \(isPreview),
             isWidget: \(isWidget),
+            temporary: \(temporary),
             request(request, params = {}, body) {
               return post("request", { request, params: JSON.stringify(params), body: body === undefined ? null : JSON.stringify(body) })
                 .then(text => JSON.parse(text));

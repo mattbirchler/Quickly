@@ -16,6 +16,7 @@ struct LauncherRow {
         case spotlight(String)
         /// Hand the request to Claude to build a skill.
         case ask(String)
+        case compose(String)
         /// Skip the matching and build a new skill.
         case build(String)
         /// Launch a saved skill, honoring trust and saved defaults.
