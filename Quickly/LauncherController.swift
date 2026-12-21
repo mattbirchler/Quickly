@@ -50,7 +50,11 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
     private let prompt = QueryPrompt()
     private let mark = StatusMarkView()
     /// What the logo shows. The menu bar icon shows the same.
-    func showStatus(_ light: StatusLight) { mark.show(light) }
+    func showStatus(_ light: StatusLight) {
+        mark.show(light)
+        // A card that's counting down has a new picture each second.
+        if case .counting = light.ring, isVisible, showingHome { results.needsDisplay = true }
+    }
     private let pixels = PixelBackdrop()
     /// True while the query starts with "!" and Return runs it as a command.
     private var isTerminal = false
