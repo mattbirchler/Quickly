@@ -12,7 +12,10 @@ struct FileHit: Equatable {
 /// the home folder. Typing never waits on it: a search starts a moment
 /// after the last keystroke and its results arrive later, on their own.
 final class FileSearch {
-    static let maxHits = 4
+    /// One short of a full list: the last row goes on to Spotlight.
+    static let maxHits = 7
+    /// True from a search starting until its results are in.
+    private(set) var isSearching = false
     private static let noise = ["/build/", "/Build/", "/DerivedData/", "/node_modules/", "/.build/", "/Pods/", "/.git/", "/dist/", "/.next/", "/target/"]
     private let query = NSMetadataQuery()
     private var pending: DispatchWorkItem?
@@ -42,6 +45,7 @@ final class FileSearch {
         query.stop()
         self.text = text
         hits = []
+        isSearching = text.count >= 3
         // Too short to mean a file: one letter matches half the disk.
         guard text.count >= 3 else { return }
         let work = DispatchWorkItem { [weak self] in self?.start(text) }
@@ -54,6 +58,7 @@ final class FileSearch {
         query.stop()
         text = ""
         hits = []
+        isSearching = false
     }
 
     private func start(_ text: String) {
@@ -100,6 +105,7 @@ final class FileSearch {
         }
         DebugCommands.log("files “\(text)”: \(query.resultCount) found, \(found.count) usable")
         query.stop()
+        isSearching = false
         hits = found.sorted { ($0.rank, $0.order) < ($1.rank, $1.order) }.prefix(Self.maxHits).map(\.hit)
         onResults?()
     }

@@ -31,6 +31,8 @@ struct LauncherRow {
         /// Type a shell command into the user's terminal app.
         case terminal(String)
         case stopCommand(UUID)
+        /// Go into file search with this text: "/report".
+        case files(String)
         /// Put "@Title " in the field: the skill, then what to do with it.
         case mention(String)
         /// Run the named skill with values read from the words after it.
