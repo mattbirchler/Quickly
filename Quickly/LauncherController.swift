@@ -1807,6 +1807,18 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
 
     // MARK: Development
 
+    /// Opens with an example typed and nothing run, or with the emoji picker
+    /// when there's no text. For the What It Does page in Settings.
+    func showExample(_ text: String?) {
+        Usage.record(.exampleTried)
+        guard let text else { return show(.emoji) }
+        show()
+        endRecall()
+        field.stringValue = text
+        field.currentEditor()?.selectedRange = NSRange(location: (text as NSString).length, length: 0)
+        update(query: text)
+    }
+
     /// Types into the field as if from the keyboard. Used by the benchmark.
     func simulateTyping(_ text: String) {
         endRecall()

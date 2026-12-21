@@ -130,6 +130,11 @@ enum DebugCommands {
             let text = (try? String(contentsOf: folder.appendingPathComponent("type.txt"), encoding: .utf8)) ?? ""
             launcher.simulateTyping(text.trimmingCharacters(in: .newlines))
         }
+        // Clicks an example on the What It Does page: the text in type.txt, or the emoji picker when it's empty.
+        listen("example") {
+            let text = ((try? String(contentsOf: folder.appendingPathComponent("type.txt"), encoding: .utf8)) ?? "").trimmingCharacters(in: .newlines)
+            launcher.showExample(text.isEmpty ? nil : text)
+        }
         listen("window") {
             try? String(launcher.windowNumber).write(to: folder.appendingPathComponent("window.txt"), atomically: true, encoding: .utf8)
         }
