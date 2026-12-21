@@ -823,8 +823,8 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         }
         mark(mention: mentionLength, values: shaded)
         switch offer {
-        case .finish(let text), .answer(let text): ghost.show(text, after: query)
-        case .value(let text): ghost.show(text, after: query, key: "⇥")
+        case .finish(let text), .answer(let text): ghost.show(text, after: query, in: field.currentEditor() as? NSTextView)
+        case .value(let text): ghost.show(text, after: query, key: "⇥", in: field.currentEditor() as? NSTextView)
         case nil: ghost.clear()
         }
     }
