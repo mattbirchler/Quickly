@@ -5,11 +5,12 @@ import QuartzCore
 /// Color that flows through the launcher's logo, with a few sparkles
 /// on it when it's at rest.
 /// The logo is drawn as usual and used as a stencil, so every state keeps
-/// its shape. The colors are the theme's accent and two of its neighbors.
+/// its shape. It's mostly shades of the theme's accent, with a small splash of
+/// a neighboring color now and then.
 final class StatusShimmer {
     /// Matches `Uniforms` in StatusShimmer.metal.
     private struct Uniforms {
-        var accent, first, second: SIMD4<Float>
+        var accent, shade, first, second: SIMD4<Float>
         var size, time, amount, sparkles: Float
     }
 
@@ -38,7 +39,7 @@ final class StatusShimmer {
     private var stencils: [any MTLTexture] = []
     private var stencil = 0
     private var canvas: CGContext?
-    private var colors = [SIMD4<Float>](repeating: .zero, count: 3)
+    private var colors = [SIMD4<Float>](repeating: .zero, count: 4)
 
     init(engine: Engine) {
         self.engine = engine
@@ -85,7 +86,10 @@ final class StatusShimmer {
             let strong = max(0.5, saturation)
             neighbors = [color(hue - 0.085, strong, max(0.7, brightness)), color(hue + 0.085, strong, max(0.7, brightness))]
         }
-        colors = ([accent] + neighbors).map {
+        // Light accents shade darker and dark ones lighter, so it shows on both.
+        let luminance = 0.2126 * accent.redComponent + 0.7152 * accent.greenComponent + 0.0722 * accent.blueComponent
+        let shade = accent.blended(withFraction: luminance > 0.4 ? 0.42 : 0.4, of: luminance > 0.4 ? .black : .white)?.usingColorSpace(.sRGB) ?? accent
+        colors = ([accent, shade] + neighbors).map {
             SIMD4(Float($0.redComponent), Float($0.greenComponent), Float($0.blueComponent), 1)
         }
     }
@@ -110,7 +114,7 @@ final class StatusShimmer {
         pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
         pass.colorAttachments[0].storeAction = .store
         guard let encoder = buffer.makeRenderCommandEncoder(descriptor: pass) else { return false }
-        var uniforms = Uniforms(accent: colors[0], first: colors[1], second: colors[2],
+        var uniforms = Uniforms(accent: colors[0], shade: colors[1], first: colors[2], second: colors[3],
                                 size: Float(layer.bounds.width), time: Float(time), amount: Float(amount), sparkles: Float(sparkles))
         encoder.setRenderPipelineState(engine.pipeline)
         encoder.setFragmentBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 0)

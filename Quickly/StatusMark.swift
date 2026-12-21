@@ -311,7 +311,9 @@ final class StatusMarkView: NSView {
             shimmer.cut { drawMark(in: $0) }
             needsStencil = false
         }
-        guard shimmer.render(time: shimmerTime, amount: shimmerAmount, sparkles: sparkles) else {
+        // Strong shading would blur the light and dim parts of a busy ring.
+        let amount = shimmerAmount * 0.35 + sparkles * 0.65
+        guard shimmer.render(time: shimmerTime, amount: amount, sparkles: sparkles) else {
             needsDisplay = !isShimmering
             return
         }
