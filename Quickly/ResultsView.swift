@@ -59,6 +59,8 @@ struct LauncherRow {
     var action: Action
     var home: LauncherHome.Section?
     var snapshot: WidgetSnapshot?
+    /// What a skill's Home card draws.
+    var picture: SkillPicture?
     /// Values read out of the query for a skill row: "volume 30".
     var arguments: [String: SkillValue]?
 }
@@ -442,7 +444,18 @@ final class ResultsView: NSView, NSViewToolTipOwner {
         let artSize = min(box.height - (centered ? 10 : 24), size * 1.75)
         let art = NSRect(x: centered ? box.midX - artSize / 2 : box.maxX - artSize + 4,
                          y: centered ? box.midY - artSize / 2 : box.minY - 7, width: artSize, height: artSize)
+        // A skill that's counting down shows how much is left, live.
+        var waiting: ActiveRun?
+        if case .skill(let id) = row.action {
+            waiting = SkillCenter.shared.running.filter { $0.run.skill.id == id && $0.endsAt != nil }.min { $0.endsAt! < $1.endsAt! }
+        }
         switch row.action {
+        case .skill where row.picture != nil || waiting != nil:
+            let side = centered ? min(box.height - 14, size * 1.3) : min(box.height - 44, size * 1.15)
+            let picture = waiting?.fractionLeft.map { SkillPicture.dial(filled: min(1, max(0, $0))) } ?? row.picture
+            picture?.draw(in: NSRect(x: centered ? box.midX - side / 2 : box.maxX - side - 12,
+                                     y: centered ? box.midY - side / 2 : box.minY + 9, width: side, height: side),
+                          ink: ink, paper: active ? QuicklyStyle.selected : QuicklyStyle.surface)
         case .skill:
             VeilArt(title: row.title).draw(in: art, ink: ink, paper: QuicklyStyle.surface)
         default:
@@ -460,9 +473,14 @@ final class ResultsView: NSView, NSViewToolTipOwner {
         guard section.showsLabels else { return }
         let style = NSMutableParagraphStyle()
         style.lineBreakMode = .byTruncatingTail
-        (row.title as NSString).draw(in: NSRect(x: box.minX + 14, y: box.maxY - 31, width: box.width - 28, height: 19),
-                                    withAttributes: [.font: NSFont.instrument(ofSize: 14, weight: .medium),
-                                                     .foregroundColor: ink, .paragraphStyle: style])
+        let title = NSRect(x: box.minX + 14, y: box.maxY - 31, width: box.width - 28, height: 19)
+        if let left = waiting?.countdown {
+            ((left + " left") as NSString).draw(in: title.offsetBy(dx: 0, dy: -17), withAttributes: [
+                .font: NSFont.monospacedDigitSystemFont(ofSize: 14, weight: .semibold), .foregroundColor: ink, .paragraphStyle: style])
+        }
+        (row.title as NSString).draw(in: title, withAttributes: [
+            .font: NSFont.instrument(ofSize: waiting == nil ? 14 : 12, weight: .medium),
+            .foregroundColor: waiting == nil ? ink : QuicklyStyle.muted, .paragraphStyle: style])
     }
 
     // MARK: Mouse

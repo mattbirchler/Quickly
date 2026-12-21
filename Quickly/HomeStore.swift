@@ -230,6 +230,8 @@ final class HomeStore {
     }
 
     func rows(catalog: AppCatalog, skills: [Skill]) -> [LauncherRow] {
+        // The Mac's own appearance, whatever Quickly is set to.
+        let macIsDark = UserDefaults.standard.string(forKey: "AppleInterfaceStyle") == "Dark"
         let current = activeLayout
         guard current.enabled else { return [] }
         let skills = Dictionary(skills.map { ("skill:" + $0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -321,6 +323,9 @@ final class HomeStore {
                     let count = usage[id] ?? 0
                     row = LauncherRow(icon: .symbol(skill.manifest.isPanel ? "macwindow" : "bolt.fill"),
                                       title: skill.manifest.title, detail: section.id == .skills ? (count == 1 ? "1 run" : "\(count) runs") : "Skill", action: .skill(skill.id))
+                    if section.presentation == .cards {
+                        row.picture = SkillPicture(manifest: skill.manifest, isDark: macIsDark)
+                    }
                 } else if let item = extra[id] {
                     row = item
                 } else { return nil }
