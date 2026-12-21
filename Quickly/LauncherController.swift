@@ -622,6 +622,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         press.cancel()
         voice.cancel()
         movedSelection = false
+        mark.tap()
         update(query: field.stringValue)
         (showsGrid ? grid : results).displayIfNeeded()
         if panel.lastKeyDown > 0 {
@@ -1813,6 +1814,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         endRecall()
         field.stringValue = text
         field.currentEditor()?.selectedRange = NSRange(location: (text as NSString).length, length: 0)
+        mark.tap()
         let start = CACurrentMediaTime()
         update(query: text)
         let updated = CACurrentMediaTime()

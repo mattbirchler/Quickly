@@ -25,9 +25,10 @@ enum StatusMark {
 
     /// Draws in a flipped context. More than one ring means one is fading
     /// into the next. `pointer` is its size, growing out of the ring's
-    /// center, `drift` moves it off its resting place, and `turn` is how far
-    /// around the building ring has gone.
-    static func draw(_ rings: [(light: StatusLight, alpha: CGFloat)], pointer: CGFloat, drift: CGSize = .zero, turn: CGFloat = 0, levels: [CGFloat] = stillLevels,
+    /// center, and `turn` is how far around the building ring has gone.
+    /// `press` is how far a key has pushed the pointer in, and `tilt` turns
+    /// it, in degrees.
+    static func draw(_ rings: [(light: StatusLight, alpha: CGFloat)], pointer: CGFloat, press: CGFloat = 0, tilt: CGFloat = 0, turn: CGFloat = 0, levels: [CGFloat] = stillLevels,
                      color: NSColor, rect: CGRect, in context: CGContext) {
         context.saveGState()
         defer { context.restoreGState() }
@@ -46,10 +47,16 @@ enum StatusMark {
         for ring in rings where ring.alpha > 0 {
             context.saveGState()
             context.setAlpha(ring.alpha)
+            if press != 0 {
+                // The ring gives a little under the pointer.
+                context.translateBy(x: center.x, y: center.y)
+                context.scaleBy(x: 1 - press * 0.12, y: 1 - press * 0.12)
+                context.translateBy(x: -center.x, y: -center.y)
+            }
             drawRing(ring.light, turn: turn, levels: levels, color: color, in: context)
             context.restoreGState()
         }
-        if pointer > 0.02 { drawPointer(scale: pointer, drift: drift, color: color, in: context) }
+        if pointer > 0.02 { drawPointer(scale: pointer, press: press, tilt: tilt, color: color, in: context) }
     }
 
     private static func drawRing(_ light: StatusLight, turn: CGFloat, levels: [CGFloat], color: NSColor, in context: CGContext) {
@@ -94,10 +101,11 @@ enum StatusMark {
         }
     }
 
-    private static func drawPointer(scale: CGFloat, drift: CGSize, color: NSColor, in context: CGContext) {
+    private static func drawPointer(scale: CGFloat, press: CGFloat, tilt: CGFloat, color: NSColor, in context: CGContext) {
         context.saveGState()
         defer { context.restoreGState() }
-        context.translateBy(x: center.x + drift.width, y: center.y + drift.height)
+        context.translateBy(x: center.x - press * 110, y: center.y - press * 110)
+        context.rotate(by: tilt * .pi / 180)
         context.scaleBy(x: scale, y: scale)
         context.translateBy(x: -center.x, y: -center.y)
         let pointer = CGMutablePath()
@@ -123,19 +131,13 @@ enum StatusMark {
 
 /// The launcher's logo. It says what the menu bar icon says, with room to
 /// move: the building ring turns smoothly, the pointer tucks into the ring
-/// and springs back, and the sound bars follow the microphone. With nothing
-/// going on, the pointer floats a little. It draws a frame only while
-/// something is moving and the launcher is open.
+/// and springs back, and the sound bars follow the microphone. Each key typed
+/// taps the pointer into the ring. It draws a frame only while something is moving and the launcher is open.
 final class StatusMarkView: NSView {
     /// Space around the logo for the pointer to overshoot into.
     static let margin: CGFloat = 4
     private static let turnTime = 2.4
     private static let fadeTime = 0.18
-    private static let floatTime = 5.0
-    /// How long the float takes to build up or die away.
-    private static let floatEaseTime = 0.9
-    /// How far the pointer floats, in the artwork's units. 26 are a point.
-    private static let floatReach = CGSize(width: 34, height: 20)
 
     var color = NSColor.labelColor { didSet { needsDisplay = true } }
     private(set) var light = StatusLight()
@@ -144,10 +146,11 @@ final class StatusMarkView: NSView {
     private var pointer: CGFloat = 1
     private var velocity: CGFloat = 0
     private var turn: CGFloat = 0
-    /// How far along its path the floating pointer is, and how much of the
-    /// float shows, both from 0 to 1.
-    private var floatPhase: CGFloat = 0
-    private var floatAmount: CGFloat = 0
+    private var press: CGFloat = 0
+    private var pressVelocity: CGFloat = 0
+    private var tilt: CGFloat = 0
+    /// Which way the pointer tips, swapped with each key.
+    private var tiltSide: CGFloat = 1
     private var levels = StatusMark.stillLevels
     private var heard: [CGFloat] = [0, 0, 0]
     private var link: CADisplayLink?
@@ -157,16 +160,8 @@ final class StatusMarkView: NSView {
 
     private var target: CGFloat { light.showsPointer ? 1 : 0 }
     private var isStill: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
-    private var isFloating: Bool { light.ring == .ready }
-    /// Something is changing that needs the display's full frame rate.
-    private var isBusy: Bool { light.ring == .building || fade < 1 || pointer != target }
-    private var isMoving: Bool { isBusy || isFloating || floatAmount > 0 }
-    /// A flat figure eight that starts and ends at the resting place.
-    private var drift: CGSize {
-        let angle = floatPhase * 2 * .pi
-        let amount = floatAmount * floatAmount * (3 - 2 * floatAmount)
-        return CGSize(width: sin(angle) * Self.floatReach.width * amount, height: sin(angle * 2) * Self.floatReach.height * amount)
-    }
+    private var isMoving: Bool { light.ring == .building || fade < 1 || pointer != target || isPressed }
+    private var isPressed: Bool { press != 0 || pressVelocity != 0 || tilt != 0 }
 
     func show(_ next: StatusLight) {
         guard next != light else { return }
@@ -196,6 +191,16 @@ final class StatusMarkView: NSView {
         if isMoving, !isStill { start() }
     }
 
+    /// A key changed the query. Only the plain logo answers: the other
+    /// rings are saying something.
+    func tap() {
+        guard light.ring == .ready, window?.isVisible == true, !isStill else { return }
+        // The limit keeps a held key from pushing the pointer out of the view.
+        pressVelocity = min(12, pressVelocity + 9)
+        tiltSide = -tiltSide
+        start()
+    }
+
     /// The newest sound is the middle bar, and older ones move outward.
     func hear(_ level: Float) {
         guard light.ring == .listening else { return }
@@ -214,8 +219,9 @@ final class StatusMarkView: NSView {
         fade = 1
         pointer = target
         velocity = 0
-        floatPhase = 0
-        floatAmount = 0
+        press = 0
+        pressVelocity = 0
+        tilt = 0
         needsDisplay = true
     }
 
@@ -241,19 +247,21 @@ final class StatusMarkView: NSView {
         for _ in 0..<4 {
             velocity += (520 * (target - pointer) - 29 * velocity) * elapsed / 4
             pointer = max(0, pointer + velocity * elapsed / 4)
+            pressVelocity += (-420 * press - 24 * pressVelocity) * elapsed / 4
+            press += pressVelocity * elapsed / 4
         }
         if abs(target - pointer) < 0.004, abs(velocity) < 0.05 {
             pointer = target
             velocity = 0
         }
-        floatPhase = (floatPhase + elapsed / Self.floatTime).truncatingRemainder(dividingBy: 1)
-        floatAmount = min(1, max(0, floatAmount + (isFloating ? elapsed : -elapsed) / Self.floatEaseTime))
+        tilt += (tiltSide * press * 22 - tilt) * min(1, elapsed * 30)
+        if abs(press) < 0.002, abs(pressVelocity) < 0.05, abs(tilt) < 0.05 {
+            press = 0
+            pressVelocity = 0
+            tilt = 0
+        }
         needsDisplay = true
-        guard isMoving else { return stop() }
-        // The float is slow enough to look smooth at half the usual rate,
-        // and it runs the whole time the launcher is open.
-        let range = isBusy ? CAFrameRateRange.default : CAFrameRateRange(minimum: 24, maximum: 30, preferred: 30)
-        if link.preferredFrameRateRange != range { link.preferredFrameRateRange = range }
+        if !isMoving { stop() }
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -261,7 +269,7 @@ final class StatusMarkView: NSView {
         var rings: [(light: StatusLight, alpha: CGFloat)] = []
         if let previous { rings.append((previous, 1 - fade)) }
         rings.append((light, fade))
-        StatusMark.draw(rings, pointer: pointer, drift: drift, turn: turn, levels: levels, color: color,
+        StatusMark.draw(rings, pointer: pointer, press: press, tilt: tilt, turn: turn, levels: levels, color: color,
                         rect: bounds.insetBy(dx: Self.margin, dy: Self.margin), in: context)
     }
 }
