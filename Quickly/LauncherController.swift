@@ -216,7 +216,6 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         footer.font = .instrument(ofSize: 10, weight: .regular)
         footer.textColor = .tertiaryLabelColor
         footer.alignment = .right
-        mark.wantsLayer = true
         mark.frame = NSRect(x: 24, y: 24, width: 29, height: 29).insetBy(dx: -StatusMarkView.margin, dy: -StatusMarkView.margin)
         mark.color = QuicklyStyle.highlight
         mark.setAccessibilityElement(false)
@@ -622,7 +621,6 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         press.cancel()
         voice.cancel()
         movedSelection = false
-        mark.tap()
         update(query: field.stringValue)
         (showsGrid ? grid : results).displayIfNeeded()
         if panel.lastKeyDown > 0 {
@@ -1814,7 +1812,6 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         endRecall()
         field.stringValue = text
         field.currentEditor()?.selectedRange = NSRange(location: (text as NSString).length, length: 0)
-        mark.tap()
         let start = CACurrentMediaTime()
         update(query: text)
         let updated = CACurrentMediaTime()
