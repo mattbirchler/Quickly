@@ -11,7 +11,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var pickerHotkeys: HotkeyCenter? { emojiHotkeys }
     private var settings: SettingsWindowController!
     private var statusItem: NSStatusItem!
-    private var countdownTimer: Timer?
+    private var statusTimer: Timer?
+    private var statusStep = 0
+    private var shownLight: (light: StatusLight, step: Int)?
+    /// Failures the open menu is showing, which count as seen when it closes.
+    private var listedTroubles: [String] = []
     private var quitSignal: DispatchSourceSignal?
 
     static let supportFolder: URL = {
@@ -104,6 +108,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         buildStatusItem()
         SkillCenter.shared.showReview = { ReviewWindowController.shared.show(job: $0) }
         SkillCenter.shared.observe { [weak self] in self?.skillsChanged() }
+        launcher.onListening = { [weak self] in self?.updateStatus() }
+        // Skills left waiting last time count from the start.
+        skillsChanged()
         // Open the normal review without running the skill or granting any reads.
         if let flag = CommandLine.arguments.firstIndex(of: "--review-widget"),
            let id = CommandLine.arguments.dropFirst(flag + 1).first,
@@ -176,7 +183,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         statusItem.button?.imagePosition = .imageLeading
         statusItem.button?.font = NSFont.instrument(ofSize: 12, weight: .medium)
-        statusItem.button?.image = QuicklyStyle.mark(size: 18)
         let menu = NSMenu()
         menu.delegate = self
         let open = menu.addItem(withTitle: "Open Quickly", action: #selector(openLauncher), keyEquivalent: "")
@@ -208,29 +214,49 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: Skills in the menu bar
 
-    /// A waiting skill puts its countdown beside the icon. The clock only
-    /// ticks while one is counting; the rest of the time nothing runs.
+    /// The icon says what Quickly is doing, and a waiting skill puts its
+    /// countdown beside it. The clock only ticks while something is moving;
+    /// the rest of the time nothing runs.
     private func skillsChanged() {
-        let counting = SkillCenter.shared.running.contains { $0.endsAt != nil }
-        if counting, countdownTimer == nil {
+        let center = SkillCenter.shared
+        let moving = center.running.contains { $0.endsAt != nil }
+            || (!center.building.isEmpty && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+        if moving, statusTimer == nil {
             let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
-                MainActor.assumeIsolated { self?.updateCountdown() }
+                MainActor.assumeIsolated { self?.statusTick() }
             }
             timer.tolerance = 0.1
             RunLoop.main.add(timer, forMode: .common)
-            countdownTimer = timer
-        } else if !counting {
-            countdownTimer?.invalidate()
-            countdownTimer = nil
+            statusTimer = timer
+        } else if !moving {
+            statusTimer?.invalidate()
+            statusTimer = nil
         }
-        updateCountdown()
+        updateStatus()
     }
 
-    private func updateCountdown() {
-        let next = SkillCenter.shared.running.filter { $0.endsAt != nil }.min { $0.endsAt! < $1.endsAt! }
+    private func statusTick() {
+        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { statusStep = (statusStep + 1) % StatusMark.steps }
+        updateStatus()
+    }
+
+    private func updateStatus() {
+        let center = SkillCenter.shared
+        let next = center.running.filter { $0.endsAt != nil }.min { $0.endsAt! < $1.endsAt! }
         let title = next?.countdown.map { " " + $0 } ?? ""
         if statusItem.button?.title != title { statusItem.button?.title = title }
-        if let menu = statusItem.menu, countdownTimer != nil { refreshSkillItems(in: menu) }
+        let light = StatusLight(listening: launcher.isListening, broken: !center.troubles.isEmpty, countdown: next?.fractionLeft,
+                                building: !center.building.isEmpty, waiting: !center.waiting.isEmpty || !center.asking.isEmpty)
+        // Only a build's ring turns, so nothing else needs a new picture each second.
+        let step = light.ring == .building ? statusStep : 0
+        if shownLight?.light != light || shownLight?.step != step {
+            if shownLight?.light.label != light.label { DebugCommands.log("status light: \(light.label)") }
+            shownLight = (light, step)
+            statusItem.button?.image = StatusMark.image(size: 18, light: light, step: step)
+            statusItem.button?.toolTip = light.label
+            statusItem.button?.setAccessibilityLabel(light.label)
+        }
+        if let menu = statusItem.menu, next != nil { refreshSkillItems(in: menu) }
     }
 
     private static let skillItemTag = 100
@@ -278,8 +304,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 action("Cancel", #selector(cancelBuild(_:)), id: job.id, indent: 1)
             }
         }
-        if !center.waiting.isEmpty {
+        if !center.troubles.isEmpty {
+            header("Didn’t Work")
+            for trouble in center.troubles.prefix(4) {
+                action(trouble.title.shortened(to: 52), #selector(showTrouble(_:)), id: trouble.id)
+            }
+        }
+        if !center.waiting.isEmpty || !center.asking.isEmpty {
             header("Waiting for You")
+            for job in center.asking {
+                action("Answer: " + (job.question?.text ?? job.request).shortened(to: 52), #selector(answerBuild(_:)), id: job.id)
+            }
             for job in center.waiting {
                 action("Review: " + (job.title ?? job.request.shortened(to: 44)), #selector(reviewJob(_:)), id: job.id)
             }
@@ -297,6 +332,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func cancelBuild(_ sender: NSMenuItem) {
         if let id = sender.representedObject as? String { SkillCenter.shared.cancelBuild(id) }
+    }
+
+    @objc private func answerBuild(_ sender: NSMenuItem) {
+        if let id = sender.representedObject as? String { launcher.answer(id) }
+    }
+
+    @objc private func showTrouble(_ sender: NSMenuItem) {
+        SkillsBrowserController.shared.showActivity(row: sender.representedObject as? String)
     }
 
     @objc private func reviewJob(_ sender: NSMenuItem) {
@@ -327,6 +370,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 extension AppDelegate: NSMenuDelegate {
+    func menuWillOpen(_ menu: NSMenu) {
+        listedTroubles = SkillCenter.shared.troubles.map(\.id)
+    }
+
+    /// Reading the menu is enough: the ring mends itself afterward.
+    func menuDidClose(_ menu: NSMenu) {
+        let seen = listedTroubles
+        listedTroubles = []
+        // The menu's own action comes after this, so let it go first.
+        DispatchQueue.main.async { SkillCenter.shared.clearTroubles(seen) }
+    }
+
     /// Shows the current shortcuts beside the two "Open" items.
     func menuNeedsUpdate(_ menu: NSMenu) {
         refreshSkillItems(in: menu)

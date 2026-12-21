@@ -39,6 +39,9 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
     private let panel = LauncherPanel()
     private let glass = NSView()
     private let voice = Dictation()
+    /// Called when dictation starts, stops or changes stage.
+    var onListening: (() -> Void)?
+    var isListening: Bool { voice.phase == .listening }
     private let voiceButton = VoiceButton()
     private let waveform = VoiceWaveform()
     private var resultsHeight: CGFloat = 0
@@ -99,7 +102,10 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         SkillCenter.shared.onQuestion = { [weak self] id in self?.questionArrived(id) }
         SkillCenter.shared.isWatched = { [weak self] id in self?.watching == id && self?.isVisible == true }
         panel.onDictate = { [weak self] in self?.dictate() }
-        voice.onChange = { [weak self] in self?.updateVoiceButton() }
+        voice.onChange = { [weak self] in
+            self?.updateVoiceButton()
+            self?.onListening?()
+        }
         voice.onLevel = { [weak self] in self?.waveform.append($0) }
         voice.onPreview = { [weak self] in self?.previewDictation($0) }
         voice.onText = { [weak self] in self?.insertDictation($0) }
@@ -1252,14 +1258,17 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         showBuild(answer: field.stringValue.trimmingCharacters(in: .whitespaces))
     }
 
+    /// Brings the launcher back to a build that's waiting on an answer.
+    func answer(_ id: String) {
+        guard let job = SkillCenter.shared.job(id), job.state == .asking else { return }
+        show(.launcher)
+        watch(job)
+    }
+
     private func questionArrived(_ id: String) {
         guard let job = SkillCenter.shared.job(id), let question = job.question else { return }
         if watching == id, isVisible { return }
-        let open = { [weak self] in
-            guard let self, let job = SkillCenter.shared.job(id), job.state == .asking else { return }
-            show(.launcher)
-            watch(job)
-        }
+        let open = { [weak self] in self?.answer(id) ?? () }
         ToastCenter.shared.show(Toast(symbol: "questionmark.bubble.fill", title: "Claude has a question", message: question.text,
                                       duration: 20, onClick: open, action: .init(label: "Answer", handler: open)))
     }

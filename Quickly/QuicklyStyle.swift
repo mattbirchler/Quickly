@@ -30,40 +30,8 @@ enum QuicklyStyle {
     static var accent: Color { Color(nsColor: highlight) }
     static var selection: Color { Color(nsColor: selected) }
 
-    /// The two paths from AppIcon.icon at menu bar scale, with a small
-    /// knockout separating the pointer from the ring in monochrome.
-    static func mark(size: CGFloat) -> NSImage {
-        let image = NSImage(size: NSSize(width: size, height: size), flipped: true) { rect in
-            guard let context = NSGraphicsContext.current?.cgContext else { return false }
-            context.scaleBy(x: rect.width / 750, y: rect.height / 750)
-            context.translateBy(x: -148, y: -148)
-            context.setFillColor(NSColor.black.cgColor)
-            context.addEllipse(in: CGRect(x: 159, y: 159, width: 630, height: 630))
-            context.addEllipse(in: CGRect(x: 305, y: 305, width: 338, height: 338))
-            context.fillPath(using: .evenOdd)
-            let pointer = CGMutablePath()
-            pointer.move(to: CGPoint(x: 417, y: 476))
-            pointer.addCurve(to: CGPoint(x: 476, y: 417), control1: CGPoint(x: 395, y: 421), control2: CGPoint(x: 421, y: 395))
-            pointer.addLine(to: CGPoint(x: 850, y: 567))
-            pointer.addCurve(to: CGPoint(x: 846, y: 648), control1: CGPoint(x: 902, y: 588), control2: CGPoint(x: 899, y: 634))
-            pointer.addLine(to: CGPoint(x: 752, y: 674))
-            pointer.addQuadCurve(to: CGPoint(x: 674, y: 752), control: CGPoint(x: 691, y: 691))
-            pointer.addLine(to: CGPoint(x: 648, y: 846))
-            pointer.addCurve(to: CGPoint(x: 567, y: 850), control1: CGPoint(x: 634, y: 899), control2: CGPoint(x: 588, y: 902))
-            pointer.closeSubpath()
-            context.addPath(pointer)
-            context.setBlendMode(.clear)
-            context.setLineWidth(94)
-            context.strokePath()
-            context.setBlendMode(.normal)
-            context.addPath(pointer)
-            context.fillPath()
-            return true
-        }
-        image.isTemplate = true
-        image.accessibilityDescription = "Quickly"
-        return image
-    }
+    /// The plain logo, for places that don't show what Quickly is doing.
+    static func mark(size: CGFloat) -> NSImage { StatusMark.image(size: size) }
 }
 
 struct ActionStyle: ButtonStyle {
