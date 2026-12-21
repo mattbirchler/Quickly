@@ -10,6 +10,7 @@ extension ActionList {
         menu.add("New Skill…", "plus") { hide(); PanelEditor.show() }
         menu.add("Open Skills", "bolt") { hide(); SkillsBrowserController.shared.show() }
         menu.add("Show Activity", "clock") { hide(); SkillsBrowserController.shared.showActivity() }
+        menu.add("Show Usage", "chart.bar") { hide(); UsageWindowController.shared.show() }
         for command in [LauncherCommand.restart, .quit] {
             menu.add(command.rawValue, command.symbol) { hide(); command.perform() }
         }
@@ -67,7 +68,7 @@ extension ActionList {
         case .ask(let text):
             menu.add(row.title, "arrow.turn.down.left") { pick(false) }
             menu.add("Create a Panel…", "rectangle.badge.plus") { hide(); PanelEditor.show(request: text) }
-        case .compose, .files, .mention, .mentionRun, .mentionChange, .spotlight, .build, .theme, .skills, .health, .watchBuild, .answer:
+        case .compose, .files, .mention, .mentionRun, .mentionChange, .spotlight, .build, .theme, .skills, .health, .usage, .watchBuild, .answer:
             menu.add(row.title, "arrow.turn.down.left") { pick(false) }
         case .run(let text):
             menu.add("Run Command", "play") { pick(false) }

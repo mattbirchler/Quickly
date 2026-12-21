@@ -103,6 +103,7 @@ struct SettingsView: View {
     @State private var tone: Int
     @State private var canPaste = Paster.isAllowed
     @Bindable private var history = LauncherHistory.shared
+    @Bindable private var usage = UsageStore.shared
     @State private var opensAtLogin = SMAppService.mainApp.status == .enabled
     @State private var loginNote = ""
     @State private var claudePath = ClaudeService.shared.pathOverride
@@ -333,6 +334,16 @@ struct SettingsView: View {
                 SettingRow(history.entries.count == 1 ? "1 saved entry" : "\(history.entries.count) saved entries") {
                     Button("Clear history") { history.clear() }.disabled(history.entries.isEmpty)
                 }
+            }
+        }
+        section("Usage") {
+            SettingRow("Count what I use") {
+                Toggle(isOn: $usage.enabled) { EmptyView() }.accessibilityLabel("Count what I use")
+            }
+            note("Quickly counts things like apps opened and skills run, and shows them by month and year. It keeps the names of apps, skills and emoji, never what you type. The counts stay on this Mac.")
+            SettingRow("Monthly and yearly reports") {
+                Button("Clear…") { UsageWindowController.clearAfterAsking() }.disabled(usage.log.isEmpty)
+                Button("Open Usage") { UsageWindowController.shared.show() }
             }
         }
         section("Health") {

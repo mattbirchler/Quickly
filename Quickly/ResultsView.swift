@@ -42,6 +42,8 @@ struct LauncherRow {
         /// Open the skills browser.
         case skills
         case health
+        /// Open the usage reports.
+        case usage
         /// Follow a build in the launcher.
         case watchBuild(String)
         /// Answer a build's question: the job, then the answer.

@@ -40,6 +40,7 @@ final class AnswerWindowController: NSObject, NSWindowDelegate {
         connected = model
         model.onAnswer = { [weak self] text in self?.setActions(question: question, answer: text) }
         setActions(question: question, answer: nil)
+        Usage.record(.apiQuestion)
         present(ConnectedAnswerView(model: model) { [weak self] in self?.window?.close() })
         model.start()
     }

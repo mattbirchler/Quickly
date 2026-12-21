@@ -63,6 +63,7 @@ final class AppCatalog {
             NSWorkspace.shared.open(item.url)
         }
         frecency.recordPick(item.id, query: query)
+        if item.kind == .app { Usage.record(.appOpened, item: item.title) } else { Usage.record(.settingsPaneOpened, item: item.title) }
         frecencyFile.save(frecency)
         if item.kind == .app { HomeStore.shared.rank(history: frecency, dates: datesAdded) }
     }

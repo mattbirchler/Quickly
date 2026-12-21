@@ -42,6 +42,16 @@ enum DebugCommands {
         }
         #endif
         listen("health") { HealthWindowController.shared.show() }
+        listen("usage") {
+            UsageWindowController.shared.show()
+            try? String(UsageWindowController.shared.windowNumber).write(to: folder.appendingPathComponent("window.txt"), atomically: true, encoding: .utf8)
+        }
+        #if DEBUG
+        // Fills the development build's own counts with two made-up years.
+        listen("usagesample") { UsageStore.shared.fillWithSample() }
+        // Before the window has been opened: start it on the year.
+        listen("usageyear") { UsageView.startsOnYear = true }
+        #endif
         // Ask Claude for the request in type.txt and follow the build in the launcher.
         listen("askwatch") {
             let text = ((try? String(contentsOf: folder.appendingPathComponent("type.txt"), encoding: .utf8)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -348,6 +358,7 @@ enum Benchmark {
 
     static func run(launcher: LauncherController) {
         Perf.shared.reset()
+        UsageStore.shared.paused = true
         var round = 0
         func next() {
             guard round < 40 else { return finish(launcher: launcher) }

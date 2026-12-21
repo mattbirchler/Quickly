@@ -544,6 +544,7 @@ final class SkillCenter {
         let job = startJob(request: request, kind: .build, skillID: nil,
                            prompt: SkillBuilder.prompt(for: request, macOS: "\(version.majorVersion).\(version.minorVersion)"), selected: services)
         sketch(job.id, request: request)
+        Usage.record(.skillRequested)
         return job
     }
 
@@ -977,6 +978,7 @@ final class SkillCenter {
         draft.manifest.origin = .init(createdBy: "claude", jobId: job.id, createdAt: job.created.formatted(.iso8601))
         guard let saved = try? store.save(draft) else { return nil }
         update(id) { $0.state = .saved }
+        Usage.record(.skillSaved)
         states[saved.id] = SkillState(savedFingerprint: Self.fingerprint(of: saved), isImported: nil,
                                       lastRun: states[saved.id]?.lastRun, lastRunFingerprint: nil, runCount: states[saved.id]?.runCount)
         saveStates()
@@ -1006,6 +1008,8 @@ final class SkillCenter {
         if !privateInput {
             let count = usageCount(skill.id)
             states[skill.id, default: SkillState()].runCount = count + 1
+            // The same rule as the run count: a run with private inputs leaves no trace.
+            Usage.record(.skillRun, item: skill.manifest.title)
         }
         states[skill.id, default: SkillState()].lastRun = Date()
         states[skill.id, default: SkillState()].lastRunFingerprint = Self.fingerprint(of: skill)

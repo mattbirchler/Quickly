@@ -8,7 +8,7 @@ public struct Aliases: Codable, Equatable, Sendable {
 
     /// Words the launcher already gives a meaning to.
     public static let reserved: Set<String> = ["quit", "restart", "relaunch", "api", "apis", "theme", "activity", "builds",
-                                               "skills", "doctor", "health", "connections"]
+                                               "skills", "doctor", "health", "connections", "usage", "stats"]
 
     public init(_ byTarget: [String: String] = [:]) {
         self.byTarget = byTarget

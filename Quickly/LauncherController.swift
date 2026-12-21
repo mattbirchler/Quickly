@@ -391,6 +391,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         field.stringValue = ""
         update(query: "")
         guard !wasVisible else { return }
+        if mode == .emoji { Usage.record(.emojiPickerOpened) } else { Usage.record(.launcherOpened) }
         position()
         panel.alphaValue = 1
         panel.ignoresMouseEvents = false
@@ -419,6 +420,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         guard let missed = missCandidate, mode == .launcher else { return }
         missCandidate = nil
         MissStore.shared.record(missed)
+        Usage.record(.searchMiss)
     }
 
     func hideNow() {
@@ -591,6 +593,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         guard isVisible, panel.isKeyWindow, let editor = field.currentEditor() as? NSTextView,
               let insertion = DictatedQuery.insertion(speech, in: editor.string, replacing: editor.selectedRange()) else { return }
         editor.insertText(insertion, replacementRange: editor.selectedRange())
+        Usage.record(.dictation)
     }
 
     // MARK: Typing
@@ -1141,6 +1144,15 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             }
             rows.append(LauncherRow(icon: .symbol("magnifyingglass"), title: "Search with Spotlight",
                                     detail: "Files", action: .spotlight(trimmed)))
+        } else if ["usage", "stats", "statistics", "usage report", "quickly usage"].contains(trimmed.lowercased()) {
+            files.stop()
+            rows.append(LauncherRow(icon: .symbol("chart.bar"), title: "Usage", detail: "Monthly and yearly reports", action: .usage))
+            for hit in catalog.search(trimmed, limit: 4) {
+                rows.append(LauncherRow(icon: hit.item.iconPath.map { .file($0) } ?? .symbol("app.dashed"),
+                                        title: hit.item.title, matches: hit.titleMatches, isRunning: catalog.isRunning(hit.item), action: .open(hit.item)))
+            }
+            rows.append(LauncherRow(icon: .symbol("magnifyingglass"), title: "Search with Spotlight",
+                                    detail: "Files", action: .spotlight(trimmed)))
         } else if ["api", "apis", "connections", "connect api", "api connections"].contains(trimmed.lowercased())
                     || trimmed.lowercased().hasPrefix("api ") {
             files.stop()
@@ -1428,6 +1440,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         switch row.action {
         case .website(let url):
             NSWorkspace.shared.open(url)
+            Usage.record(.websiteOpened)
         case .event(let event):
             hideNow()
             event.show()
@@ -1437,8 +1450,10 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         case .copy(let text):
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(text, forType: .string)
+            Usage.record(.calculation)
         case .spotlight(let text):
             NSWorkspace.shared.showSearchResults(forQueryString: text)
+            Usage.record(.spotlightSearch)
         case .compose(let request):
             hideNow()
             PanelEditor.show(request: request)
@@ -1446,6 +1461,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         case .ask(let request):
             // Asking Claude for it isn't a miss: it's about to become a skill or an answer.
             missCandidate = nil
+            Usage.record(.claudeAsked)
             ask(for: request)
             return
         case .build(let request):
@@ -1493,14 +1509,17 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             return
         case .run(let text):
             CommandCenter.shared.run(text)
+            Usage.record(.terminalCommand)
         case .terminal(let text):
             hideNow()
             TerminalStore.shared.open(text)
+            Usage.record(.terminalCommand)
             return
         case .stopCommand(let id):
             CommandCenter.shared.stop(id)
         case .file(let path):
             NSWorkspace.shared.open(URL(fileURLWithPath: path))
+            Usage.record(.fileOpened)
         case .widget(let id):
             hideNow()
             SkillWidgets.shared.open(id, editing: review || NSEvent.modifierFlags.contains(.option))
@@ -1531,6 +1550,10 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         case .health:
             hideNow()
             HealthWindowController.shared.show()
+            return
+        case .usage:
+            hideNow()
+            UsageWindowController.shared.show()
             return
         case .skills:
             hideNow()
@@ -1775,6 +1798,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         let text = emoji.shown(picked)
         let typed = field.stringValue.trimmingCharacters(in: .whitespaces)
         emoji.recordPick(picked, query: mode == .emoji ? typed : String(typed.dropFirst()))
+        Usage.record(.emojiPicked, item: text)
         hideNow()
         if !Paster.paste(text) {
             ToastCenter.shared.show(Toast(title: "Copied \(text)", message: "Press ⌘V to paste it.", duration: 3))

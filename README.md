@@ -17,6 +17,7 @@ What works today:
 - **Skills window.** Browse, run, edit in your own editor, duplicate, export and import skills, and see build and run history.
 - **Values in the query.** Type "sleep my mac in 20 minutes" and the skill's row already reads "Sleep this Mac in 20 minutes". Numbers, lengths of time and choice words are read on this Mac with no model, so a trusted skill runs the moment you press Return.
 - **Aliases and fallbacks.** Give any app or skill a short keyword from ⌘K. When nothing matches, Quickly offers Spotlight and your own list of web searches before Ask Claude.
+- **Usage.** Type `usage` to see what you did with Quickly each month and year: apps opened, skills run, emoji picked and more. Counts stay on this Mac.
 - **Health Check.** Type `doctor` to see every permission, Claude Code and your shortcuts on one screen, each with a button to fix it.
 
 Quickly only ever launches the `claude` command you installed and signed in to. It never reads your sign-in, and nothing Claude writes runs until you have seen it.
@@ -91,6 +92,16 @@ After **Ask Claude**, the launcher stays on the build. Escape or clicking away s
 ## Speed budget
 
 `make bench` exits with an error when a number crosses its line. The 95th percentile has to stay inside the targets: 50 ms to show the launcher and 16 ms to answer a keystroke in search or the emoji grid. That tail moves with whatever else the Mac is doing, so the median has a tighter line of its own: 30 ms to show, 3.5 ms for search and 2.5 ms for emoji, about twice what this Mac measures. The limits live in `SpeedBudget` in QuicklyKit.
+
+## Usage
+
+Type **usage** or **stats** in the launcher, or choose **Usage…** in the menu bar. Switch between **Month** and **Year** and step back through earlier ones. Each report shows how much Quickly did, how many days you used it, your busiest day, a chart, your top apps, skills and emoji, and a count for everything Quickly tracks.
+
+Quickly keeps one number per day for each thing it counts, plus the names of apps, skills, emoji and System Settings panes. It never keeps what you type, dictate or give to a skill, and skill runs with private inputs aren't counted. Everything is in `~/Library/Application Support/Quickly/usage.json` and nothing is sent anywhere. Turn counting off or clear it in **Settings → General → Usage**.
+
+A development build (`make run`) keeps its own counts in `debug/usage.json`, so testing never touches the real ones. `notifyutil -p me.birchtree.Quickly.debug.usagesample` fills that file with made-up data to look at.
+
+Every feature is counted. To add one, add a case to `Metric` in `QuicklyKit/Sources/QuicklyKit/Usage.swift` and call `Usage.record(.yourMetric)` where the feature does its job. The Usage window picks it up from there, and `make test` fails for a metric nothing records.
 
 ## API connections
 
