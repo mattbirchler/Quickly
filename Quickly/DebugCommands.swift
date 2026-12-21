@@ -307,6 +307,11 @@ enum DebugCommands {
             }
         }
         listen("pick") { launcher.pickSelection() }
+        // "tab", "right", "up" or "down" in type.txt: the keys that take or change what the field read.
+        listen("fieldkey") {
+            let key = (try? String(contentsOf: folder.appendingPathComponent("type.txt"), encoding: .utf8)) ?? ""
+            launcher.debugField(key.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
         listen("stage") { Stage.toggle() }
         listen("stagetop") { Stage.toggle(atTop: true) }
         listen("bench") { Benchmark.run(launcher: launcher) }

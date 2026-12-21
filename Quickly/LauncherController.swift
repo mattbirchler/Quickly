@@ -226,6 +226,14 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         editorContainer.addSubview(field)
         prompt.setAccessibilityElement(false)
         editorContainer.addSubview(prompt)
+        ghost.setAccessibilityElement(false)
+        editorContainer.addSubview(ghost)
+        NotificationCenter.default.addObserver(forName: NSTextView.didChangeSelectionNotification, object: nil, queue: nil) { [weak self] note in
+            // The caret moved by itself, with no typing: what's offered depends on where it is.
+            guard let self, isVisible, let editor = field.currentEditor(), note.object as AnyObject? === editor,
+                  ghost.isShowing != caretIsAtEnd || values != nil else { return }
+            refreshField()
+        }
         preview.isHidden = true
         content.addSubview(preview)
         historyLabel.font = .instrument(ofSize: 12, weight: .medium)
@@ -555,6 +563,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
                                         width: trailing - 80, height: lineHeight)
         field.frame = editorContainer.bounds
         prompt.frame = editorContainer.bounds
+        ghost.frame = editorContainer.bounds
         preview.frame = editorContainer.frame
     }
 
@@ -642,13 +651,22 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
                 endRecall()
             }
         }
+        // Option with an arrow moves a value the field has read: a number up or down, a choice along.
+        if let event = NSApp.currentEvent, event.type == .keyDown, event.keyCode == 126 || event.keyCode == 125,
+           event.modifierFlags.intersection([.option, .command, .control]) == .option,
+           stepValue(by: (event.keyCode == 126 ? 1 : -1) * (event.modifierFlags.contains(.shift) ? 10 : 1)) {
+            return true
+        }
+        if selector == #selector(NSResponder.moveRight(_:)), takeOffer() { return true }
         switch selector {
         case #selector(NSResponder.moveDown(_:)):
             movedSelection = true
             results.moveVertical(by: 1)
+            refreshField()
         case #selector(NSResponder.moveUp(_:)):
             movedSelection = true
             results.moveVertical(by: -1)
+            refreshField()
         case #selector(NSResponder.moveRight(_:)) where results.isHome:
             results.moveSelection(by: 1)
         case #selector(NSResponder.moveLeft(_:)) where results.isHome:
@@ -656,9 +674,14 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         // Tab jumps to Ask Claude, wherever the selection is.
         case #selector(NSResponder.insertTab(_:)):
             if case .mention = results.selectedRow?.action { activate(row: results.selection) } else
+            // A value on offer is taken. Values already said are stepped through.
+            if takeOffer(valuesOnly: true) || selectValue(by: 1) { break } else
             if let ask = askRow { results.select(ask) } else { results.moveSelection(by: 1) }
+            refreshField()
         case #selector(NSResponder.insertBacktab(_:)):
+            if selectValue(by: -1) { break }
             if askRow != nil { results.select(0) } else { results.moveSelection(by: -1) }
+            refreshField()
         case #selector(NSResponder.insertNewline(_:)), #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)):
             activate(row: results.selection, review: selector == #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)))
         case #selector(NSResponder.cancelOperation(_:)):
@@ -698,7 +721,9 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
     }
 
     /// Marks the "@Skill" at the start of the field once it names a skill.
-    private func markMention(length: Int) {
+    /// Shades the parts of the field Quickly has understood: a mentioned
+    /// skill, and the values read out of the words.
+    private func mark(mention: Int, values: [NSRange]) {
         // Asking the editor for a layoutManager would switch it to the old
         // text system for good and move the text. This is the current one.
         guard let editor = field.currentEditor() as? NSTextView, let layout = editor.textLayoutManager,
@@ -706,10 +731,167 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         let all = content.documentRange
         layout.removeRenderingAttribute(.backgroundColor, for: all)
         layout.removeRenderingAttribute(.foregroundColor, for: all)
-        guard length > 0, let end = content.location(all.location, offsetBy: length),
-              let range = NSTextRange(location: all.location, end: end) else { return }
-        layout.addRenderingAttribute(.backgroundColor, value: QuicklyStyle.text.withAlphaComponent(0.1), for: range)
-        layout.addRenderingAttribute(.foregroundColor, value: QuicklyStyle.highlight, for: range)
+        func range(_ place: NSRange) -> NSTextRange? {
+            guard place.length > 0, let start = content.location(all.location, offsetBy: place.location),
+                  let end = content.location(start, offsetBy: place.length) else { return nil }
+            return NSTextRange(location: start, end: end)
+        }
+        if let range = range(NSRange(location: 0, length: mention)) {
+            layout.addRenderingAttribute(.backgroundColor, value: QuicklyStyle.text.withAlphaComponent(0.1), for: range)
+            layout.addRenderingAttribute(.foregroundColor, value: QuicklyStyle.highlight, for: range)
+        }
+        // A selected value shows the selection instead, which the shade would cover.
+        let selection = editor.selectedRange
+        for range in values.filter({ selection.length == 0 || NSIntersectionRange($0, selection).length == 0 }).compactMap(range) {
+            layout.addRenderingAttribute(.backgroundColor, value: QuicklyStyle.text.withAlphaComponent(0.1), for: range)
+        }
+    }
+
+    // MARK: What the field says back
+
+    private enum Offer {
+        /// The rest of the selected row's name: → takes it.
+        case finish(String)
+        /// A calculation's answer. Nothing to take.
+        case answer(String)
+        /// A value the selected skill is missing: ⇥ or → takes it.
+        case value(String)
+    }
+
+    private let ghost = QueryGhost()
+    private var offer: Offer?
+    /// True while the rows are ones the field can say something about.
+    private var senses = false
+    private var mentionLength = 0
+    /// The selected skill row's values, placed in the field.
+    private var values: (manifest: SkillManifest, said: LauncherRow.Said, offset: Int, id: String)?
+
+    private var caretIsAtEnd: Bool {
+        guard let editor = field.currentEditor() else { return true }
+        return editor.selectedRange == NSRange(location: (field.stringValue as NSString).length, length: 0)
+    }
+
+    private static let clock: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.timeStyle = .short
+        return formatter
+    }()
+
+    /// "at 4:12 PM" for a skill that acts after the time the words give.
+    private func skillDetail(_ manifest: SkillManifest, _ inline: InlineMatch?, otherwise: String) -> String {
+        guard let inline, let seconds = manifest.countdownSeconds(for: inline.arguments), seconds > 0 else { return otherwise }
+        let then = Date().addingTimeInterval(TimeInterval(seconds))
+        let calendar = Calendar.current
+        if calendar.isDateInToday(then) { return "at " + Self.clock.string(from: then) }
+        return calendar.isDateInTomorrow(then) ? "at " + Self.clock.string(from: then) + " tomorrow" : otherwise
+    }
+
+    /// Works out what to draw in the field for the selected row. Reads
+    /// only what's in memory.
+    private func refreshField() {
+        let query = field.stringValue
+        offer = nil
+        values = nil
+        var shaded: [NSRange] = []
+        if senses, mode == .launcher, !showsGrid, !voice.active, let row = results.selectedRow,
+           field.currentEditor().map({ !(($0 as? NSTextView)?.hasMarkedText() ?? false) }) ?? true {
+            let typed = query as NSString
+            if let said = row.said, let id = row.skillID, let skill = SkillCenter.shared.skills.first(where: { $0.id == id }) {
+                let offset = said.request.isEmpty ? typed.length : typed.range(of: said.request, options: .backwards).location
+                if offset != NSNotFound {
+                    shaded = said.spans.map { NSRange(location: $0.location + offset, length: $0.length) }
+                    values = (skill.manifest, said, offset, id)
+                    if caretIsAtEnd {
+                        let lastRun = SkillCenter.shared.history.first { $0.skillID == id }?.arguments ?? [:]
+                        if let text = skill.manifest.amountOffer(for: typed.substring(from: offset), stated: row.arguments ?? [:],
+                                                                 lastRun: lastRun, topicRequired: said.topicRequired) {
+                            offer = .value(text)
+                        }
+                    }
+                }
+            }
+            if offer == nil, caretIsAtEnd {
+                switch row.action {
+                case .open, .command, .skill:
+                    if row.arguments?.isEmpty ?? true, let rest = FieldSense.completion(of: query, with: row.title) { offer = .finish(rest) }
+                case .copy:
+                    if Calculator.answer(for: query) != nil { offer = .answer((query.hasSuffix(" ") ? "" : " ") + "= " + row.title) }
+                default:
+                    break
+                }
+            }
+        }
+        mark(mention: mentionLength, values: shaded)
+        switch offer {
+        case .finish(let text), .answer(let text): ghost.show(text, after: query)
+        case .value(let text): ghost.show(text, after: query, key: "⇥")
+        case nil: ghost.clear()
+        }
+    }
+
+    /// Puts what the field is offering into the field.
+    private func takeOffer(valuesOnly: Bool = false) -> Bool {
+        guard ghost.isShowing, caretIsAtEnd else { return false }
+        let text: String
+        switch offer {
+        case .value(let addition): text = field.stringValue + addition
+        case .finish(let rest) where !valuesOnly: text = field.stringValue + rest
+        default: return false
+        }
+        retype(text, selecting: nil)
+        return true
+    }
+
+    /// Changes the field as if it had been typed, keeping the selected skill selected.
+    private func retype(_ text: String, selecting range: NSRange?) {
+        let id = results.selectedRow?.skillID
+        endRecall()
+        field.stringValue = text
+        field.currentEditor()?.selectedRange = range ?? NSRange(location: (text as NSString).length, length: 0)
+        movedSelection = false
+        update(query: text)
+        if let id, let index = results.rows.firstIndex(where: { $0.skillID == id }), index != results.selection {
+            results.select(index)
+            refreshField()
+        }
+    }
+
+    /// Selects the next value in the field, so typing replaces it. After the last one the caret goes back to the end.
+    private func selectValue(by delta: Int) -> Bool {
+        guard let values, !values.said.spans.isEmpty, let editor = field.currentEditor() else { return false }
+        let places = values.said.spans.map { NSRange(location: $0.location + values.offset, length: $0.length) }
+        let current = places.firstIndex(of: editor.selectedRange)
+        let next = current.map { $0 + delta } ?? (delta > 0 ? 0 : places.count - 1)
+        editor.selectedRange = places.indices.contains(next) ? places[next] : NSRange(location: (field.stringValue as NSString).length, length: 0)
+        return true
+    }
+
+    /// Moves the value the caret is in, or the last one said: a number up or down, a choice to the next one.
+    private func stepValue(by delta: Int) -> Bool {
+        guard let values, !values.said.spans.isEmpty else { return false }
+        let selection = field.currentEditor()?.selectedRange ?? NSRange(location: NSNotFound, length: 0)
+        let spans = values.said.spans
+        let span = spans.first {
+            selection.location >= $0.location + values.offset && NSMaxRange(selection) <= $0.location + $0.length + values.offset
+        } ?? spans[spans.count - 1]
+        let wasSelected = selection == NSRange(location: span.location + values.offset, length: span.length)
+        guard let moved = values.manifest.step(values.said.request, span, by: delta, topicRequired: values.said.topicRequired) else { return true }
+        let typed = field.stringValue as NSString
+        let text = typed.replacingCharacters(in: NSRange(location: values.offset, length: (values.said.request as NSString).length), with: moved.request)
+        let place = NSRange(location: moved.span.location + values.offset, length: moved.span.length)
+        retype(text, selecting: wasSelected ? place : NSRange(location: caretIsAtEnd ? (text as NSString).length : NSMaxRange(place), length: 0))
+        return true
+    }
+
+    func debugField(_ key: String) {
+        switch key {
+        case "tab": if !takeOffer(valuesOnly: true) { _ = selectValue(by: 1) }
+        case "right": _ = takeOffer()
+        case "up": _ = stepValue(by: 1)
+        case "down": _ = stepValue(by: -1)
+        default: break
+        }
+        results.displayIfNeeded()
     }
 
     /// File search is its own place: "/" and a name. Results arrive a
@@ -745,12 +927,15 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             guard let skill = skills.first(where: { $0.id == id }) else { return [] }
             let title = skill.manifest.title
             guard !rest.isEmpty else {
-                return [LauncherRow(icon: .symbol("bolt.fill"), title: title, detail: "Say what to do, or ↩ to open", action: .skill(id), arguments: [:])]
+                return [LauncherRow(icon: .symbol("bolt.fill"), title: title, detail: "Say what to do, or ↩ to open", action: .skill(id), arguments: [:],
+                                    said: .init(request: "", topicRequired: false))]
             }
             var rows: [LauncherRow] = []
             // Values that can be read right here need no model at all.
             if let inline = skill.manifest.inlineMatch(for: rest, topicRequired: false) {
-                rows.append(LauncherRow(icon: .symbol("bolt.fill"), title: inline.summary, detail: "Skill", action: .skill(id), arguments: inline.arguments))
+                rows.append(LauncherRow(icon: .symbol("bolt.fill"), title: inline.summary, detail: skillDetail(skill.manifest, inline, otherwise: "Skill"),
+                                        action: .skill(id), arguments: inline.arguments,
+                                        said: .init(request: rest, topicRequired: false, spans: inline.spans)))
             } else {
                 rows.append(LauncherRow(icon: .symbol("bolt.fill"), title: title + ": " + rest, detail: "Run", action: .mentionRun(id, rest)))
             }
@@ -797,6 +982,9 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
 
     private func update(query: String) {
         prompt.isHidden = !query.isEmpty
+        senses = false
+        mentionLength = 0
+        defer { refreshField() }
         var rows: [LauncherRow] = []
         let trimmed = query.trimmingCharacters(in: .whitespaces)
         if let id = watching, mode == .launcher {
@@ -822,11 +1010,12 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         let skills = SkillCenter.shared
         let mention = mode == .launcher && terminal == nil
             ? SkillMention(query: query, skills: skills.skills.map { ($0.id, $0.manifest.title) }) : nil
-        if case .named(_, _, let length) = mention { markMention(length: length) } else { markMention(length: 0) }
+        if case .named(_, _, let length) = mention { mentionLength = length }
         if mode == .launcher, terminal == nil, mention == nil, trimmed.hasPrefix("/") {
             rows = fileRows(String(trimmed.dropFirst()).trimmingCharacters(in: .whitespaces))
         } else if let mention {
             files.stop()
+            senses = true
             rows = mentionRows(mention)
         } else if let terminal {
             files.stop()
@@ -904,6 +1093,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             rows.append(LauncherRow(icon: .symbol("magnifyingglass"), title: "Search with Spotlight",
                                     detail: "Files", action: .spotlight(trimmed)))
         } else {
+            senses = true
             let command = LauncherCommand(query: trimmed)
             if let command {
                 rows.append(LauncherRow(icon: .symbol(command.symbol), title: command.rawValue,
@@ -929,8 +1119,10 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
                     if rest.isEmpty || inline != nil {
                         aliased = target
                         aliasRow = rows.count
-                        rows.append(LauncherRow(icon: .symbol("bolt.fill"), title: inline?.summary ?? skill.manifest.title, detail: "Alias",
-                                                action: .skill(skill.id), arguments: inline?.arguments ?? [:]))
+                        rows.append(LauncherRow(icon: .symbol("bolt.fill"), title: inline?.summary ?? skill.manifest.title,
+                                                detail: skillDetail(skill.manifest, inline, otherwise: "Alias"),
+                                                action: .skill(skill.id), arguments: inline?.arguments ?? [:],
+                                                said: .init(request: rest, topicRequired: false, spans: inline?.spans ?? [])))
                     }
                 } else if rest.isEmpty, let item = catalog.index.item(id: target) {
                     aliased = target
@@ -956,8 +1148,10 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             }
             let firstSkill = rows.count
             for (skill, inline) in saved {
-                rows.append(LauncherRow(icon: .symbol("bolt.fill"), title: inline?.summary ?? skill.manifest.title, detail: "Skill",
-                                        action: .skill(skill.id), arguments: inline?.arguments))
+                rows.append(LauncherRow(icon: .symbol("bolt.fill"), title: inline?.summary ?? skill.manifest.title,
+                                        detail: skillDetail(skill.manifest, inline, otherwise: "Skill"),
+                                        action: .skill(skill.id), arguments: inline?.arguments,
+                                        said: .init(request: trimmed, spans: inline?.spans ?? [])))
             }
             if "skills".hasPrefix(trimmed.lowercased()), trimmed.count >= 3 {
                 rows.append(LauncherRow(icon: .symbol("bolt.horizontal.fill"), title: "Skills", detail: "Browse and edit", action: .skills))
