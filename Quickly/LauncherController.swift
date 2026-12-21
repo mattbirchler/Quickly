@@ -55,7 +55,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
     private let history = LauncherHistory.shared
     private let historyLabel = NSTextField(labelWithString: "")
     private let editorContainer = NSView()
-    private let preview = NSTextField(labelWithString: "")
+    private let preview = DictationPreview()
     private var previousWords = ""
     private var press = LauncherPress()
     private var holdTask: Task<Void, Never>?
@@ -176,7 +176,6 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         prompt.text = QueryField.placeholder(mode == .emoji ? "Search emoji" : prompts.current)
         mark.color = QuicklyStyle.highlight
         divider.fillColor = QuicklyStyle.text.withAlphaComponent(0.13)
-        preview.font = QueryField.textFont
         updateVoiceButton()
         grid.applyTheme()
         if isVisible { update(query: field.stringValue) }
@@ -216,9 +215,6 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         editorContainer.addSubview(field)
         prompt.setAccessibilityElement(false)
         editorContainer.addSubview(prompt)
-        preview.font = QueryField.textFont
-        preview.lineBreakMode = .byTruncatingHead
-        preview.usesSingleLineMode = true
         preview.isHidden = true
         content.addSubview(preview)
         historyLabel.font = .instrument(ofSize: 12, weight: .medium)
@@ -506,8 +502,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         if !voice.active {
             dictatingByHold = false
             previousWords = ""
-            preview.isHidden = true
-            preview.stringValue = ""
+            preview.clear()
             editorContainer.alphaValue = 1
         }
         voiceButton.display(voice.phase, progress: progress, held: dictatingByHold)
@@ -567,8 +562,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         line.addAttributes([.foregroundColor: QuicklyStyle.muted,
                             .underlineStyle: NSUnderlineStyle.single.union(.patternDot).rawValue],
                            range: NSRange(location: start, length: end - start))
-        preview.attributedStringValue = line
-        preview.isHidden = false
+        preview.show(line, through: end)
         editorContainer.alphaValue = 0
     }
 
