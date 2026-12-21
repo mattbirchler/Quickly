@@ -71,6 +71,23 @@ struct LauncherRow {
     var picture: SkillPicture?
     /// Values read out of the query for a skill row: "volume 30".
     var arguments: [String: SkillValue]?
+    /// For a skill row: the words it was read from and where each value is.
+    var said: Said?
+
+    struct Said {
+        /// The part of the query that went to the skill.
+        var request: String
+        /// False when the skill was named outright, by an alias or a mention.
+        var topicRequired = true
+        var spans: [InlineSpan] = []
+    }
+
+    var skillID: String? {
+        switch action {
+        case .skill(let id), .mentionRun(let id, _): id
+        default: nil
+        }
+    }
 }
 
 /// The results list. It draws itself: eight rows of text and icons take a

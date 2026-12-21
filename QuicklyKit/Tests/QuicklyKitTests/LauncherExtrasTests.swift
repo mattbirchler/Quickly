@@ -19,7 +19,8 @@ import Testing
     }
 
     @Test func readsANumber() {
-        #expect(volume.inlineMatch(for: "volume 30") == InlineMatch(arguments: ["level": .integer(30)], summary: "Set the volume to 30"))
+        #expect(volume.inlineMatch(for: "volume 30") == InlineMatch(arguments: ["level": .integer(30)], summary: "Set the volume to 30",
+                                                                    spans: [InlineSpan(parameter: "level", location: 7, length: 2)]))
         #expect(volume.inlineMatch(for: "set the volume to forty five percent")?.arguments == ["level": .integer(45)])
     }
 

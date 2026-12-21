@@ -102,6 +102,48 @@ final class QueryField: NSTextField {
     required init?(coder: NSCoder) { fatalError() }
 }
 
+/// What Quickly would add to the typed text, drawn after it in a quieter
+/// color: the rest of a name, an answer, or a value a skill is missing.
+final class QueryGhost: NSView {
+    private var text = NSAttributedString()
+    private var start: CGFloat = 0
+    override var isFlipped: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    /// - Parameters:
+    ///   - typed: what's in the field. The addition is drawn where it ends.
+    ///   - key: the key that takes the addition, shown small after it.
+    func show(_ addition: String, after typed: String, key: String = "") {
+        let font = QueryField.textFont
+        let end = NSAttributedString(string: "|", attributes: [.font: font]).size().width
+        start = 3 + NSAttributedString(string: typed + "|", attributes: [.font: font]).size().width - end
+        let line = NSMutableAttributedString(string: addition, attributes: [.font: font, .foregroundColor: QuicklyStyle.muted])
+        if !key.isEmpty {
+            line.append(NSAttributedString(string: "  " + key, attributes: [
+                .font: NSFont.systemFont(ofSize: 13, weight: .medium), .foregroundColor: QuicklyStyle.muted.withAlphaComponent(0.7),
+                .baselineOffset: 3,
+            ]))
+        }
+        // Text that runs past the field scrolls, and the addition has nowhere to go.
+        text = start + line.size().width <= bounds.width - 2 ? line : NSAttributedString()
+        needsDisplay = true
+    }
+
+    func clear() {
+        guard text.length > 0 else { return }
+        text = NSAttributedString()
+        needsDisplay = true
+    }
+
+    var isShowing: Bool { text.length > 0 }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard text.length > 0 else { return }
+        let height = NSAttributedString(string: "A", attributes: [.font: QueryField.textFont]).size().height
+        text.draw(at: NSPoint(x: start, y: ((bounds.height - height) / 2).rounded()))
+    }
+}
+
 /// The field editor can retain a previous session's placeholder when the
 /// launcher switches modes. Keep the prompt beside the editor and let all
 /// pointer and accessibility interaction pass through to the actual field.

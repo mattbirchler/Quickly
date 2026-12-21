@@ -7,10 +7,27 @@ public struct InlineMatch: Equatable, Sendable {
     public var arguments: [String: SkillValue]
     /// "Set the volume to 30".
     public var summary: String
+    /// Where in the request each value was read from, in reading order.
+    public var spans: [InlineSpan]
 
-    public init(arguments: [String: SkillValue], summary: String) {
+    public init(arguments: [String: SkillValue], summary: String, spans: [InlineSpan] = []) {
         self.arguments = arguments
         self.summary = summary
+        self.spans = spans
+    }
+}
+
+/// The words of a request that state one value: "20 minutes" in "sleep in
+/// 20 minutes". Counted the way a text field counts, in UTF-16 units.
+public struct InlineSpan: Equatable, Sendable {
+    public var parameter: String
+    public var location: Int
+    public var length: Int
+
+    public init(parameter: String, location: Int, length: Int) {
+        self.parameter = parameter
+        self.location = location
+        self.length = length
     }
 }
 
@@ -28,9 +45,14 @@ extension SkillManifest {
     ///   by an alias, so the request may be nothing but values.
     public func inlineMatch(for request: String, topicRequired: Bool = true) -> InlineMatch? {
         guard !SkillRouter.isQuestion(request) else { return nil }
-        let words = request.lowercased().split(whereSeparator: \.isWhitespace)
-            .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: ",.!?:")) }.filter { !$0.isEmpty }
+        let tokens = Self.tokens(of: request)
+        let words = tokens.map { $0.word }
         guard !words.isEmpty, words.count <= 16 else { return nil }
+        var spans: [InlineSpan] = []
+        func note(_ parameter: String, _ range: Range<Int>) {
+            let place = NSRange(tokens[range.lowerBound].range.lowerBound..<tokens[range.upperBound - 1].range.upperBound, in: request)
+            spans.append(InlineSpan(parameter: parameter, location: place.location, length: place.length))
+        }
         var used = Set<Int>()
         var arguments: [String: SkillValue] = [:]
         // "shut down in 40 minutes" names the skill by its own choice. "on 5" doesn't.
@@ -58,6 +80,7 @@ extension SkillManifest {
             if let (value, range) = found.first {
                 arguments[parameter.name] = .string(value)
                 used.formUnion(range)
+                note(parameter.name, range)
                 if words[range].joined().count >= 5 { namedByChoice = true }
             }
         }
@@ -92,6 +115,13 @@ extension SkillManifest {
                   let value = ArgumentReader.value(from: amounts[0].text, for: numeric[0]) else { return nil }
             arguments[numeric[0].name] = value
             used.formUnion(amounts[0].range)
+            // "an hour": the article belongs to the amount it's said with.
+            var said = amounts[0].range
+            if said.lowerBound > 0, ["a", "an"].contains(words[said.lowerBound - 1]), !used.contains(said.lowerBound - 1) {
+                said = said.lowerBound - 1..<said.upperBound
+                used.insert(said.lowerBound)
+            }
+            note(numeric[0].name, said)
         }
         guard !arguments.isEmpty else { return nil }
 
@@ -103,6 +133,25 @@ extension SkillManifest {
             let text = ([title] + examples + choices).joined(separator: "\n").lowercased()
             guard topic.allSatisfy({ text.contains($0) }) else { return nil }
         }
-        return InlineMatch(arguments: arguments, summary: summary(for: arguments))
+        return InlineMatch(arguments: arguments, summary: summary(for: arguments), spans: spans.sorted { $0.location < $1.location })
+    }
+
+    /// The request's words in lowercase, without the punctuation around
+    /// them, each with its place in the request.
+    private static func tokens(of request: String) -> [(word: String, range: Range<String.Index>)] {
+        let edges: Set<Character> = [",", ".", "!", "?", ":"]
+        var found: [(word: String, range: Range<String.Index>)] = []
+        var index = request.startIndex
+        while index < request.endIndex {
+            guard !request[index].isWhitespace else { index = request.index(after: index); continue }
+            var end = index
+            while end < request.endIndex, !request[end].isWhitespace { end = request.index(after: end) }
+            var piece = request[index..<end]
+            while let first = piece.first, edges.contains(first) { piece = piece.dropFirst() }
+            while let last = piece.last, edges.contains(last) { piece = piece.dropLast() }
+            if !piece.isEmpty { found.append((piece.lowercased(), piece.startIndex..<piece.endIndex)) }
+            index = end
+        }
+        return found
     }
 }
