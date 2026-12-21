@@ -712,6 +712,26 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         layout.addRenderingAttribute(.foregroundColor, value: QuicklyStyle.highlight, for: range)
     }
 
+    /// File search is its own place: "/" and a name. Results arrive a
+    /// moment after typing stops.
+    private func fileRows(_ text: String) -> [LauncherRow] {
+        guard text.count >= 3 else {
+            files.stop()
+            return [LauncherRow(icon: .symbol("folder"), title: "Type three letters or more of a file’s name", action: .note)]
+        }
+        files.search(text)
+        let found = files.hits(for: text)
+        IconCache.shared.warm(found.map(\.path))
+        var rows = found.map {
+            LauncherRow(icon: .file($0.path), title: $0.name, detail: $0.place.shortenedInTheMiddle(to: 40), action: .file($0.path))
+        }
+        if found.isEmpty {
+            rows.append(LauncherRow(icon: .symbol("folder"), title: files.isSearching ? "Searching files…" : "No files with “\(text)” in the name", action: .note))
+        }
+        rows.append(LauncherRow(icon: .symbol("magnifyingglass"), title: "Search with Spotlight", detail: "Finder", action: .spotlight(text)))
+        return rows
+    }
+
     private func mentionRows(_ mention: SkillMention) -> [LauncherRow] {
         let skills = SkillCenter.shared.skills
         switch mention {
@@ -803,7 +823,9 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         let mention = mode == .launcher && terminal == nil
             ? SkillMention(query: query, skills: skills.skills.map { ($0.id, $0.manifest.title) }) : nil
         if case .named(_, _, let length) = mention { markMention(length: length) } else { markMention(length: 0) }
-        if let mention {
+        if mode == .launcher, terminal == nil, mention == nil, trimmed.hasPrefix("/") {
+            rows = fileRows(String(trimmed.dropFirst()).trimmingCharacters(in: .whitespaces))
+        } else if let mention {
             files.stop()
             rows = mentionRows(mention)
         } else if let terminal {
@@ -940,12 +962,10 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             if "skills".hasPrefix(trimmed.lowercased()), trimmed.count >= 3 {
                 rows.append(LauncherRow(icon: .symbol("bolt.horizontal.fill"), title: "Skills", detail: "Browse and edit", action: .skills))
             }
-            // Files arrive a moment after typing stops. Until they do, and when there are none, Spotlight is one row away.
-            let found = isAnswered ? [] : files.hits(for: trimmed)
-            if !isAnswered { files.search(trimmed) }
-            for file in found.prefix(max(0, Self.maxRows - rows.count - 1 - reserve)) {
-                rows.append(LauncherRow(icon: .file(file.path), title: file.name, detail: file.place.shortenedInTheMiddle(to: 40), action: .file(file.path)))
-            }
+            // Files stay out of these results. One row goes into them.
+            files.stop()
+            let found: [FileHit] = []
+            let filesRow = LauncherRow(icon: .symbol("folder"), title: "Search Files", detail: "/", action: .files(trimmed))
             let nothingHere = hits.isEmpty && saved.isEmpty && found.isEmpty && aliasRow == nil && command == nil && !isAnswered
             if nothingHere {
                 // Nothing on this Mac answers to it: offer the other places to look, in the user's order.
@@ -957,12 +977,8 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
                         rows.append(LauncherRow(icon: .symbol("globe"), title: fallback.title, detail: "Web", action: .website(url)))
                     }
                 }
-            } else if found.isEmpty {
-                rows.append(LauncherRow(icon: .symbol("magnifyingglass"), title: "Search with Spotlight",
-                                        detail: "Files", action: .spotlight(trimmed)))
-            } else {
-                IconCache.shared.warm(found.map(\.path))
             }
+            if !isAnswered { rows.append(filesRow) }
             if offerConnections {
                 rows.append(LauncherRow(icon: .symbol("link"), title: "Use connected APIs", detail: "Connections", action: .connections(trimmed)))
             }
@@ -1028,8 +1044,8 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
 
     private func filesArrived() {
         guard panel.isVisible, !showsGrid, mode == .launcher else { return }
-        let text = field.stringValue.trimmingCharacters(in: .whitespaces)
-        guard text == files.text, !files.hits.isEmpty else { return }
+        let typed = field.stringValue.trimmingCharacters(in: .whitespaces)
+        guard typed.hasPrefix("/"), typed.dropFirst().trimmingCharacters(in: .whitespaces) == files.text else { return }
         keptSelection = movedSelection ? results.selectedRow : nil
         update(query: field.stringValue)
         keptSelection = nil
@@ -1191,6 +1207,13 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             return
         case .cancelRun(let id):
             SkillCenter.shared.cancelRun(id)
+        case .files(let text):
+            let query = "/" + text
+            field.stringValue = query
+            field.currentEditor()?.selectedRange = NSRange(location: (query as NSString).length, length: 0)
+            movedSelection = false
+            update(query: query)
+            return
         case .mention(let id):
             guard let skill = SkillCenter.shared.skills.first(where: { $0.id == id }) else { return }
             let text = SkillMention.text(for: skill.manifest.title)
