@@ -73,6 +73,7 @@ final class PanelSession: NSObject, WKURLSchemeHandler, WKScriptMessageHandlerWi
     private var totalRequests = 0
     private(set) var snapshot: WidgetSnapshot?
     private(set) var requestError: String?
+    var widgetReview: WidgetReview?
     var onSnapshot: ((WidgetSnapshot) -> Void)?
     var onFinish: ((PanelSession, SkillOutcome) -> Void)?
     var onError: ((String) -> Void)?

@@ -75,6 +75,7 @@ extension ActionList {
         case .connections:
             menu.add(row.title, "link") { pick(false) }
         case .widget(let id):
+            menu.add("Edit Widget…", "slider.horizontal.3") { hide(); SkillWidgets.shared.open(id, editing: true) }
             menu.add("Open Skill", "arrow.up.right.square") { pick(false) }
             menu.add("Refresh Widget", "arrow.clockwise") { SkillWidgets.shared.refresh(id, force: true) }
             if let value = row.snapshot?.value { menu.add("Copy Value", "doc.on.doc") { copy(value); hide() } }
@@ -133,10 +134,10 @@ extension ActionList {
         let card = ReviewWindowController.shared
         var menu = Self(title: model.skill.manifest.title)
         if !model.isImport && !model.customizing && !model.customizationDraft && !model.dictating, case .success = model.checked {
-            menu.add("Run Skill", "play", "⌘↩") { card.run() }
+            menu.add(model.widgetReview?.action ?? "Run Skill", "play", "⌘↩") { card.run() }
         }
         menu.add(model.showsScript ? "Hide Script" : "Show Script", "terminal", "⌘D") { model.showsScript.toggle() }
-        if !model.isDraft && !model.isImport {
+        if model.widgetReview == nil && !model.isDraft && !model.isImport {
             menu.pin("skill:" + model.skill.id, active: false)
             menu.shortcut(model.skill.id)
             menu.add("Customize Skill", "slider.horizontal.3", "⌘L") { model.customizing = true; model.feedbackFocusTick += 1 }
@@ -155,7 +156,7 @@ extension ActionList {
         }
         menu.add("Open in Skills", "bolt") { SkillsBrowserController.shared.show(selecting: session.skill.id) }
         if session.snapshot != nil {
-            menu.add("Pin Widget to Home", "chart.xyaxis.line") { SkillWidgets.shared.confirmPin(session) }
+            menu.add(session.widgetReview?.original == nil ? "Pin Widget to Home" : "Update Widget…", "chart.xyaxis.line") { SkillWidgets.shared.confirmPin(session) }
         }
         menu.pin("skill:" + session.skill.id, active: false)
         menu.shortcut(session.skill.id)

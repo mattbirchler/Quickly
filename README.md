@@ -97,7 +97,9 @@ Quickly stores credentials in macOS Keychain. Claude Code uses your request, con
 
 To follow a build, click **Watch** in Connections or Settings → Skills, type **activity** in the launcher, or choose **Activity** in the menu bar. The newest steps appear first, including file changes, Claude’s messages and validation. Review the finished skill or cancel a build there.
 
-A panel that publishes a summary can be pinned from **⌘K → Pin Widget to Home**. Each set of inputs can have its own widget. Use **Home → Pins** to change the order. See the [connected skills guide](docs/connected-skills.md) for examples, supported authentication methods and the PanelKit API.
+A panel that publishes a summary can be pinned from **⌘K → Pin Widget to Home**. Each set of inputs can have its own widget. You can also use **Settings → Home → Pins → Add Widget** and select the panel. Review the inputs and choose **Open to Pin**. After the panel loads, confirm the widget.
+
+Choose **Edit** in Home → Pins, or select a widget in the launcher and use **⌘K → Edit Widget**. If the skill has changed, clicking the paused widget takes you directly to review. Check the inputs, choose **Open to Update**, approve any necessary reads, then choose **Update Widget**. This keeps the widget’s position across layouts. Cancel to leave it unchanged. Use **Add Widget** for a separate view with different inputs. See the [connected skills guide](docs/connected-skills.md) for examples, supported authentication methods and the PanelKit API.
 
 ## Themes
 

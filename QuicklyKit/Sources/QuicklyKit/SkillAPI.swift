@@ -63,3 +63,46 @@ public struct WidgetSnapshot: Decodable, Sendable, Equatable {
         self = parsed
     }
 }
+
+/// Stable identity across edits. The same pin can appear in several Home layouts.
+public struct WidgetPin: Identifiable, Codable, Equatable, Sendable {
+    public let id: UUID
+    public let skillID: String
+    public let version: String
+    public let title: String
+    public let arguments: [String: SkillValue]
+
+    public init(id: UUID = UUID(), skillID: String, version: String, title: String, arguments: [String: SkillValue]) {
+        self.id = id
+        self.skillID = skillID
+        self.version = version
+        self.title = title
+        self.arguments = arguments
+    }
+
+    /// A normal pin may reuse a matching variant. An edit always targets the
+    /// reviewed pin, even when its inputs change. Never recreate a removed pin.
+    public static func updating(_ pins: [Self], replacing original: Self?, skillID: String, version: String,
+                                title: String, arguments: [String: SkillValue]) throws -> (pins: [Self], pin: Self) {
+        var result = pins
+        let index: Int?
+        if let original {
+            guard skillID == original.skillID, let position = pins.firstIndex(of: original) else {
+                throw APIProblem("This widget changed or was removed. Open it again from Home.")
+            }
+            index = position
+        } else {
+            index = pins.firstIndex { $0.skillID == skillID && $0.arguments == arguments }
+        }
+        let pin = Self(id: index.map { pins[$0].id } ?? UUID(), skillID: skillID, version: version,
+                       title: title, arguments: arguments)
+        if let index { result[index] = pin } else { result.append(pin) }
+        return (result, pin)
+    }
+}
+
+extension Skill {
+    public var supportsWidget: Bool {
+        manifest.isPanel && !manifest.requestsContext && panelScript == nil && manifest.network?.isEmpty != false
+    }
+}

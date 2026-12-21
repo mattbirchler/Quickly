@@ -101,8 +101,18 @@ struct HomeSettings: View {
     }
 
     @ViewBuilder private var pins: some View {
-        if let ids = home.editorLayout.widgetIDs, !ids.isEmpty {
+        HStack {
             Text("Pinned widgets").fontWeight(.semibold)
+            Spacer()
+            Menu("Add Widget", systemImage: "plus") {
+                ForEach(SkillsBrowserController.shared.savedSkills.filter(\.supportsWidget), id: \.id) { skill in
+                    Button(skill.manifest.title) { SkillWidgets.shared.add(skill, layoutID: home.editingID) }
+                }
+                Divider()
+                Button("New Metric…") { PanelEditor.show(request: "metric") }
+            }.fixedSize()
+        }
+        if let ids = home.editorLayout.widgetIDs, !ids.isEmpty {
             let list = Binding(get: { home.editorLayout.widgetIDs ?? [] }, set: { home.editorLayout.widgetIDs = $0 })
             VStack(spacing: 0) {
                 ForEach(ids, id: \.self) { id in
@@ -111,10 +121,15 @@ struct HomeSettings: View {
                         orderButtons(id, in: list, title: title)
                         Label(title, systemImage: "chart.xyaxis.line")
                         Spacer()
+                        Button("Edit…") { SkillWidgets.shared.open(id, editing: true) }
+                            .accessibilityLabel("Edit widget " + title)
                         icon("minus.circle", "Unpin " + title) { SkillWidgets.shared.unpin(id, editing: true) }
                     }.padding(.vertical, 6)
                 }
             }.padding(.horizontal, 10).padding(.vertical, 3).plate(radius: 12)
+        } else {
+            Text("Choose a panel that publishes a summary. You can check the view before pinning it.")
+                .foregroundStyle(QuicklyStyle.secondary).font(.instrument(size: 12))
         }
         HStack {
             Text("Pinned items").fontWeight(.semibold)

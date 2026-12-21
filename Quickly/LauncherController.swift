@@ -1076,7 +1076,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             NSWorkspace.shared.open(URL(fileURLWithPath: path))
         case .widget(let id):
             hideNow()
-            SkillWidgets.shared.open(id)
+            SkillWidgets.shared.open(id, editing: review || NSEvent.modifierFlags.contains(.option))
             return
         case .connections(let request):
             (NSApp.delegate as? AppDelegate)?.showConnections(request)

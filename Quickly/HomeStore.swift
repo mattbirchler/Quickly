@@ -128,6 +128,17 @@ final class HomeStore {
         if let index = profiles.firstIndex(where: { $0.id == id }) { profiles[index].layout = value }
         else { layout = value }
     }
+    func pinWidget(_ id: UUID, in profile: UUID?) {
+        var destination = profiles.first { $0.id == profile }?.layout ?? layout
+        if destination.widgetIDs?.contains(id) != true {
+            destination.toggleWidget(id)
+        } else if let index = destination.sections.firstIndex(where: { $0.id == .widgets }) {
+            destination.enabled = true
+            destination.sections[index].enabled = true
+        }
+        setLayout(destination, id: profile)
+    }
+
     func addProfile() {
         var number = profiles.count + 1
         while profiles.contains(where: { $0.name == "Layout \(number)" }) { number += 1 }

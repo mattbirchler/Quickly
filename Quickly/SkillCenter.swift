@@ -962,7 +962,8 @@ final class SkillCenter {
     /// Runs a skill. Called when Run is pressed on the review card, or when
     /// a trusted skill is invoked, with arguments that passed the
     /// manifest's checks.
-    func run(_ skill: Skill, arguments: [String: SkillValue], startedByItself: Bool = false, privateInput: Bool = false) {
+    func run(_ skill: Skill, arguments: [String: SkillValue], startedByItself: Bool = false, privateInput: Bool = false,
+             widgetReview: WidgetReview? = nil) {
         guard case .success(let checked) = skill.manifest.validate(arguments) else { return }
         // A skill that doesn't parse isn't run. The browser shows the exact error.
         if let problem = SkillValidator.syntaxProblem(of: skill) {
@@ -979,7 +980,8 @@ final class SkillCenter {
         saveStates()
         if skill.manifest.isPanel {
             // Opening a panel is the run. It ends when the panel closes.
-            PanelHost.shared.open(skill, arguments: checked, startedByItself: startedByItself, privateInput: privateInput)
+            let session = PanelHost.shared.open(skill, arguments: checked, startedByItself: startedByItself, privateInput: privateInput)
+            if let widgetReview { SkillWidgets.shared.reviewUpdate(widgetReview, in: session) }
             changed()
             return
         }

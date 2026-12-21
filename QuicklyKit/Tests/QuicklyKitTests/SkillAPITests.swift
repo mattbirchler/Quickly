@@ -107,4 +107,38 @@ import Testing
         #expect(SkillBuilder.instructions.contains("quickly.request"))
         #expect(SkillBuilder.instructions.contains("connection-reference.md"))
     }
+
+    @Test func editingPinKeepsIdentityAndRejectsStaleEditors() throws {
+        let raw = #"{"id":"312a02dc-f76e-4ae3-8199-826108029954","skillID":"downloads","title":"Downloads","version":"v1","arguments":{"days":30}}"#
+        let original = try JSONDecoder().decode(WidgetPin.self, from: Data(raw.utf8))
+        let other = WidgetPin(skillID: "downloads", version: "v1", title: "Month", arguments: ["days": .integer(28)])
+        let updated = try WidgetPin.updating([original, other], replacing: original, skillID: "downloads",
+                                             version: "v2", title: "Week", arguments: ["days": .integer(7)])
+        #expect(updated.pin.id == original.id)
+        #expect(updated.pins == [updated.pin, other])
+        #expect(updated.pin.version == "v2")
+        #expect(updated.pin.arguments["days"] == .integer(7))
+        for pins in [updated.pins, [other]] {
+            #expect(throws: APIProblem.self) {
+                try WidgetPin.updating(pins, replacing: original, skillID: "downloads",
+                                       version: "v2", title: "Week", arguments: [:])
+            }
+        }
+        #expect(throws: APIProblem.self) {
+            try WidgetPin.updating([original], replacing: original, skillID: "different",
+                                   version: "v2", title: "Week", arguments: [:])
+        }
+    }
+
+    @Test func ordinaryPinsReuseOnlyTheMatchingVariant() throws {
+        let first = try WidgetPin.updating([], replacing: nil, skillID: "stats", version: "v1",
+                                           title: "Month", arguments: ["days": .integer(30)])
+        let second = try WidgetPin.updating(first.pins, replacing: nil, skillID: "stats", version: "v1",
+                                            title: "Week", arguments: ["days": .integer(7)])
+        #expect(second.pins.count == 2)
+        let refreshed = try WidgetPin.updating(second.pins, replacing: nil, skillID: "stats", version: "v2",
+                                               title: "Month", arguments: first.pin.arguments)
+        #expect(refreshed.pins == [refreshed.pin, second.pin])
+        #expect(refreshed.pin.id == first.pin.id)
+    }
 }

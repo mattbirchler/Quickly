@@ -71,6 +71,7 @@ final class ReviewModel {
     let previousScript: String?
     /// Set when this is a shared skill being looked at before it's added.
     var isImport = false
+    var widgetReview: WidgetReview?
     var showsScript = true
     /// Bumped to move the keyboard to the Ask for Changes field.
     var feedbackFocusTick = 0
@@ -177,6 +178,14 @@ final class ReviewWindowController: NSObject, NSWindowDelegate {
         show(model)
     }
 
+    func showWidget(_ review: WidgetReview, skill: Skill, changed: Bool = false) {
+        let reason = changed ? "The skill changed. Check the inputs and access before updating." : "Choose the inputs for this Home widget."
+        let model = ReviewModel(skill: skill, arguments: review.original?.arguments ?? [:],
+                                notes: reason + " Open the panel to confirm the new view.")
+        model.widgetReview = review
+        show(model)
+    }
+
     private func show(_ model: ReviewModel) {
         window?.close()
         self.model = model
@@ -252,9 +261,9 @@ final class ReviewWindowController: NSObject, NSWindowDelegate {
         }
         switch event.charactersIgnoringModifiers?.lowercased() {
         case "d": model.showsScript.toggle()
-        case "t" where !model.isImport && !model.skill.manifest.requestsContext && !model.customizing && !model.customizationDraft: model.trust.toggle()
+        case "t" where model.widgetReview == nil && !model.isImport && !model.skill.manifest.requestsContext && !model.customizing && !model.customizationDraft: model.trust.toggle()
         case "s" where model.isDraft && !model.isImport: save()
-        case "l" where !model.isImport:
+        case "l" where model.widgetReview == nil && !model.isImport:
             if !model.isDraft { model.customizing = true }
             model.feedbackFocusTick += 1
         case "w": cancel()
@@ -306,6 +315,17 @@ final class ReviewWindowController: NSObject, NSWindowDelegate {
 
     func run() {
         guard let model, !model.dictating, !model.customizing, !model.customizationDraft, !model.isImport, case .success(let arguments) = model.checked else { return }
+        if let review = model.widgetReview {
+            let center = SkillCenter.shared
+            guard !model.hasPrivateInput, model.skill.supportsWidget, center.store.skill(id: model.skill.id) == model.skill,
+                  review.original.map({ SkillWidgets.shared.pins.contains($0) }) ?? true else {
+                ActionList.notify("Widget or skill changed. Open it again from Home.")
+                return
+            }
+            close()
+            center.run(model.skill, arguments: arguments, widgetReview: review)
+            return
+        }
         var skill = model.skill
         if let jobID = model.jobID {
             guard let saved = SkillCenter.shared.save(jobID) else { return saveFailed() }
@@ -584,7 +604,11 @@ private struct ReviewView: View {
             .accessibilityHidden(true)
             .help(manifest.title)
             VStack(alignment: .leading, spacing: 4) {
-                if model.isImport || model.isDraft {
+                if let review = model.widgetReview {
+                    Text(review.original.map { "Edit Widget · " + $0.title } ?? "Add Widget · " + manifest.title)
+                        .font(.instrument(size: 12, weight: .medium))
+                        .foregroundStyle(QuicklyStyle.secondary)
+                } else if model.isImport || model.isDraft {
                     let status = model.isImport ? "Shared skill" : model.kind == .fix ? "Proposed fix"
                         : model.kind == .extend ? "Updated skill" : "New skill"
                     Text(status + "  ·  " + manifest.title)
@@ -602,7 +626,7 @@ private struct ReviewView: View {
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
-            if !model.isDraft && !model.isImport && !model.customizing {
+            if model.widgetReview == nil && !model.isDraft && !model.isImport && !model.customizing {
                 Spacer(minLength: 0)
                 Button("Customize", systemImage: "slider.horizontal.3") { model.customizing = true }
                     .buttonStyle(ActionStyle(kind: .quiet)).fixedSize().help("Customize this skill (⌘L)")
@@ -993,6 +1017,16 @@ private struct ReviewView: View {
                 }
                 .buttonStyle(ActionStyle(kind: .primary))
                 .disabled(model.dictating)
+            } else if let review = model.widgetReview {
+                Text("Home won’t change until you confirm.")
+                    .font(.instrument(size: 12)).foregroundStyle(QuicklyStyle.secondary)
+                Spacer()
+                cancelButton
+                Button(action: actions.run) {
+                    HStack { Text(review.action); KeyHint("⌘↩") }
+                }
+                .buttonStyle(ActionStyle(kind: .primary))
+                .disabled(!canRun || model.hasPrivateInput)
             } else if model.isImport {
                 Text(model.replacesExisting ? "A skill with this ID already exists." : "Asks before every run.")
                     .font(.instrument(size: 12))

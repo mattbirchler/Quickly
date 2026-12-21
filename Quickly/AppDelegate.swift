@@ -104,6 +104,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         buildStatusItem()
         SkillCenter.shared.showReview = { ReviewWindowController.shared.show(job: $0) }
         SkillCenter.shared.observe { [weak self] in self?.skillsChanged() }
+        // Open the normal review without running the skill or granting any reads.
+        if let flag = CommandLine.arguments.firstIndex(of: "--review-widget"),
+           let id = CommandLine.arguments.dropFirst(flag + 1).first,
+           let skill = SkillCenter.shared.skills.first(where: { $0.id == id }) {
+            SkillWidgets.shared.add(skill, layoutID: HomeStore.shared.activeID)
+        }
         // For scripts/shot.sh and the benchmark: `open Quickly.app --args --debug-commands`.
         if CommandLine.arguments.contains("--debug-commands") {
             DebugCommands.install(launcher: launcher)
