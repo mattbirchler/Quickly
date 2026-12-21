@@ -67,7 +67,7 @@ extension ActionList {
         case .ask(let text):
             menu.add(row.title, "arrow.turn.down.left") { pick(false) }
             menu.add("Create a Panel…", "rectangle.badge.plus") { hide(); PanelEditor.show(request: text) }
-        case .compose, .spotlight, .build, .theme, .skills, .health, .watchBuild, .answer:
+        case .compose, .mention, .mentionRun, .mentionChange, .spotlight, .build, .theme, .skills, .health, .watchBuild, .answer:
             menu.add(row.title, "arrow.turn.down.left") { pick(false) }
         case .run(let text):
             menu.add("Run Command", "play") { pick(false) }

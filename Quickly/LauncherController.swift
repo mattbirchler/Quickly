@@ -655,6 +655,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             results.moveSelection(by: -1)
         // Tab jumps to Ask Claude, wherever the selection is.
         case #selector(NSResponder.insertTab(_:)):
+            if case .mention = results.selectedRow?.action { activate(row: results.selection) } else
             if let ask = askRow { results.select(ask) } else { results.moveSelection(by: 1) }
         case #selector(NSResponder.insertBacktab(_:)):
             if askRow != nil { results.select(0) } else { results.moveSelection(by: -1) }
@@ -694,6 +695,64 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         (field.currentEditor() as? NSTextView)?.font = field.font
         setFieldLabel(on ? "Terminal command" : mode == .emoji ? "Search emoji" : "Search apps, files and skills")
         pixels.show(on)
+    }
+
+    /// Marks the "@Skill" at the start of the field once it names a skill.
+    private func markMention(length: Int) {
+        // Asking the editor for a layoutManager would switch it to the old
+        // text system for good and move the text. This is the current one.
+        guard let editor = field.currentEditor() as? NSTextView, let layout = editor.textLayoutManager,
+              let content = layout.textContentManager else { return }
+        let all = content.documentRange
+        layout.removeRenderingAttribute(.backgroundColor, for: all)
+        layout.removeRenderingAttribute(.foregroundColor, for: all)
+        guard length > 0, let end = content.location(all.location, offsetBy: length),
+              let range = NSTextRange(location: all.location, end: end) else { return }
+        layout.addRenderingAttribute(.backgroundColor, value: QuicklyStyle.text.withAlphaComponent(0.1), for: range)
+        layout.addRenderingAttribute(.foregroundColor, value: QuicklyStyle.highlight, for: range)
+    }
+
+    private func mentionRows(_ mention: SkillMention) -> [LauncherRow] {
+        let skills = SkillCenter.shared.skills
+        switch mention {
+        case .picking(let text):
+            let found = SkillMention.filter(skills, by: text) { $0.manifest.title }.prefix(Self.maxRows)
+            if found.isEmpty {
+                return [LauncherRow(icon: .symbol("at"), title: skills.isEmpty ? "No skills to mention yet" : "No skill called “\(text)”", action: .note)]
+            }
+            return found.map { LauncherRow(icon: .symbol($0.manifest.isPanel ? "macwindow" : "bolt.fill"), title: $0.manifest.title, detail: "⇥ mentions", action: .mention($0.id)) }
+        case .named(let id, let rest, _):
+            guard let skill = skills.first(where: { $0.id == id }) else { return [] }
+            let title = skill.manifest.title
+            guard !rest.isEmpty else {
+                return [LauncherRow(icon: .symbol("bolt.fill"), title: title, detail: "Say what to do, or ↩ to open", action: .skill(id), arguments: [:])]
+            }
+            var rows: [LauncherRow] = []
+            // Values that can be read right here need no model at all.
+            if let inline = skill.manifest.inlineMatch(for: rest, topicRequired: false) {
+                rows.append(LauncherRow(icon: .symbol("bolt.fill"), title: inline.summary, detail: "Skill", action: .skill(id), arguments: inline.arguments))
+            } else {
+                rows.append(LauncherRow(icon: .symbol("bolt.fill"), title: title + ": " + rest, detail: "Run", action: .mentionRun(id, rest)))
+            }
+            rows.append(LauncherRow(icon: .symbol("sparkles"), title: "Change " + title, detail: "⌘↩", action: .mentionChange(id, rest)))
+            return rows
+        }
+    }
+
+    /// Runs a mentioned skill with whatever the words after it say.
+    private func run(mentioned id: String, with rest: String) {
+        let center = SkillCenter.shared
+        guard let skill = center.skills.first(where: { $0.id == id }) else { return }
+        showNote("Reading that for " + skill.manifest.title + "…", staysFor: 30)
+        Task {
+            guard case .reuse(_, let arguments, let missing, let confidence) = await center.read(rest, for: skill) else { return }
+            if panel.isVisible && field.stringValue.isEmpty { hideNow() }
+            var runsByItself = false
+            if center.isTrusted(skill), confidence >= 0.9 {
+                runsByItself = center.runIfTrusted(skill, arguments: arguments, confidence: confidence)
+            }
+            if !runsByItself { ReviewWindowController.shared.show(skill: skill, arguments: arguments, missing: missing) }
+        }
     }
 
     /// Both ways to run a command are always there. The one that suits it
@@ -741,7 +800,13 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         var selected = 0
         missCandidate = nil
         let skills = SkillCenter.shared
-        if let terminal {
+        let mention = mode == .launcher && terminal == nil
+            ? SkillMention(query: query, skills: skills.skills.map { ($0.id, $0.manifest.title) }) : nil
+        if case .named(_, _, let length) = mention { markMention(length: length) } else { markMention(length: 0) }
+        if let mention {
+            files.stop()
+            rows = mentionRows(mention)
+        } else if let terminal {
             files.stop()
             rows = terminalRows(terminal)
             if terminal.needsTerminal { selected = 1 }
@@ -987,6 +1052,9 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         if isTerminal, let row = results.rows.first(where: { if case .terminal = $0.action { true } else { false } }) {
             return activate(row, query: field.stringValue)
         }
+        if let row = results.rows.first(where: { if case .mentionChange = $0.action { true } else { false } }) {
+            return activate(row, query: field.stringValue)
+        }
         if case .command = results.selectedRow?.action { return activate(row: results.selection) }
         if case .connections = results.selectedRow?.action { return activate(row: results.selection) }
         if case .theme = results.selectedRow?.action { return activate(row: results.selection) }
@@ -1123,6 +1191,20 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             return
         case .cancelRun(let id):
             SkillCenter.shared.cancelRun(id)
+        case .mention(let id):
+            guard let skill = SkillCenter.shared.skills.first(where: { $0.id == id }) else { return }
+            let text = SkillMention.text(for: skill.manifest.title)
+            field.stringValue = text
+            field.currentEditor()?.selectedRange = NSRange(location: (text as NSString).length, length: 0)
+            update(query: text)
+            return
+        case .mentionRun(let id, let rest):
+            run(mentioned: id, with: rest)
+            return
+        case .mentionChange(let id, let rest):
+            guard let skill = SkillCenter.shared.skills.first(where: { $0.id == id }) else { return }
+            watch(SkillCenter.shared.extend(skill, for: rest))
+            return
         case .run(let text):
             CommandCenter.shared.run(text)
         case .terminal(let text):
