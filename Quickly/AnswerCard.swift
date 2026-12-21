@@ -52,6 +52,18 @@ final class AnswerWindowController: NSObject, NSWindowDelegate {
         actions = list
     }
 
+    /// What a "!" command printed.
+    func show(command: String, output: String, status: Int32) {
+        window?.close()
+        var list = ActionList(title: "Command")
+        list.add("Copy Output", "doc.on.doc") { ActionList.copy(output) }
+        list.add("Copy Command", "terminal") { ActionList.copy(command) }
+        list.add("Close Output", "xmark") { [weak self] in self?.window?.close() }
+        actions = list
+        present(CommandOutputView(command: command, output: output, status: status) { [weak self] in self?.window?.close() })
+        window?.title = "Command Output"
+    }
+
     func show(question: String, answer: String) {
         window?.close()
         setActions(question: question, answer: answer)

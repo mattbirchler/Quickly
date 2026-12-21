@@ -26,6 +26,11 @@ struct LauncherRow {
         /// Open the review card of a finished build.
         case review(String)
         case cancelRun(String)
+        /// Run a shell command here and show what it printed.
+        case run(String)
+        /// Type a shell command into the user's terminal app.
+        case terminal(String)
+        case stopCommand(UUID)
         /// Open the skills browser.
         case skills
         case health

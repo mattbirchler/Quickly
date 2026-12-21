@@ -59,6 +59,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         SkillCenter.shared.stopEverything()
+        CommandCenter.shared.stopAll()
     }
 
     var statusItemFrame: NSRect { statusItem.button?.window?.frame ?? .zero }
