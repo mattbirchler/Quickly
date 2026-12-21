@@ -144,6 +144,13 @@ enum DebugCommands {
                 SkillCenter.shared.run(skill, arguments: ["minutes": .string(minutes)])
             }
         }
+        // Shows the states named in type.txt in the launcher's logo: "building waiting".
+        listen("light") {
+            let words = ((try? String(contentsOf: folder.appendingPathComponent("type.txt"), encoding: .utf8)) ?? "").split(whereSeparator: \.isWhitespace)
+            launcher.showStatus(StatusLight(listening: words.contains("listening"), broken: words.contains("broken"),
+                                            countdown: words.contains("countdown") ? 0.65 : nil,
+                                            building: words.contains("building"), waiting: words.contains("waiting")))
+        }
         listen("statusframe") {
             let frame = (NSApp.delegate as? AppDelegate)?.statusItemFrame ?? .zero
             let height = NSScreen.screens.first?.frame.height ?? 0

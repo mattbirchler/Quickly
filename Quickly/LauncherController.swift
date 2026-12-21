@@ -48,7 +48,9 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
     private let content = FlippedView()
     private let field = QueryField()
     private let prompt = QueryPrompt()
-    private let mark = NSImageView()
+    private let mark = StatusMarkView()
+    /// What the logo shows. The menu bar icon shows the same.
+    func showStatus(_ light: StatusLight) { mark.show(light) }
     private var prompts = LauncherPrompts()
     private let history = LauncherHistory.shared
     private let historyLabel = NSTextField(labelWithString: "")
@@ -106,7 +108,10 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             self?.updateVoiceButton()
             self?.onListening?()
         }
-        voice.onLevel = { [weak self] in self?.waveform.append($0) }
+        voice.onLevel = { [weak self] in
+            self?.waveform.append($0)
+            self?.mark.hear($0)
+        }
         voice.onPreview = { [weak self] in self?.previewDictation($0) }
         voice.onText = { [weak self] in self?.insertDictation($0) }
         panel.onQuickPick = { [weak self] in self?.activate(row: $0) }
@@ -169,7 +174,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         field.font = QueryField.textFont
         field.textColor = QuicklyStyle.text
         prompt.text = QueryField.placeholder(mode == .emoji ? "Search emoji" : prompts.current)
-        mark.contentTintColor = QuicklyStyle.highlight
+        mark.color = QuicklyStyle.highlight
         divider.fillColor = QuicklyStyle.text.withAlphaComponent(0.13)
         preview.font = QueryField.textFont
         updateVoiceButton()
@@ -203,9 +208,8 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         footer.textColor = .tertiaryLabelColor
         footer.alignment = .right
         mark.wantsLayer = true
-        mark.image = QuicklyStyle.mark(size: 29)
-        mark.frame = NSRect(x: 24, y: 24, width: 29, height: 29)
-        mark.contentTintColor = QuicklyStyle.highlight
+        mark.frame = NSRect(x: 24, y: 24, width: 29, height: 29).insetBy(dx: -StatusMarkView.margin, dy: -StatusMarkView.margin)
+        mark.color = QuicklyStyle.highlight
         mark.setAccessibilityElement(false)
         content.addSubview(mark)
         content.addSubview(editorContainer)
@@ -380,6 +384,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             editor.insertionPointColor = QuicklyStyle.highlight
             editor.selectedTextAttributes = [.backgroundColor: QuicklyStyle.selected, .foregroundColor: QuicklyStyle.text]
         }
+        mark.open()
         animateIn()
         measureFirstFrame()
         // Draw now, inside this event, not when the run loop next gets to it.
