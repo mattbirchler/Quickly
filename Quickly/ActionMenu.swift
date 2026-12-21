@@ -149,6 +149,7 @@ final class ActionMenu: NSObject {
     func show(_ actions: ActionList, in window: NSWindow, anchor: NSPoint? = nil) {
         if panel != nil { dismiss(); return }
         guard !actions.items.isEmpty, !ItemShortcuts.shared.recording else { return }
+        Usage.record(.actionMenuOpened)
         list = actions
         filter = ""
         selection = 0

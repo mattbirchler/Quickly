@@ -348,6 +348,7 @@ enum Benchmark {
 
     static func run(launcher: LauncherController) {
         Perf.shared.reset()
+        UsageStore.shared.paused = true
         var round = 0
         func next() {
             guard round < 40 else { return finish(launcher: launcher) }

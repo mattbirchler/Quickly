@@ -86,6 +86,7 @@ struct ThemeStyle {
         style = ThemeStyle(library.active)
         save()
         onApply?()
+        Usage.record(.themeApplied)
     }
 
     func remove(_ theme: QuicklyTheme) {
