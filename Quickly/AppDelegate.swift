@@ -247,6 +247,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if statusItem.button?.title != title { statusItem.button?.title = title }
         let light = StatusLight(listening: launcher.isListening, broken: !center.troubles.isEmpty, countdown: next?.fractionLeft,
                                 building: !center.building.isEmpty, waiting: !center.waiting.isEmpty || !center.asking.isEmpty)
+        launcher.showStatus(light)
         // Only a build's ring turns, so nothing else needs a new picture each second.
         let step = light.ring == .building ? statusStep : 0
         if shownLight?.light != light || shownLight?.step != step {

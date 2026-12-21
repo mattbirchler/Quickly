@@ -1,29 +1,21 @@
 import AppKit
 import QuicklyKit
 
-/// The two paths from AppIcon.icon at menu bar scale, with a small knockout
-/// separating the pointer from the ring in monochrome. The ring changes with
-/// what Quickly is doing. See `StatusLight` for what each part means.
+/// The two paths from AppIcon.icon, with a small knockout separating the
+/// pointer from the ring in monochrome. The ring changes with what Quickly
+/// is doing. See `StatusLight` for what each part means.
 enum StatusMark {
-    /// Eighth turns of the building ring, one for each tick of the clock.
+    /// Eighth turns of the building ring, one for each tick of the menu bar's clock.
     static let steps = 8
+    static let stillLevels: [CGFloat] = [0.1, 0.72, 0.36, 1, 0.24]
     private static let center = CGPoint(x: 474, y: 474)
     private static let top = -CGFloat.pi / 2
 
     static func image(size: CGFloat, light: StatusLight = StatusLight(), step: Int = 0) -> NSImage {
         let image = NSImage(size: NSSize(width: size, height: size), flipped: true) { rect in
             guard let context = NSGraphicsContext.current?.cgContext else { return false }
-            context.scaleBy(x: rect.width / 750, y: rect.height / 750)
-            context.translateBy(x: -148, y: -148)
-            context.setFillColor(NSColor.black.cgColor)
-            if light.ring == .broken {
-                // Leaves room at the top for the piece that came loose.
-                context.translateBy(x: 898, y: 898)
-                context.scaleBy(x: 0.94, y: 0.94)
-                context.translateBy(x: -898, y: -898)
-            }
-            drawRing(light, step: step, in: context)
-            if light.showsPointer { drawPointer(in: context) }
+            draw([(light, 1)], pointer: light.showsPointer ? 1 : 0, turn: CGFloat(step % steps) / CGFloat(steps),
+                 color: .black, rect: rect, in: context)
             return true
         }
         image.isTemplate = true
@@ -31,9 +23,37 @@ enum StatusMark {
         return image
     }
 
-    private static func drawRing(_ light: StatusLight, step: Int, in context: CGContext) {
+    /// Draws in a flipped context. More than one ring means one is fading
+    /// into the next. `pointer` is its size, growing out of the ring's
+    /// center, and `turn` is how far around the building ring has gone.
+    static func draw(_ rings: [(light: StatusLight, alpha: CGFloat)], pointer: CGFloat, turn: CGFloat = 0, levels: [CGFloat] = stillLevels,
+                     color: NSColor, rect: CGRect, in context: CGContext) {
+        context.saveGState()
+        defer { context.restoreGState() }
+        // The knockout should cut the ring, never what's behind the logo.
+        context.beginTransparencyLayer(auxiliaryInfo: nil)
+        defer { context.endTransparencyLayer() }
+        context.translateBy(x: rect.minX, y: rect.minY)
+        context.scaleBy(x: rect.width / 750, y: rect.height / 750)
+        context.translateBy(x: -148, y: -148)
+        if let last = rings.last, last.light.ring == .broken {
+            // Leaves room at the top for the piece that came loose.
+            context.translateBy(x: 898, y: 898)
+            context.scaleBy(x: 0.94, y: 0.94)
+            context.translateBy(x: -898, y: -898)
+        }
+        for ring in rings where ring.alpha > 0 {
+            context.saveGState()
+            context.setAlpha(ring.alpha)
+            drawRing(ring.light, turn: turn, levels: levels, color: color, in: context)
+            context.restoreGState()
+        }
+        if pointer > 0.02 { drawPointer(scale: pointer, color: color, in: context) }
+    }
+
+    private static func drawRing(_ light: StatusLight, turn: CGFloat, levels: [CGFloat], color: NSColor, in context: CGContext) {
         func arc(from start: CGFloat, length: CGFloat, radius: CGFloat = 242, width: CGFloat = 146, alpha: CGFloat = 1, shift: CGSize = .zero) {
-            context.setStrokeColor(NSColor.black.withAlphaComponent(alpha).cgColor)
+            context.setStrokeColor(color.withAlphaComponent(alpha).cgColor)
             context.setLineWidth(width)
             context.addArc(center: CGPoint(x: center.x + shift.width, y: center.y + shift.height), radius: radius,
                            startAngle: start, endAngle: start + length, clockwise: false)
@@ -46,7 +66,7 @@ enum StatusMark {
         case .building:
             // Two strokes that meet rather than overlap, so the dim part
             // stays one even gray.
-            let start = top + full * CGFloat(step % steps) / CGFloat(steps)
+            let start = top + full * turn
             arc(from: start, length: full / 3)
             arc(from: start + full / 3, length: full * 2 / 3, alpha: 0.32)
         case .counting(let left):
@@ -56,11 +76,12 @@ enum StatusMark {
             if left > 0 { arc(from: top + gone, length: full - gone) }
         case .listening:
             // Upright bars, since a circle of them is the system's spinner.
-            context.setStrokeColor(NSColor.black.cgColor)
+            context.setStrokeColor(color.cgColor)
             context.setLineWidth(72)
             context.setLineCap(.round)
-            for (bar, height) in [CGFloat(150), 420, 270, 540, 210].enumerated() {
-                let x = center.x + CGFloat(bar - 2) * 132
+            for (bar, level) in levels.enumerated() {
+                let x = center.x + (CGFloat(bar) - CGFloat(levels.count - 1) / 2) * 132
+                let height = 110 + 430 * min(1, max(0, level))
                 context.move(to: CGPoint(x: x, y: center.y - height / 2))
                 context.addLine(to: CGPoint(x: x, y: center.y + height / 2))
             }
@@ -72,7 +93,12 @@ enum StatusMark {
         }
     }
 
-    private static func drawPointer(in context: CGContext) {
+    private static func drawPointer(scale: CGFloat, color: NSColor, in context: CGContext) {
+        context.saveGState()
+        defer { context.restoreGState() }
+        context.translateBy(x: center.x, y: center.y)
+        context.scaleBy(x: scale, y: scale)
+        context.translateBy(x: -center.x, y: -center.y)
         let pointer = CGMutablePath()
         pointer.move(to: CGPoint(x: 417, y: 476))
         pointer.addCurve(to: CGPoint(x: 476, y: 417), control1: CGPoint(x: 395, y: 421), control2: CGPoint(x: 421, y: 395))
@@ -88,7 +114,126 @@ enum StatusMark {
         context.setLineWidth(94)
         context.strokePath()
         context.setBlendMode(.normal)
+        context.setFillColor(color.cgColor)
         context.addPath(pointer)
         context.fillPath()
+    }
+}
+
+/// The launcher's logo. It says what the menu bar icon says, with room to
+/// move: the building ring turns smoothly, the pointer tucks into the ring
+/// and springs back, and the sound bars follow the microphone. It draws a
+/// frame only while something is moving and the launcher is open.
+final class StatusMarkView: NSView {
+    /// Space around the logo for the pointer to overshoot into.
+    static let margin: CGFloat = 4
+    private static let turnTime = 2.4
+    private static let fadeTime = 0.18
+
+    var color = NSColor.labelColor { didSet { needsDisplay = true } }
+    private(set) var light = StatusLight()
+    private var previous: StatusLight?
+    private var fade: CGFloat = 1
+    private var pointer: CGFloat = 1
+    private var velocity: CGFloat = 0
+    private var turn: CGFloat = 0
+    private var levels = StatusMark.stillLevels
+    private var heard: [CGFloat] = [0, 0, 0]
+    private var link: CADisplayLink?
+    private var lastFrame: CFTimeInterval = 0
+
+    override var isFlipped: Bool { true }
+
+    private var target: CGFloat { light.showsPointer ? 1 : 0 }
+    private var isStill: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+    private var isMoving: Bool { light.ring == .building || fade < 1 || pointer != target }
+
+    func show(_ next: StatusLight) {
+        guard next != light else { return }
+        let sameRing = switch (light.ring, next.ring) {
+        case (.counting, .counting): true
+        case (.ready, .ready): light.needsYou == next.needsYou
+        default: light.ring == next.ring
+        }
+        if !sameRing {
+            previous = light
+            fade = 0
+        }
+        if next.ring == .listening, light.ring != .listening {
+            heard = [0, 0, 0]
+            levels = isStill ? StatusMark.stillLevels : [0, 0, 0, 0, 0]
+        }
+        light = next
+        toolTip = next.label
+        needsDisplay = true
+        if window?.isVisible == true, !isStill { start() } else { settle() }
+    }
+
+    /// The launcher is opening: begin from where things stand now, not
+    /// partway through a change nobody saw.
+    func open() {
+        settle()
+        if isMoving, !isStill { start() }
+    }
+
+    /// The newest sound is the middle bar, and older ones move outward.
+    func hear(_ level: Float) {
+        guard light.ring == .listening else { return }
+        heard = [CGFloat(level)] + heard.dropLast()
+        levels = [heard[2], heard[1], heard[0], heard[1], heard[2]]
+        needsDisplay = true
+    }
+
+    func stop() {
+        link?.invalidate()
+        link = nil
+    }
+
+    private func settle() {
+        previous = nil
+        fade = 1
+        pointer = target
+        velocity = 0
+        needsDisplay = true
+    }
+
+    private func start() {
+        guard link == nil else { return }
+        lastFrame = 0
+        let link = displayLink(target: self, selector: #selector(frame(_:)))
+        link.add(to: .main, forMode: .common)
+        self.link = link
+    }
+
+    @objc private func frame(_ link: CADisplayLink) {
+        guard window?.isVisible == true, !isStill else {
+            stop()
+            return settle()
+        }
+        let elapsed = lastFrame == 0 ? 1 / 60 : min(0.05, link.timestamp - lastFrame)
+        lastFrame = link.timestamp
+        fade = min(1, fade + elapsed / Self.fadeTime)
+        if fade == 1 { previous = nil }
+        turn = (turn + elapsed / Self.turnTime).truncatingRemainder(dividingBy: 1)
+        // Small steps keep the spring steady when a frame is late.
+        for _ in 0..<4 {
+            velocity += (520 * (target - pointer) - 29 * velocity) * elapsed / 4
+            pointer = max(0, pointer + velocity * elapsed / 4)
+        }
+        if abs(target - pointer) < 0.004, abs(velocity) < 0.05 {
+            pointer = target
+            velocity = 0
+        }
+        needsDisplay = true
+        if !isMoving { stop() }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        var rings: [(light: StatusLight, alpha: CGFloat)] = []
+        if let previous { rings.append((previous, 1 - fade)) }
+        rings.append((light, fade))
+        StatusMark.draw(rings, pointer: pointer, turn: turn, levels: levels, color: color,
+                        rect: bounds.insetBy(dx: Self.margin, dy: Self.margin), in: context)
     }
 }
