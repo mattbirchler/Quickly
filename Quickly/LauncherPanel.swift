@@ -107,14 +107,25 @@ final class QueryField: NSTextField {
 final class QueryGhost: NSView {
     private var text = NSAttributedString()
     private var start: CGFloat = 0
+    /// Where the typed line's top edge is, when the editor could say.
+    private var top: CGFloat?
     override var isFlipped: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     /// - Parameters:
     ///   - typed: what's in the field. The addition is drawn where it ends.
     ///   - key: the key that takes the addition, shown small after it.
-    func show(_ addition: String, after typed: String, key: String = "") {
+    func show(_ addition: String, after typed: String, key: String = "", in editor: NSTextView? = nil) {
         let font = QueryField.textFont
+        // The addition sits on the same line as the typed text, so it takes its place from that line.
+        top = nil
+        if let editor, let layout = editor.textLayoutManager {
+            layout.enumerateTextLayoutFragments(from: layout.documentRange.location, options: [.ensuresLayout]) { fragment in
+                let line = fragment.layoutFragmentFrame.minY + (fragment.textLineFragments.first?.typographicBounds.minY ?? 0)
+                self.top = self.convert(NSPoint(x: 0, y: editor.textContainerOrigin.y + line), from: editor).y
+                return false
+            }
+        }
         let end = NSAttributedString(string: "|", attributes: [.font: font]).size().width
         start = 3 + NSAttributedString(string: typed + "|", attributes: [.font: font]).size().width - end
         let line = NSMutableAttributedString(string: addition, attributes: [.font: font, .foregroundColor: QuicklyStyle.muted])
@@ -140,7 +151,7 @@ final class QueryGhost: NSView {
     override func draw(_ dirtyRect: NSRect) {
         guard text.length > 0 else { return }
         let height = NSAttributedString(string: "A", attributes: [.font: QueryField.textFont]).size().height
-        text.draw(at: NSPoint(x: start, y: ((bounds.height - height) / 2).rounded()))
+        text.draw(at: NSPoint(x: start, y: top ?? ((bounds.height - height) / 2).rounded()))
     }
 }
 
