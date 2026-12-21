@@ -48,7 +48,7 @@ enum DebugCommands {
             launcher.debugWatch(text.isEmpty ? nil : text)
         }
         listen("rewatch") { launcher.debugWatch(nil) }
-        listen("pick") { launcher.debugPick() }
+        // "pick" is registered once, further down. Two would press Return twice.
         // Opens the Skills window on the skill whose id is in type.txt.
         listen("browserskill") {
             let id = ((try? String(contentsOf: folder.appendingPathComponent("type.txt"), encoding: .utf8)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)

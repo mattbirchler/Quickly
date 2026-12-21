@@ -1182,6 +1182,26 @@ final class SkillCenter {
         return routed ?? (question ? .answer : .build)
     }
 
+    /// Reads a skill's values out of the words after its "@" mention. The
+    /// skill is settled, so this never comes back as another skill or a
+    /// build: at worst it's the skill's card with nothing filled in.
+    func read(_ request: String, for skill: Skill) async -> Routed {
+        let candidates = [skill.manifest]
+        if AppleRouterModel.unavailableReason == nil,
+           let decision = try? await AppleRouterModel().route(request: request, candidates: candidates),
+           case .reuse(let id, let arguments, let missing, let confidence) = SkillRouter.resolve(decision, request: request, candidates: candidates) {
+            return .reuse(skillID: id, arguments: arguments, missing: missing, confidence: confidence)
+        }
+        if usesClaudeFallback, case .success(let path) = await ClaudeService.shared.locate() {
+            let cli = ClaudeCLI(executable: path, workingDirectory: AppDelegate.supportFolder.appendingPathComponent("claude"))
+            if let decision = try? await ClaudeRouterModel(claude: cli).route(request: request, candidates: candidates),
+               case .reuse(let id, let arguments, let missing, let confidence) = SkillRouter.resolve(decision, request: request, candidates: candidates) {
+                return .reuse(skillID: id, arguments: arguments, missing: missing, confidence: confidence)
+            }
+        }
+        return .reuse(skillID: skill.id, arguments: [:], missing: [], confidence: 0)
+    }
+
     /// Before a trusted skill runs by itself on the on-device model's word,
     /// Claude is asked the same question. Only when both say the same skill
     /// with the same arguments does the skill run. Offline (fallback
