@@ -6,10 +6,10 @@ extension LauncherCommand {
 
     func perform() {
         let center = SkillCenter.shared
-        if !center.running.isEmpty || !center.building.isEmpty || !PanelHost.shared.open.isEmpty {
+        if !center.running.isEmpty || !center.building.isEmpty || !CommandCenter.shared.running.isEmpty || !PanelHost.shared.open.isEmpty {
             let alert = NSAlert()
             alert.messageText = rawValue + "?"
-            alert.informativeText = "This will stop all running skills, timers and builds, and close any skill panels."
+            alert.informativeText = "This will stop all running skills, commands, timers and builds, and close any skill panels."
             alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
             alert.addButton(withTitle: rawValue).hasDestructiveAction = true
             NSApp.activate(ignoringOtherApps: true)

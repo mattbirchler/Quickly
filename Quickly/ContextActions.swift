@@ -69,6 +69,16 @@ extension ActionList {
             menu.add("Create a Panel…", "rectangle.badge.plus") { hide(); PanelEditor.show(request: text) }
         case .compose, .spotlight, .build, .theme, .skills, .health, .watchBuild, .answer:
             menu.add(row.title, "arrow.turn.down.left") { pick(false) }
+        case .run(let text):
+            menu.add("Run Command", "play") { pick(false) }
+            menu.add("Open in " + TerminalStore.shared.current.name, "terminal") { hide(); TerminalStore.shared.open(text) }
+            menu.add("Copy Command", "doc.on.doc") { copy(text); hide() }
+        case .terminal(let text):
+            menu.add(row.title, "terminal") { pick(false) }
+            menu.add("Run Command", "play") { hide(); CommandCenter.shared.run(text) }
+            menu.add("Copy Command", "doc.on.doc") { copy(text); hide() }
+        case .stopCommand:
+            menu.add("Stop Command", "stop.circle") { pick(false) }
         case .cancelRun:
             menu.add("Cancel Run", "stop.circle") { pick(false) }
             menu.add("Show Activity", "clock") { hide(); SkillsBrowserController.shared.showActivity() }

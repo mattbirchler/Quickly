@@ -38,7 +38,7 @@ targets:
         NSMicrophoneUsageDescription: Quickly uses the microphone to dictate search text on this Mac.
         # Skills run AppleScript through osascript, which macOS attributes to
         # Quickly. The prompt needs this text and the apple-events entitlement.
-        NSAppleEventsUsageDescription: A skill you approved wants to control this app.
+        NSAppleEventsUsageDescription: Quickly uses this to run skills you approved and to open commands in your terminal.
         # A shared skill is one .quicklyskill file. Double-clicking it opens
         # Quickly, which shows the whole skill before adding it.
         UTExportedTypeDeclarations:

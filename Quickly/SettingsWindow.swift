@@ -317,6 +317,13 @@ struct SettingsView: View {
             }
             if !loginNote.isEmpty { note(loginNote) }
         }
+        section("Terminal commands") {
+            SettingRow("Terminal app") {
+                ChoiceBar(selection: Binding(get: { TerminalStore.shared.current.id }, set: { TerminalStore.shared.choose($0) }),
+                          items: TerminalStore.shared.installed.map { ($0.name, $0.id) })
+            }
+            note("Start a search with ! to run a command: “!git status”. Commands that need you at the keyboard open in this app.")
+        }
         section("Launcher history") {
             SettingRow("Remember submitted searches") {
                 Toggle(isOn: $history.enabled) { EmptyView() }.accessibilityLabel("Remember submitted searches")

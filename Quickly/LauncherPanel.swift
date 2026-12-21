@@ -76,6 +76,8 @@ final class LauncherPanel: NSPanel {
 /// and VoiceOver all behave the way they do everywhere else.
 final class QueryField: NSTextField {
     static var textFont: NSFont { ThemeStore.shared.style.queryFont }
+    /// A little smaller: fixed-width letters run wide.
+    static let terminalFont = NSFont.monospacedSystemFont(ofSize: 21, weight: .regular)
 
     init() {
         super.init(frame: .zero)

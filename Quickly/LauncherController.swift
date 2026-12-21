@@ -51,6 +51,9 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
     private let mark = StatusMarkView()
     /// What the logo shows. The menu bar icon shows the same.
     func showStatus(_ light: StatusLight) { mark.show(light) }
+    private let pixels = PixelBackdrop()
+    /// True while the query starts with "!" and Return runs it as a command.
+    private var isTerminal = false
     private var prompts = LauncherPrompts()
     private let history = LauncherHistory.shared
     private let historyLabel = NSTextField(labelWithString: "")
@@ -83,6 +86,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         grid = EmojiGridView(store: emoji)
         super.init()
         buildViews()
+        TerminalStore.shared.refresh()
         ThemeStore.shared.onApply = { [weak self] in self?.refreshTheme() }
         grid.onPick = { [weak self] in self?.pickEmoji(at: $0, choosingTone: $1) }
         grid.onPickTone = { [weak self] in self?.pickEmoji(at: $0, tone: $1) }
@@ -171,7 +175,8 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         glass.layer?.cornerRadius = radius
         (panel.contentView as? ShadowView)?.cornerRadius = radius
         content.needsDisplay = true
-        field.font = QueryField.textFont
+        field.font = isTerminal ? QueryField.terminalFont : QueryField.textFont
+        pixels.needsDisplay = true
         field.textColor = QuicklyStyle.text
         prompt.text = QueryField.placeholder(mode == .emoji ? "Search emoji" : prompts.current)
         mark.color = QuicklyStyle.highlight
@@ -210,6 +215,8 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         mark.frame = NSRect(x: 24, y: 24, width: 29, height: 29).insetBy(dx: -StatusMarkView.margin, dy: -StatusMarkView.margin)
         mark.color = QuicklyStyle.highlight
         mark.setAccessibilityElement(false)
+        pixels.frame = NSRect(x: 0, y: 0, width: Self.width, height: PixelBackdrop.height)
+        content.addSubview(pixels)
         content.addSubview(mark)
         content.addSubview(editorContainer)
         editorContainer.addSubview(field)
@@ -556,7 +563,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         previousWords = words
         let selection = editor.selectedRange()
         let line = NSMutableAttributedString(string: (editor.string as NSString).replacingCharacters(in: selection, with: words),
-                                             attributes: [.font: QueryField.textFont, .foregroundColor: QuicklyStyle.text])
+                                             attributes: [.font: field.font ?? QueryField.textFont, .foregroundColor: QuicklyStyle.text])
         let start = selection.location + (words.hasPrefix(" ") ? 1 : 0) + stable.utf16.count
         let end = selection.location + words.utf16.count
         line.addAttributes([.foregroundColor: QuicklyStyle.muted,
@@ -676,6 +683,28 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         return true
     }
 
+    private func setTerminal(_ on: Bool) {
+        guard on != isTerminal else { return }
+        isTerminal = on
+        field.font = on ? QueryField.terminalFont : QueryField.textFont
+        (field.currentEditor() as? NSTextView)?.font = field.font
+        setFieldLabel(on ? "Terminal command" : mode == .emoji ? "Search emoji" : "Search apps, files and skills")
+        pixels.show(on)
+    }
+
+    /// Both ways to run a command are always there. The one that suits it
+    /// is selected.
+    private func terminalRows(_ command: TerminalCommand) -> [LauncherRow] {
+        let app = TerminalStore.shared.current
+        guard !command.text.isEmpty else {
+            return [LauncherRow(icon: .symbol("terminal"), title: "Type a command to run", detail: app.name, action: .note)]
+        }
+        return [
+            LauncherRow(icon: .symbol("play.fill"), title: "Run Command", detail: "Shows the result", action: .run(command.text)),
+            LauncherRow(icon: app.path.map { .file($0) } ?? .symbol("terminal"), title: "Open in " + app.name, detail: "⌘↩", action: .terminal(command.text)),
+        ]
+    }
+
     private func setHome(_ visible: Bool) {
         let showButton = visible && !voice.active
         guard visible != showingHome || homeButton.isHidden == showButton else { return }
@@ -690,6 +719,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         if let id = watching, mode == .launcher {
             // Typing is a new search, unless the build is waiting on an answer: then it's the answer.
             if trimmed.isEmpty || SkillCenter.shared.job(id)?.state == .asking {
+                setTerminal(false)
                 showBuild(answer: trimmed)
                 return
             }
@@ -697,6 +727,8 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             prompt.text = QueryField.placeholder(prompts.current)
         }
         setHome(mode == .launcher && trimmed.isEmpty)
+        let terminal = mode == .launcher ? TerminalCommand(query: query) : nil
+        setTerminal(terminal != nil)
         if mode == .emoji || trimmed.hasPrefix(":") {
             showEmoji(matching: mode == .emoji ? trimmed : String(trimmed.dropFirst()))
             return
@@ -705,7 +737,11 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         var selected = 0
         missCandidate = nil
         let skills = SkillCenter.shared
-        if trimmed.isEmpty {
+        if let terminal {
+            files.stop()
+            rows = terminalRows(terminal)
+            if terminal.needsTerminal { selected = 1 }
+        } else if trimmed.isEmpty {
             files.stop()
             // Nothing typed: what's waiting for a look, and what's running.
             for job in skills.waiting.prefix(4) {
@@ -719,6 +755,9 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             for run in skills.running.prefix(3) {
                 rows.append(LauncherRow(icon: .symbol("timer"), title: run.summary,
                                         detail: (run.countdown.map { $0 + " left, " } ?? "Running, ") + "↩ cancels", action: .cancelRun(run.id)))
+            }
+            for command in CommandCenter.shared.running.prefix(3) {
+                rows.append(LauncherRow(icon: .symbol("terminal"), title: command.text, detail: "Running, ↩ stops", action: .stopCommand(command.id)))
             }
             rows += HomeStore.shared.rows(catalog: catalog, skills: skills.skills)
             if isVisible {
@@ -941,6 +980,9 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             hideNow()
             return
         }
+        if isTerminal, let row = results.rows.first(where: { if case .terminal = $0.action { true } else { false } }) {
+            return activate(row, query: field.stringValue)
+        }
         if case .command = results.selectedRow?.action { return activate(row: results.selection) }
         if case .connections = results.selectedRow?.action { return activate(row: results.selection) }
         if case .theme = results.selectedRow?.action { return activate(row: results.selection) }
@@ -1077,6 +1119,14 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             return
         case .cancelRun(let id):
             SkillCenter.shared.cancelRun(id)
+        case .run(let text):
+            CommandCenter.shared.run(text)
+        case .terminal(let text):
+            hideNow()
+            TerminalStore.shared.open(text)
+            return
+        case .stopCommand(let id):
+            CommandCenter.shared.stop(id)
         case .file(let path):
             NSWorkspace.shared.open(URL(fileURLWithPath: path))
         case .widget(let id):
@@ -1115,7 +1165,8 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             SkillsBrowserController.shared.show()
             return
         case .note:
-            break
+            // Nothing to run yet. Keep the launcher open for the command.
+            if isTerminal { return }
         }
         hide()
     }
