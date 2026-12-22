@@ -141,7 +141,7 @@ enum DebugCommands {
                                                 windowNumber: launcher.windowNumber, context: nil, characters: characters,
                                                 charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code) { NSApp.sendEvent(event) }
             }
-            log("keys “\(text)”: " + launcher.clipState)
+            log("keys “\(text)”: " + launcher.clipState + " " + launcher.editState)
         }
         listen("clipsettings") {
             SettingsView.startPage = "Clipboard"

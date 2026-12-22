@@ -7,6 +7,7 @@ import QuicklyKit
 //   swift run quickly-eval apple
 //   swift run quickly-eval claude [model]
 //   swift run quickly-eval ollama <model>
+//   swift run quickly-eval edit      edits sample text with Apple's model, to read through
 //   options: --limit N   --verbose   --kind <plain|paraphrase|numbers|new|extend|question>
 
 var arguments = Array(CommandLine.arguments.dropFirst())
@@ -20,6 +21,11 @@ let limit = option("--limit").flatMap(Int.init)
 let onlyKind = option("--kind")
 let verbose = arguments.contains("--verbose")
 arguments.removeAll { $0 == "--verbose" }
+
+if arguments.first == "edit" {
+    await runEdits()
+    exit(0)
+}
 
 let model: any SkillRouterModel
 switch arguments.first ?? "apple" {

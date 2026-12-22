@@ -119,6 +119,7 @@ struct SettingsView: View {
     @AppStorage(SkillCenter.fallbackKey) private var usesFallback = true
     @AppStorage(SkillCenter.budgetKey) private var buildBudget = 3.0
     @State private var trustedSkills: [Skill] = []
+    @AppStorage(TextSelection.key) private var editsSelection = true
     @AppStorage(SkillsBrowserController.editorKey) private var editorPath = ""
 
     init(hotkeys: HotkeyCenter, emojiHotkeys: HotkeyCenter, clipboardHotkeys: HotkeyCenter, emoji: EmojiStore, themes: ThemeEditor, launcher: LauncherController) {
@@ -400,6 +401,15 @@ struct SettingsView: View {
                     .accessibilityLabel("Remember searches that found nothing")
             }
             note("The list stays on this Mac and shows up in the Skills window, where you can build a skill from any of them. Turning this off clears it.")
+        }
+        section("Selected text") {
+            SettingRow("Offer to edit text I’ve selected") {
+                Toggle(isOn: $editsSelection) { EmptyView() }.accessibilityLabel("Offer to edit text I’ve selected")
+            }
+            note("Select text in any app, open Quickly and type a change, like “fix the grammar”. You see the result before anything is replaced.")
+            if let reason = AppleRouterModel.unavailableReason { Label(reason, systemImage: "exclamationmark.triangle.fill").fontWeight(.medium) }
+            if !canPaste { Button("Accessibility Settings ↗") { Paster.openAccessibilitySettings() } }
+            note("Apple’s on-device model does the work, so the text never leaves this Mac. Quickly reads your selection when it opens and forgets it when it closes.")
         }
         section("File search") {
             SettingRow("Documents, Desktop and Downloads") {
