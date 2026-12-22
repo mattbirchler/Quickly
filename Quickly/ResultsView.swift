@@ -43,6 +43,8 @@ struct LauncherRow {
         /// Open the skills browser.
         case skills
         case health
+        /// Change the text selected in the app in front, as described.
+        case editText(String)
         /// Open the clipboard history.
         case clipboard
         /// Open the usage reports.

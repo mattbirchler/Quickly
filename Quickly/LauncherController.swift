@@ -48,8 +48,16 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
     private let grid: EmojiGridView
     private var showsClips = false
     private let clips = ClipboardView()
+    /// Text selected in the app in front when the launcher opened. It's only
+    /// ever held here, and forgotten when the launcher closes.
+    private var selection: TextSelection?
+    private var showsEdit = false
+    private let editor = TextEditView()
+    /// What was typed to start the edit, to go back to.
+    private var editedFrom = ""
+    private var lastEditorWarm: CFTimeInterval = -1000
     /// Whichever list is showing.
-    private var list: NSView { showsClips ? clips : showsGrid ? grid : results }
+    private var list: NSView { showsEdit ? editor : showsClips ? clips : showsGrid ? grid : results }
     private let panel = LauncherPanel()
     private let glass = NSView()
     private let voice = Dictation()
@@ -111,6 +119,10 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         clips.onPick = { [weak self] in self?.paste($0, plain: $1) }
         ClipboardStore.shared.onChange = { [weak self] in self?.clipsChanged() }
         panel.onPreview = { [weak self] isSpace in
+            if let self, showsEdit, !voice.active, !isSpace || field.stringValue.isEmpty {
+                editor.toggleOriginal()
+                return true
+            }
             guard let self, showsClips, !voice.active, !isSpace || field.stringValue.isEmpty, clips.selectedClip != nil else { return false }
             clips.togglePreview()
             return true
@@ -150,7 +162,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         CurrencyStore.shared.prepare()
         CurrencyStore.shared.onChange = { [weak self] in self?.ratesArrived() }
         panel.onPin = { [weak self] in
-            guard let self, !showsGrid, !showsClips else { return }
+            guard let self, !showsGrid, !showsClips, !showsEdit else { return }
             togglePin(at: results.selection)
         }
         results.onTogglePin = { [weak self] in self?.togglePin(at: $0) }
@@ -176,8 +188,15 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         }
     }
 
+    /// What the empty field says.
+    private var emptyLabel: String {
+        if showsEdit { return "Ask for another change" }
+        if mode != .launcher { return mode.label }
+        return selection == nil ? prompts.current : "Search, or edit the selected text"
+    }
+
     @objc private func customizeHome() {
-        guard !voice.active else { return }
+        guard !voice.active, !showsEdit else { return }
         onHome?()
     }
 
@@ -207,12 +226,13 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         field.font = isTerminal ? QueryField.terminalFont : QueryField.textFont
         pixels.needsDisplay = true
         field.textColor = QuicklyStyle.text
-        prompt.text = QueryField.placeholder(mode == .launcher ? prompts.current : mode.label)
+        prompt.text = QueryField.placeholder(emptyLabel)
         mark.color = QuicklyStyle.highlight
         divider.fillColor = QuicklyStyle.text.withAlphaComponent(0.13)
         updateVoiceButton()
         grid.applyTheme()
         clips.applyTheme()
+        editor.applyTheme()
         if isVisible { update(query: field.stringValue) }
     }
 
@@ -306,6 +326,8 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         content.addSubview(grid)
         clips.isHidden = true
         content.addSubview(clips)
+        editor.isHidden = true
+        content.addSubview(editor)
         content.addSubview(footer)
         layoutContent(listHeight: 0)
     }
@@ -400,12 +422,15 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         voice.cancel()
         showStarted = time
         hideGeneration += 1
+        endEdit()
+        selection = nil
         if mode == .launcher {
+            readSelection()
             AgendaStore.shared.reset()
             HomeStore.shared.beginSession()
             prompts.advance()
         }
-        prompt.text = QueryField.placeholder(mode == .launcher ? prompts.current : mode.label)
+        prompt.text = QueryField.placeholder(emptyLabel)
         let wasVisible = isVisible
         isVisible = true
         if mode != self.mode {
@@ -456,6 +481,8 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
 
     func hideNow() {
         guard isVisible else { return }
+        endEdit()
+        selection = nil
         watching = nil
         noteMiss()
         isVisible = false
@@ -467,6 +494,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
 
     func hide() {
         guard isVisible else { return }
+        selection = nil
         watching = nil
         noteMiss()
         isVisible = false
@@ -482,6 +510,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             MainActor.assumeIsolated {
                 guard let self, self.hideGeneration == generation else { return }
                 self.panel.orderOut(nil)
+                self.endEdit()
             }
         }
     }
@@ -668,6 +697,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
                 return true
             }
         }
+        if showsEdit { return textView.hasMarkedText() ? false : editCommand(selector) }
         if showsGrid { return gridCommand(selector) }
         if showsClips { return textView.hasMarkedText() ? false : clipCommand(selector) }
         if textView.hasMarkedText() { return false }
@@ -742,6 +772,28 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         case #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)): grid.activate(choosingTone: true)
         case #selector(NSResponder.cancelOperation(_:)):
             if grid.isChoosingTone { grid.closeTones() } else { hide() }
+        default:
+            return false
+        }
+        return true
+    }
+
+    /// Return uses the edit, or makes another one when something is typed.
+    private func editCommand(_ selector: Selector) -> Bool {
+        switch selector {
+        case #selector(NSResponder.moveDown(_:)): editor.scroll(by: 1)
+        case #selector(NSResponder.moveUp(_:)): editor.scroll(by: -1)
+        case #selector(NSResponder.insertNewline(_:)):
+            let request = field.stringValue.trimmingCharacters(in: .whitespaces)
+            if request.isEmpty { finishEdit(replacing: selection?.isEditable == true) } else { edit(request) }
+        // Option-Return.
+        case #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)): finishEdit(replacing: selection?.isEditable != true)
+        case #selector(NSResponder.insertTab(_:)), #selector(NSResponder.insertBacktab(_:)): break
+        case #selector(NSResponder.cancelOperation(_:)):
+            endEdit()
+            field.stringValue = editedFrom
+            field.currentEditor()?.selectedRange = NSRange(location: 0, length: (editedFrom as NSString).length)
+            update(query: editedFrom)
         default:
             return false
         }
@@ -1051,6 +1103,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
     /// A click, accessibility press or numbered shortcut chooses the visible
     /// value. Return always submits just what has been typed or accepted.
     private func pickRow(_ index: Int) {
+        if showsEdit { return }
         if showsClips {
             if !voice.active, clips.clips.indices.contains(index) { paste(clips.clips[index], plain: false) }
             return
@@ -1114,6 +1167,8 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         senses = false
         mentionLength = 0
         defer { refreshField() }
+        // While an edit is showing, what's typed is the next change to make.
+        if showsEdit { return editor.typing = !query.trimmingCharacters(in: .whitespaces).isEmpty }
         var rows: [LauncherRow] = []
         let trimmed = query.trimmingCharacters(in: .whitespaces)
         if let id = watching, mode == .launcher {
@@ -1124,7 +1179,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
                 return
             }
             watching = nil
-            prompt.text = QueryField.placeholder(prompts.current)
+            prompt.text = QueryField.placeholder(emptyLabel)
         }
         setHome(mode == .launcher && trimmed.isEmpty)
         let terminal = mode == .launcher ? TerminalCommand(query: query) : nil
@@ -1256,6 +1311,11 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
                                         detail: "Quickly", action: .command(command)))
             }
             let word = trimmed.lowercased()
+            // Only offered while something is selected, so most searches never see it.
+            let editRow = selection.map { selected in
+                LauncherRow(icon: .symbol("character.cursor.ibeam"), title: "Edit “" + selected.preview + "”", detail: "Selected text", action: .editText(trimmed))
+            }
+            let asksForEdit = editRow != nil && TextEdit.isClear(trimmed)
             let clipboardRow = LauncherRow(icon: .symbol("doc.on.clipboard"), title: "Clipboard History", detail: "Quickly", action: .clipboard)
             let asksForClips = ClipboardStore.shared.enabled && word.count >= 3
                 && ("clipboard history".hasPrefix(word) || ["paste", "pasteboard", "copied"].contains(word))
@@ -1312,7 +1372,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
                     rows.append(LauncherRow(icon: .symbol(match.command.symbol), title: match.command.title, detail: "Mac", action: .mac(match.command)))
                 }
             }
-            let reserve = (offerConnections ? 1 : 0) + builtIn.count
+            let reserve = (offerConnections ? 1 : 0) + builtIn.count + (editRow == nil ? 0 : 1)
             let hits = catalog.search(trimmed, limit: max(0, Self.maxRows - rows.count - 3 - saved.count - reserve))
                 .filter { $0.item.id != aliased }
             let macRow = rows.count
@@ -1340,7 +1400,12 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             let found: [FileHit] = []
             let filesRow = LauncherRow(icon: .symbol("folder"), title: "Search Files", detail: "/", action: .files(trimmed))
             let nothingHere = hits.isEmpty && saved.isEmpty && found.isEmpty && aliasRow == nil && command == nil && !isAnswered && builtIn.isEmpty && !asksForClips
-            if nothingHere {
+            // "g" on its own searches for what's selected.
+            if let selection, words(in: trimmed) == 1, let url = FallbackStore.shared.active.first(where: { $0.keyword.lowercased() == word })
+                .flatMap({ site in site.url(for: selection.searchText).map { (site.title, $0) } }) {
+                rows.append(LauncherRow(icon: .symbol("globe"), title: url.0 + ": " + selection.preview, detail: "Selected text", action: .website(url.1)))
+            }
+            if nothingHere, !asksForEdit {
                 // Nothing on this Mac answers to it: offer the other places to look, in the user's order.
                 missCandidate = trimmed
                 for fallback in FallbackStore.shared.active.prefix(max(1, Self.maxRows - rows.count - 1 - reserve)) {
@@ -1355,6 +1420,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             if offerConnections {
                 rows.append(LauncherRow(icon: .symbol("link"), title: "Use connected APIs", detail: "Connections", action: .connections(trimmed)))
             }
+            if let editRow { rows.append(editRow) }
             let serviceNames = matches.map(\.name).joined(separator: " + ")
             let title = matches.isEmpty ? "Ask Claude" : (question ? "Get an answer from " : "Use ") + serviceNames
             if browse {
@@ -1364,7 +1430,12 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             }
             // A sentence is a request, not an app's name. So is anything no app matches.
             let words = trimmed.split(separator: " ").count
-            if clipsFirst || (asksForClips && hits.isEmpty && saved.isEmpty) {
+            // A lone word like "format" may be the start of an app's name.
+            if asksForEdit, aliasRow == nil, command == nil, !isAnswered, !macIsPick, saved.first?.inline == nil, words >= 2 || hits.isEmpty {
+                if let index = rows.firstIndex(where: { if case .editText = $0.action { true } else { false } }) {
+                    rows.insert(rows.remove(at: index), at: 0)
+                }
+            } else if clipsFirst || (asksForClips && hits.isEmpty && saved.isEmpty) {
                 selected = rows.firstIndex { if case .clipboard = $0.action { true } else { false } } ?? 0
             } else if macIsPick {
                 selected = macRow
@@ -1447,7 +1518,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
 
     /// Hands what's typed to Claude, from any row.
     private func ask() {
-        guard !voice.active, !showsGrid, !showsClips else { return }
+        guard !voice.active, !showsGrid, !showsClips, !showsEdit else { return }
         // On a file, Command-Return shows it in Finder.
         if case .file(let path) = results.selectedRow?.action {
             history.submit(field.stringValue)
@@ -1502,9 +1573,10 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
     private func layoutContent(listHeight requested: CGFloat) {
         resultsHeight = requested
         let listHeight = waveform.isHidden ? requested : waveform.frame.height
-        scroller.isHidden = showsGrid || showsClips || !waveform.isHidden
-        clips.isHidden = !showsClips || !waveform.isHidden
-        grid.isHidden = !showsGrid || !waveform.isHidden
+        editor.isHidden = !showsEdit || !waveform.isHidden
+        scroller.isHidden = showsEdit || showsGrid || showsClips || !waveform.isHidden
+        clips.isHidden = showsEdit || !showsClips || !waveform.isHidden
+        grid.isHidden = showsEdit || !showsGrid || !waveform.isHidden
         let hasList = listHeight > 0
         let height = Self.fieldHeight + listHeight + (hasList ? Self.footerHeight : 0)
         // The window is always as tall as the longest list, and only the
@@ -1534,6 +1606,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         if clips.frame.height != ClipboardView.height {
             clips.frame = NSRect(x: 0, y: Self.fieldHeight, width: Self.width, height: ClipboardView.height)
         }
+        if showsEdit { editor.frame = NSRect(x: 0, y: Self.fieldHeight, width: Self.width, height: editor.height) }
         footer.frame = NSRect(x: 16, y: Self.fieldHeight + listHeight, width: Self.width - 38, height: Self.footerHeight - 6)
         footer.isHidden = !hasList || Self.footerHeight == 0
     }
@@ -1543,9 +1616,13 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         let top = panel.convertToScreen(glass.frame)
         let origin = NSPoint(x: top.maxX - 13, y: top.maxY - Self.fieldHeight + 6)
         let menu: ActionList
-        if showsGrid, let selected = grid.selectedEmoji {
+        if showsGrid, !showsEdit, let selected = grid.selectedEmoji {
             menu = .emoji(selected, text: emoji.shown(selected), insert: { [weak self] in self?.insert(selected) },
                           tones: { [weak self] in _ = self?.grid.showTones() }, hide: hideNow)
+        } else if showsEdit {
+            menu = .edit(canReplace: editor.isReady, original: editor.showsOriginal,
+                         replace: { [weak self] in self?.finishEdit(replacing: true) }, copy: { [weak self] in self?.finishEdit(replacing: false) },
+                         toggle: { [weak self] in self?.editor.toggleOriginal() })
         } else if showsClips, let clip = clips.selectedClip {
             menu = .clip(clip, paste: { [weak self] in self?.paste(clip, plain: $0) },
                          preview: { [weak self] in self?.clips.togglePreview() }, hide: hideNow)
@@ -1701,6 +1778,10 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         case .health:
             hideNow()
             HealthWindowController.shared.show()
+            return
+        case .editText(let request):
+            editedFrom = query
+            edit(request)
             return
         case .clipboard:
             Usage.record(.clipboardOpened)
@@ -1960,6 +2041,81 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             ToastCenter.shared.show(Toast(title: "Copied \(text)", message: "Press ⌘V to paste it.", duration: 3))
             Paster.askOnce()
         }
+    }
+
+    // MARK: Selected text
+
+    private func words(in text: String) -> Int { text.split(separator: " ").count }
+
+    /// Asked for as the launcher opens, and answered in the background a few
+    /// milliseconds later. An app that's slow to answer never holds this up.
+    private func readSelection() {
+        guard TextSelection.isEnabled, let app = TextSelection.source else { return }
+        let generation = hideGeneration
+        TextSelection.read(from: app) { [weak self] found in
+            guard let self, let found, isVisible, mode == .launcher, hideGeneration == generation, watching == nil, !showsEdit else { return }
+            selection = found
+            if DebugCommands.isInstalled {
+                DebugCommands.log(String(format: "selection: %d characters, editable %@, %.1f ms after opening", found.text.count,
+                                         String(found.isEditable), (CACurrentMediaTime() - showStarted) * 1000))
+            }
+            prompt.text = QueryField.placeholder(emptyLabel)
+            if !field.stringValue.isEmpty, !voice.active {
+                keptSelection = movedSelection ? results.selectedRow : nil
+                update(query: field.stringValue)
+                keptSelection = nil
+            }
+            if CACurrentMediaTime() - lastEditorWarm > 60 {
+                lastEditorWarm = CACurrentMediaTime()
+                DispatchQueue.global(qos: .utility).async { AppleTextEditor.prewarm() }
+            }
+        }
+    }
+
+    private func edit(_ request: String) {
+        guard let selection, !showsEdit || editor.isReady else { return }
+        if !showsEdit {
+            showsEdit = true
+            editor.begin(with: selection)
+        }
+        field.stringValue = ""
+        prompt.isHidden = false
+        prompt.text = QueryField.placeholder(emptyLabel)
+        setHome(false)
+        setFieldLabel("Ask for another change")
+        ghost.clear()
+        layoutContent(listHeight: editor.height)
+        editor.edit(request)
+    }
+
+    private func endEdit() {
+        guard showsEdit else { return }
+        showsEdit = false
+        editor.cancel()
+        prompt.text = QueryField.placeholder(emptyLabel)
+        setFieldLabel(mode.label)
+    }
+
+    private func finishEdit(replacing: Bool) {
+        guard editor.isReady, let selection else { return }
+        let text = editor.result
+        Usage.record(.textEdited)
+        hideNow()
+        func copy(_ title: String, _ message: String) {
+            ActionList.copy(text)
+            ToastCenter.shared.show(Toast(symbol: "doc.on.doc", title: title, message: message, duration: 4))
+        }
+        guard replacing else { return copy("Copied", "Press ⌘V to paste it.") }
+        // The wrong place is worse than no place: only paste over the text this came from.
+        selection.check { stillThere in
+            if !stillThere { copy("Copied instead", "The selected text changed, so Quickly left it alone.") }
+            else if !Paster.paste(text) { copy("Copied", "Press ⌘V to paste it.") }
+        }
+    }
+
+    /// For the debug commands: what the edit is showing.
+    var editState: String {
+        "editing=\(showsEdit) ready=\(editor.isReady) selection=\(selection?.text.count ?? -1) result=\(editor.result)"
     }
 
     // MARK: Clipboard
