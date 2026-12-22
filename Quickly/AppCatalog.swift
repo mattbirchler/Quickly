@@ -72,6 +72,11 @@ final class AppCatalog {
             }
             let configuration = NSWorkspace.OpenConfiguration()
             configuration.activates = true
+            // Launch Services would settle for the other Xcode's copy if that
+            // one is running.
+            if let id = item.bundleID, sharedIDs.contains(id), runningApp(item) == nil {
+                configuration.createsNewApplicationInstance = true
+            }
             NSWorkspace.shared.openApplication(at: item.url, configuration: configuration)
         case .settingsPane:
             NSWorkspace.shared.open(item.url)
