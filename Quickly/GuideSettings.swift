@@ -39,6 +39,10 @@ struct GuideSettings: View {
             ("Save some typing", [
                 Entry(symbol: "equal.circle", title: "Do math and convert units",
                       detail: "The answer shows as you type. Return copies it.", action: .type("5 km in mi")),
+                Entry(symbol: "clock", title: "Check a time or date",
+                      detail: "Compare time zones, or count the days to a date.", action: .type("3pm London")),
+                Entry(symbol: "dollarsign.arrow.circlepath", title: "Convert money",
+                      detail: "Uses daily rates from the European Central Bank. The amount you type stays on this Mac.", action: .type("20 usd in eur")),
                 Entry(symbol: "face.smiling", title: "Insert an emoji",
                       detail: "Press \(emojiCombo) in any app, then search.", action: .button("Open Picker", openEmoji)),
                 Entry(symbol: "waveform", title: "Talk instead of typing",

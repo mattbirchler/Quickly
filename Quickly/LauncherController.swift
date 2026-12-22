@@ -125,6 +125,8 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         panel.onQuickPick = { [weak self] in self?.pickRow($0) }
         panel.onAsk = { [weak self] in self?.ask() }
         files.onResults = { [weak self] in self?.filesArrived() }
+        CurrencyStore.shared.prepare()
+        CurrencyStore.shared.onChange = { [weak self] in self?.ratesArrived() }
         panel.onPin = { [weak self] in
             guard let self, !showsGrid else { return }
             togglePin(at: results.selection)
@@ -1178,10 +1180,13 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
                                         detail: "Quickly", action: .command(command)))
             }
             var isAnswered = false
-            if let answer = Calculator.answer(for: trimmed) {
+            if let answer = Calculator.answer(for: trimmed) ?? TimeAnswer.answer(for: trimmed) {
                 isAnswered = true
                 rows.append(LauncherRow(icon: .symbol("equal.circle.fill"), title: answer.display,
                                         detail: "Copy", action: .copy(answer.copyable)))
+            } else if let request = CurrencyRequest(trimmed) {
+                isAnswered = true
+                rows.append(CurrencyStore.shared.row(for: request))
             }
             let connections = Connections.shared
             let matches = connections.matching(trimmed)
@@ -1328,6 +1333,14 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
     private var keptSelection: LauncherRow?
     /// True once the arrow keys have moved the selection for this text.
     private var movedSelection = false
+
+    private func ratesArrived() {
+        guard isVisible, !showsGrid, mode == .launcher, watching == nil,
+              CurrencyRequest(field.stringValue.trimmingCharacters(in: .whitespaces)) != nil else { return }
+        keptSelection = movedSelection ? results.selectedRow : nil
+        update(query: field.stringValue)
+        keptSelection = nil
+    }
 
     private func filesArrived() {
         guard panel.isVisible, !showsGrid, mode == .launcher else { return }
