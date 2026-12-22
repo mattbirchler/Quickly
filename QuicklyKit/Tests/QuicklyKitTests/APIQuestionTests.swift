@@ -30,6 +30,12 @@ import Testing
         #expect(!APIQuestion.wantsText("Can you build a panel showing views?"))
         #expect(!APIQuestion.wantsText("Create a widget that shows how many orders I have"))
         #expect(!APIQuestion.wantsText("Pin this dashboard?"))
+        #expect(!APIQuestion.wantsText("what if you make a sales-chart?"))
+        #expect(APIQuestion.wantsText("would you look up my orders"))
+        #expect(APIQuestion.wantsText("which chart did I make?"))
+        #expect(!APIQuestion.wantsText("can you turn off wifi"))
+        #expect(!APIQuestion.wantsText("can you"))
+        #expect(!APIQuestion.wantsText(""))
     }
 
     @Test func resolvesAnAccountNameLocallyAndRendersTheSelectedValue() throws {
