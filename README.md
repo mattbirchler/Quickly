@@ -19,6 +19,7 @@ What works today:
 - **Appearance.** Settings → General follows the system by default. Monochrome is the default theme. Type `theme` to customize Quickly or preview a new design with `theme warm paper with serif type`.
 - **Emoji picker.** Control-Command-Space, or type `:` in the launcher. Picks paste into the app in front.
 - **Clipboard history.** Control-Shift-V, or type `clip`. Search text, links, images and files you copied, and press Return to paste one again.
+- **Edit selected text.** Select text in any app, open Quickly and type a change: "fix the grammar", "translate to Spanish", "uppercase". Apple's on-device model does it, and you see the result before it replaces anything.
 - **Skills.** Type a request ("turn off my computer in 10 minutes") and choose Ask Claude. Claude Code writes a small script in a locked-down session that can't run anything. You read it on a review card, then run it. Next time, the same kind of request reuses the skill with new values.
 - **Panel skills.** Requests that want something on screen ("a 4-minute tea timer with big green numbers") become a small floating panel drawn with HTML, with direct networking off by default.
 - **Status in the logo.** The logo in the launcher and the menu bar shows what Quickly is doing. The ring turns while Claude builds, empties during a countdown, becomes sound bars while you dictate, and breaks when something fails. The pointer steps aside while Quickly is busy and returns when it needs you. The menu lists questions, reviews and failures. Opening the menu or Activity clears a failure.
@@ -85,6 +86,22 @@ Press **⌃⇧V** in any app, or type `clip` in the launcher. The newest copy is
 - Everything is in `~/Library/Application Support/Quickly/clipboard`, readable only by you, not encrypted, and left out of Time Machine. Files copied in Finder are kept as paths, never as contents.
 
 The rules live in `ClipboardHistory` in QuicklyKit, and `ClipboardStore` does the watching. To try it without touching your real clipboard, add `--pasteboard SomeName` after `--debug-commands`. That build then reads and writes a separate clipboard with that name.
+
+## Editing selected text
+
+Select text in any app and open Quickly. The field says **Search, or edit the selected text**, and typing a change puts **Edit** first. These are one-offs: nothing is sent to Claude and no skill is made.
+
+- The result shows in the launcher with the changed words shaded. **↩** replaces the selection, **⌥↩** copies the result instead, **space** (or **⌘Y**) shows the original, and **esc** goes back. Type another change and press Return to keep going.
+- On a web page or other text you can't type in, **↩** copies and **⌥↩** replaces.
+- Requests that don't sound like an edit still go where they always did. **Edit** is there as a row, just not the one that's picked.
+- Edits with one right answer (uppercase, lowercase, title case, and sorting, reversing or removing duplicates from lines) are done in code, instantly and exactly. Everything else goes to the model, which can miss a mistake or change something you didn't ask about.
+- Up to 8,000 characters. A few sentences take about a second, and a full page can take 15 or more.
+- A web search keyword on its own, like `g`, offers to search for the selected text.
+- Replacing pastes plain text, so bold, links and other formatting inside the selection are lost. If the selection has changed by the time you press Return, Quickly copies the result and leaves the app alone.
+
+Quickly reads the selection through Accessibility each time the launcher opens, in the background, and forgets it on close. It's never saved, logged or sent anywhere. Password fields are skipped. Some apps, including many built on Chromium, don't share their selection this way, and then nothing is offered. Turn it off in **Settings → Search**.
+
+`TextEdit` in QuicklyKit decides what counts as an edit and holds the model's instructions. After changing them, run `swift run quickly-eval edit` and read the answers.
 
 ## Calendar
 

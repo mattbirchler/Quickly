@@ -494,7 +494,6 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
 
     func hide() {
         guard isVisible else { return }
-        editor.cancel()
         selection = nil
         watching = nil
         noteMiss()
@@ -511,6 +510,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             MainActor.assumeIsolated {
                 guard let self, self.hideGeneration == generation else { return }
                 self.panel.orderOut(nil)
+                self.endEdit()
             }
         }
     }
@@ -1432,7 +1432,9 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             let words = trimmed.split(separator: " ").count
             // A lone word like "format" may be the start of an app's name.
             if asksForEdit, aliasRow == nil, command == nil, !isAnswered, !macIsPick, saved.first?.inline == nil, words >= 2 || hits.isEmpty {
-                selected = rows.firstIndex { if case .editText = $0.action { true } else { false } } ?? 0
+                if let index = rows.firstIndex(where: { if case .editText = $0.action { true } else { false } }) {
+                    rows.insert(rows.remove(at: index), at: 0)
+                }
             } else if clipsFirst || (asksForClips && hits.isEmpty && saved.isEmpty) {
                 selected = rows.firstIndex { if case .clipboard = $0.action { true } else { false } } ?? 0
             } else if macIsPick {
