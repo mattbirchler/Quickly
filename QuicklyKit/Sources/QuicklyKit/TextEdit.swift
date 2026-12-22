@@ -32,6 +32,12 @@ public enum TextEdit {
         "bullet points", "bullet list", "title case", "all caps", "upper case", "lower case", "spell check", "tl;dr", "tldr",
     ]
 
+    /// Places text gets sent. "Make this a reminder" is a job for a skill, not an edit.
+    private static let destinations: Set<String> = [
+        "event", "calendar", "reminder", "reminders", "task", "todo", "note", "notes", "bug", "issue", "ticket", "contact", "contacts", "timer", "alarm",
+        "file", "skill", "panel", "widget", "qr", "clipboard",
+    ]
+
     /// True when the words plainly ask for a change to some text. It's only
     /// asked while text is selected, and a miss costs one press of ↑.
     public static func isClear(_ request: String) -> Bool {
@@ -39,7 +45,9 @@ public enum TextEdit {
         let words = text.split(separator: " ").map(String.init)
         guard let first = words.first else { return false }
         if verbs.contains(first) || results.contains(text) { return true }
-        if looseVerbs.contains(first) { return words.dropFirst().contains(where: pointers.contains) }
+        if looseVerbs.contains(first) {
+            return words.dropFirst().contains(where: pointers.contains) && !words.contains(where: destinations.contains)
+        }
         // "more formal", "in Spanish", "as a haiku"
         return words.count >= 2 && words.count <= 5 && ["more", "less", "in", "into", "as"].contains(first)
     }

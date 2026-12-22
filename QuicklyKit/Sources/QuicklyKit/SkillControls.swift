@@ -151,6 +151,15 @@ extension SkillParameter {
 extension SkillManifest {
     public var requestsContext: Bool { parameters.contains { $0.context != nil } }
 
+    /// The input this skill was made to take selected text in.
+    public var selectionField: SkillParameter? { parameters.first { $0.context == .selection } }
+
+    /// Where selected text goes when the person asks for that: the input made
+    /// for it, or else the first one that takes any text.
+    public var textField: SkillParameter? {
+        selectionField ?? parameters.first { $0.sources.contains(.selection) && $0.context != .browserURL && $0.context != .frontApp }
+    }
+
     public func isVisible(_ parameter: SkillParameter, in raw: [String: SkillValue]) -> Bool {
         guard let rule = parameter.visibleWhen else { return true }
         guard let parent = self.parameter(named: rule.field) else { return false }

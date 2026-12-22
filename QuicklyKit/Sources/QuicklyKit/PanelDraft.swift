@@ -34,10 +34,12 @@ public struct PanelDraft: Codable, Equatable, Sendable {
     /// Offer an editable row alongside Ask. This hint never runs a skill or sends text.
     public static func suggestion(for request: String) -> Kind? {
         let text = SkillRouter.searchPhrase(request)
-        guard !text.contains(/^(how|what|when|who|which|why|where)\b/) else { return nil }
-        if text.contains(/\b(timer|countdown)\b/) { return .timer }
-        if text.contains(/\b(counter|tally)\b/) { return .counter }
-        if text.contains(/\b(chart|trend|metric|widget|graph)\b/) { return .metric }
+        // Asked on every keystroke, so it compares words instead of running four regular expressions.
+        let words = text.split { !$0.isLetter && !$0.isNumber && $0 != "_" && $0 != "'" && $0 != "’" }.map(String.init)
+        guard let first = words.first, !["how", "what", "when", "who", "which", "why", "where"].contains(first) else { return nil }
+        if words.contains(where: { $0 == "timer" || $0 == "countdown" }) { return .timer }
+        if words.contains(where: { $0 == "counter" || $0 == "tally" }) { return .counter }
+        if words.contains(where: ["chart", "trend", "metric", "widget", "graph"].contains) { return .metric }
         return nil
     }
 

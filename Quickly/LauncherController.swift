@@ -897,6 +897,8 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
 
     /// "at 4:12 PM" for a skill that acts after the time the words give.
     private func skillDetail(_ manifest: SkillManifest, _ inline: InlineMatch?, otherwise: String) -> String {
+        // Say so before Return is pressed, not only on the card.
+        if selection != nil, manifest.selectionField != nil { return "Uses selected text" }
         guard let inline, let seconds = manifest.countdownSeconds(for: inline.arguments), seconds > 0 else { return otherwise }
         let then = Date().addingTimeInterval(TimeInterval(seconds))
         let calendar = Calendar.current
@@ -1135,6 +1137,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
     private func run(mentioned id: String, with rest: String, review: Bool) {
         let center = SkillCenter.shared
         guard let skill = center.skills.first(where: { $0.id == id }) else { return }
+        let selected = selection?.text
         showNote("Reading that for " + skill.manifest.title + "…", staysFor: 30)
         Task {
             guard case .reuse(_, let arguments, let missing, let confidence) = await center.read(rest, for: skill) else { return }
@@ -1143,7 +1146,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             if !review, center.isTrusted(skill), confidence >= 0.9 {
                 runsByItself = center.runIfTrusted(skill, arguments: arguments, confidence: confidence)
             }
-            if !runsByItself { ReviewWindowController.shared.show(skill: skill, arguments: arguments, missing: missing) }
+            if !runsByItself { ReviewWindowController.shared.show(skill: skill, arguments: arguments, missing: missing, selection: selected) }
         }
     }
 
@@ -1324,7 +1327,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             let editRow = selection.map { selected in
                 LauncherRow(icon: .symbol("character.cursor.ibeam"), title: "Edit “" + selected.preview + "”", detail: "Selected text", action: .editText(trimmed))
             }
-            let asksForEdit = editRow != nil && TextEdit.isClear(trimmed)
+            var asksForEdit = editRow != nil && TextEdit.isClear(trimmed)
             let clipboardRow = LauncherRow(icon: .symbol("doc.on.clipboard"), title: "Clipboard History", detail: "Quickly", action: .clipboard)
             let asksForClips = ClipboardStore.shared.enabled && word.count >= 3
                 && ("clipboard history".hasPrefix(word) || ["paste", "pasteboard", "copied"].contains(word))
@@ -1372,6 +1375,10 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
                 rows.append(LauncherRow(icon: .symbol("globe"), title: fallback.title + ": " + rest, detail: "Web", action: .website(url)))
             }
             let saved = skills.matches(for: trimmed, limit: 2).filter { "skill:" + $0.skill.id != aliased }
+            // A skill made for selected text, asked for by name, beats a one-off edit: "translate" may be yours.
+            if asksForEdit, let skill = saved.first?.skill.manifest, skill.selectionField != nil, skill.directArguments(for: trimmed, selected: true) != nil {
+                asksForEdit = false
+            }
             // Your own skill comes before the built-in way when it understood the words, not when it only shares one.
             let builtIn = command == nil && !isAnswered && aliasRow == nil
                 ? MacCommand.matches(trimmed, running: trimmed.contains(" ") ? catalog.runningNames : []) : []
@@ -1653,7 +1660,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         } else if !showsGrid, !showsClips, let row = results.selectedRow {
             let query = field.stringValue
             movedSelection = true
-            menu = .launcher(row, catalog: catalog, hide: hideNow, pick: { [weak self] review in
+            menu = .launcher(row, catalog: catalog, selection: selection?.text, hide: hideNow, pick: { [weak self] review in
                 self?.activate(row, query: query, review: review)
             })
         } else {
@@ -1714,17 +1721,18 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             return
         case .build(let request):
             missCandidate = nil
-            watch(SkillCenter.shared.build(request))
+            watch(SkillCenter.shared.build(request, selection: selection?.text))
             return
         case .skill(let id), .reviewChoice(let id):
             if let skill = SkillCenter.shared.skills.first(where: { $0.id == id }) {
+                let selected = selection?.text
                 hideNow()
                 if case .reviewChoice = row.action {
-                    ReviewWindowController.shared.show(skill: skill)
+                    ReviewWindowController.shared.show(skill: skill, selection: selected)
                 } else if let arguments = row.arguments, !arguments.isEmpty {
-                    SkillCenter.shared.launch(skill, arguments: arguments, review: review || NSEvent.modifierFlags.contains(.option))
+                    SkillCenter.shared.launch(skill, arguments: arguments, review: review || NSEvent.modifierFlags.contains(.option), selection: selected)
                 } else {
-                    SkillCenter.shared.launch(skill, request: row.arguments == nil ? query : "", review: review || NSEvent.modifierFlags.contains(.option))
+                    SkillCenter.shared.launch(skill, request: row.arguments == nil ? query : "", review: review || NSEvent.modifierFlags.contains(.option), selection: selected)
                 }
                 return
             }
@@ -1753,7 +1761,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             return
         case .mentionChange(let id, let rest):
             guard let skill = SkillCenter.shared.skills.first(where: { $0.id == id }) else { return }
-            watch(SkillCenter.shared.extend(skill, for: rest))
+            watch(SkillCenter.shared.extend(skill, for: rest, selection: selection?.text))
             return
         case .run(let text):
             CommandCenter.shared.run(text)
@@ -1842,6 +1850,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
     /// choice between two, or a build in the background.
     private func ask(for request: String) {
         let center = SkillCenter.shared
+        let selected = selection?.text
         let question = APIQuestion.wantsText(request)
         let matches = Connections.shared.matching(request)
         if question && !matches.isEmpty {
@@ -1855,7 +1864,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
                 hide()
                 AnswerWindowController.shared.ask(request)
             } else {
-                watch(center.build(request))
+                watch(center.build(request, selection: selected))
             }
             return
         }
@@ -1899,7 +1908,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
                     runsByItself = center.runIfTrusted(skill, arguments: arguments, confidence: confidence)
                 }
                 if !runsByItself {
-                    ReviewWindowController.shared.show(skill: skill, arguments: arguments, missing: missing)
+                    ReviewWindowController.shared.show(skill: skill, arguments: arguments, missing: missing, selection: selected)
                 }
             case .choose(let ids):
                 let choices = ids.compactMap { id in center.skills.first { $0.id == id } }
@@ -1913,10 +1922,10 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
                 layoutContent(listHeight: ResultsView.height(for: rows.count))
             case .extend(let id):
                 guard let skill = center.skills.first(where: { $0.id == id }) else { break }
-                let job = center.extend(skill, for: request)
+                let job = center.extend(skill, for: request, selection: selected)
                 if stillHere { watch(job) }
             case .build:
-                let job = center.build(request)
+                let job = center.build(request, selection: selected)
                 if stillHere { watch(job) }
             case .answer:
                 if stillHere { hide() }

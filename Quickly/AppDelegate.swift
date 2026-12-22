@@ -108,7 +108,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ItemShortcuts.shared.connect(launcher: hotkeys, emoji: emojiHotkeys, clipboard: clipboardHotkeys) { [weak self] target in
             self?.launcher.hideNow()
             switch target {
-            case .skill(let skill): SkillCenter.shared.launch(skill)
+            case .skill(let skill):
+                // A shortcut works on what's selected too, without opening the launcher.
+                guard skill.manifest.selectionField != nil, TextSelection.isEnabled, let app = TextSelection.source else {
+                    return SkillCenter.shared.launch(skill)
+                }
+                TextSelection.read(from: app) { SkillCenter.shared.launch(skill, selection: $0?.text) }
             case .app(let item): self?.catalog.open(item, query: "")
             case .mac(let command): MacControl.shared.perform(command)
             }

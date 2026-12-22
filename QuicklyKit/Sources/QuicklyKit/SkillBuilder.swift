@@ -103,6 +103,15 @@ public enum SkillBuilder {
         """
     }
 
+    /// Added to a build that was asked for with text selected. The text itself is never sent.
+    public static let selectionNote = """
+
+
+        Some text is selected in the app in front. You can't see it, and don't ask for it. If the request is about that \
+        text ("this", "the selected text", or something that needs words the request doesn't give), take it in a required \
+        plain string parameter with context "selection", and Quickly fills it in. Otherwise ignore this.
+        """
+
     public static func extendPrompt(request: String, skill: SkillManifest) -> String {
         """
         The user has a saved skill, "\(skill.title)", that nearly does what they just asked, but not quite. Its files \
@@ -258,7 +267,8 @@ public enum SkillBuilder {
       Use remember:true only when requested on a number, duration, enum, boolean or color.
     - For data from this Mac, add a required parameter without a default and set context on it. Use "finder"
       on file, folder or files, "frontApp" on app (bundle id), "selection", "clipboard" or "browserURL" on
-      plain string. Quickly asks the user to fill the field on the review card. Leave these arguments out of
+      plain string. Quickly fills "selection" from the app in front when text is selected there, and otherwise asks
+      the user to fill the field on the review card. Text can be up to 10,000 bytes, with line breaks. Leave these arguments out of
       the build report. Never read this data yourself, embed examples of private data or fetch it in the script.
     - summaryTemplate is the sentence shown before a run, with {name} for each parameter. Write it so it reads well with the labels.
     - examples: four to eight things a person might type that should lead to this skill, with different values and wording.

@@ -5,10 +5,19 @@ import CoreFoundation
 /// then selects fields using their names and types. Quickly resolves values,
 /// account IDs and arithmetic locally. No generated code runs.
 public enum APIQuestion {
+    private static let makes: Set<String> = ["build", "create", "make", "design", "pin", "open", "customize", "generate"]
+    private static let things: Set<String> = ["panel", "widget", "skill", "chart", "dashboard", "interface", "ui"]
+    private static let asks = [["tell", "me"], ["check"], ["look", "up"], ["find"], ["give", "me"], ["show", "me"]]
+
+    /// Asked on every keystroke, so it compares words. The same rules as
+    /// regular expressions took a quarter of the time a search takes.
     public static func wantsText(_ question: String) -> Bool {
         let text = question.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
-        if text.contains(/\b(build|create|make|design|pin|open|customize|generate)\b.*\b(panel|widget|skill|chart|dashboard|interface|ui)\b/) { return false }
-        if text.contains(/^(can|could|would) you (tell me|check|look up|find|give me|show me)\b/) { return true }
+        let words = text.split { !$0.isLetter && !$0.isNumber && $0 != "_" && $0 != "'" && $0 != "’" }.map(String.init)
+        // "Make … a chart" wants a thing, however it's phrased.
+        if let made = words.firstIndex(where: makes.contains), words[(made + 1)...].contains(where: things.contains) { return false }
+        if words.count >= 3, ["can", "could", "would"].contains(words[0]), words[1] == "you",
+           asks.contains(where: { words.dropFirst(2).starts(with: $0) }) { return true }
         return SkillRouter.isQuestion(text)
     }
 
