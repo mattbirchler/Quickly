@@ -350,6 +350,7 @@ extension LauncherRow {
     var shortcutID: String? {
         switch action {
         case .skill(let id), .reviewChoice(let id): id
+        case .mac(let command): command.id
         default: pinID
         }
     }

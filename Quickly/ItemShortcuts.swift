@@ -19,17 +19,20 @@ final class ItemShortcuts {
     enum Target {
         case skill(Skill)
         case app(SearchItem)
+        case mac(MacCommand)
         var title: String {
             switch self {
             case .skill(let skill): skill.manifest.title
             case .app(let app): app.title
+            case .mac(let command): command.title
             }
         }
     }
     private var invoke: ((Target) -> Void)?
     private var skills: [String: Target] = [:]
     private var apps: [String: Target] = [:]
-    private func target(_ id: String) -> Target? { skills[id] ?? apps[id] }
+    private let commands = Dictionary(uniqueKeysWithValues: MacCommand.fixed.compactMap { command in command.id.map { ($0, Target.mac(command)) } })
+    private func target(_ id: String) -> Target? { skills[id] ?? apps[id] ?? commands[id] }
     private var registrations: [String: Hotkey] = [:]
     private var held: Set<String> = []
     private(set) var recording = false

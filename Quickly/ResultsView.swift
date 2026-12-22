@@ -50,6 +50,8 @@ struct LauncherRow {
         case answer(String, String)
         case activity(String?)
         case command(LauncherCommand)
+        /// Something Quickly does to this Mac itself: lock, volume, Wi-Fi.
+        case mac(MacCommand)
         case connections(String)
         case widget(UUID)
         case theme(String)

@@ -100,6 +100,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             switch target {
             case .skill(let skill): SkillCenter.shared.launch(skill)
             case .app(let item): self?.catalog.open(item, query: "")
+            case .mac(let command): MacControl.shared.perform(command)
             }
         }
         settings = SettingsWindowController(launcher: launcher, hotkeys: hotkeys, emojiHotkeys: emojiHotkeys, emoji: emoji)

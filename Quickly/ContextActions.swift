@@ -96,6 +96,9 @@ extension ActionList {
         case .command(let command):
             menu.add(command.rawValue, command.symbol) { pick(false) }
             menu.add("Settings", "gearshape") { (NSApp.delegate as? AppDelegate)?.showPreferences(home: false) }
+        case .mac(let command):
+            menu.add(command.title, command.symbol) { pick(false) }
+            if let id = command.id { menu.shortcut(id) }
         case .note:
             return .general(hide: hide)
         }

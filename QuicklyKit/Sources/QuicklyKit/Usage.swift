@@ -23,6 +23,7 @@ public enum Metric: String, CaseIterable, Codable, Sendable {
     case dictation
     case terminalCommand
     case themeApplied
+    case macCommand
 
     case skillRun
     case skillRequested
@@ -41,7 +42,7 @@ public enum Metric: String, CaseIterable, Codable, Sendable {
         switch self {
         case .launcherOpened, .emojiPickerOpened, .actionMenuOpened, .searchMiss, .exampleTried: .launcher
         case .appOpened, .settingsPaneOpened, .fileOpened, .websiteOpened, .spotlightSearch: .opened
-        case .calculation, .emojiPicked, .dictation, .terminalCommand, .themeApplied: .tools
+        case .calculation, .emojiPicked, .dictation, .terminalCommand, .themeApplied, .macCommand: .tools
         case .skillRun, .skillRequested, .skillSaved, .claudeAsked, .apiQuestion: .skills
         }
     }
@@ -64,6 +65,7 @@ public enum Metric: String, CaseIterable, Codable, Sendable {
         case .dictation: "Dictations"
         case .terminalCommand: "Terminal commands"
         case .themeApplied: "Themes applied"
+        case .macCommand: "Mac commands"
         case .skillRun: "Skills run"
         case .skillRequested: "Skills requested"
         case .skillSaved: "Skills saved"
@@ -81,6 +83,7 @@ public enum Metric: String, CaseIterable, Codable, Sendable {
         case .skillRun: "Top skills"
         case .emojiPicked: "Top emoji"
         case .settingsPaneOpened: "Top settings panes"
+        case .macCommand: "Top Mac commands"
         default: nil
         }
     }

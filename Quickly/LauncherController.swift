@@ -818,7 +818,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             }
             if offer == nil, caretIsAtEnd {
                 switch row.action {
-                case .open, .command, .skill:
+                case .open, .command, .skill, .mac:
                     if row.arguments?.isEmpty ?? true, let rest = FieldSense.completion(of: query, with: row.title) { offer = .finish(rest) }
                 case .copy:
                     if Calculator.answer(for: query) != nil { offer = .answer((query.hasSuffix(" ") ? "" : " ") + "= " + row.title) }
@@ -1107,6 +1107,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             for command in CommandCenter.shared.running.prefix(3) {
                 rows.append(LauncherRow(icon: .symbol("terminal"), title: command.text, detail: "Running, ↩ stops", action: .stopCommand(command.id)))
             }
+            if let awake = MacControl.shared.awakeRow { rows.append(awake) }
             rows += HomeStore.shared.rows(catalog: catalog, skills: skills.skills)
             if isVisible {
                 for row in rows {
@@ -1214,9 +1215,20 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
                 rows.append(LauncherRow(icon: .symbol("globe"), title: fallback.title + ": " + rest, detail: "Web", action: .website(url)))
             }
             let saved = skills.matches(for: trimmed, limit: 2).filter { "skill:" + $0.skill.id != aliased }
-            let reserve = offerConnections ? 1 : 0
+            // Your own skill for something comes before the built-in way.
+            let builtIn = command == nil && !isAnswered && aliasRow == nil
+                ? MacCommand.matches(trimmed, running: trimmed.contains(" ") ? catalog.runningNames : []) : []
+            let macIsPick = builtIn.first?.isExact == true && saved.isEmpty
+            func addBuiltIn() {
+                for match in builtIn {
+                    rows.append(LauncherRow(icon: .symbol(match.command.symbol), title: match.command.title, detail: "Mac", action: .mac(match.command)))
+                }
+            }
+            let reserve = (offerConnections ? 1 : 0) + builtIn.count
             let hits = catalog.search(trimmed, limit: max(0, Self.maxRows - rows.count - 3 - saved.count - reserve))
                 .filter { $0.item.id != aliased }
+            let macRow = rows.count
+            if macIsPick { addBuiltIn() }
             for hit in hits {
                 rows.append(LauncherRow(icon: hit.item.iconPath.map { .file($0) } ?? .symbol("app.dashed"),
                                         title: hit.item.title, matches: hit.titleMatches,
@@ -1230,6 +1242,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
                                         action: .skill(skill.id), arguments: inline?.arguments,
                                         said: .init(request: trimmed, spans: inline?.spans ?? [])))
             }
+            if !macIsPick { addBuiltIn() }
             if "skills".hasPrefix(trimmed.lowercased()), trimmed.count >= 3 {
                 rows.append(LauncherRow(icon: .symbol("bolt.horizontal.fill"), title: "Skills", detail: "Browse and edit", action: .skills))
             }
@@ -1237,7 +1250,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             files.stop()
             let found: [FileHit] = []
             let filesRow = LauncherRow(icon: .symbol("folder"), title: "Search Files", detail: "/", action: .files(trimmed))
-            let nothingHere = hits.isEmpty && saved.isEmpty && found.isEmpty && aliasRow == nil && command == nil && !isAnswered
+            let nothingHere = hits.isEmpty && saved.isEmpty && found.isEmpty && aliasRow == nil && command == nil && !isAnswered && builtIn.isEmpty
             if nothingHere {
                 // Nothing on this Mac answers to it: offer the other places to look, in the user's order.
                 missCandidate = trimmed
@@ -1262,7 +1275,10 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             }
             // A sentence is a request, not an app's name. So is anything no app matches.
             let words = trimmed.split(separator: " ").count
-            if command == nil, !isAnswered, words >= 3 || (question && !matches.isEmpty) || (hits.isEmpty && saved.isEmpty && found.isEmpty) {
+            if macIsPick {
+                selected = macRow
+            } else if command == nil, !isAnswered, words >= 3 || (question && !matches.isEmpty)
+                        || (hits.isEmpty && saved.isEmpty && found.isEmpty && builtIn.isEmpty) {
                 selected = saved.isEmpty || question || !matches.isEmpty ? rows.count - 1 : firstSkill
                 // A request is being typed: have the on-device model loaded
                 // by the time Return is pressed.
@@ -1276,7 +1292,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             }
             // Keep Ask available for arbitrary custom builds. Never displace
             // a saved match, alias, app, or explicit local command.
-            if trimmed.count >= 5, !browse, command == nil, !isAnswered, aliasRow == nil,
+            if trimmed.count >= 5, !browse, command == nil, !isAnswered, aliasRow == nil, !macIsPick,
                let kind = PanelDraft.suggestion(for: trimmed) {
                 let row = LauncherRow(icon: .symbol("rectangle.badge.plus"),
                                       title: "Create a " + kind.rawValue + " panel…", detail: "Edit & preview",
@@ -1532,6 +1548,10 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         case .command(let command):
             hideNow()
             command.perform()
+            return
+        case .mac(let command):
+            hideNow()
+            MacControl.shared.perform(command)
             return
         case .activity(let id):
             hideNow()
