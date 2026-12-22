@@ -1234,10 +1234,10 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
                 rows.append(LauncherRow(icon: .symbol("globe"), title: fallback.title + ": " + rest, detail: "Web", action: .website(url)))
             }
             let saved = skills.matches(for: trimmed, limit: 2).filter { "skill:" + $0.skill.id != aliased }
-            // Your own skill for something comes before the built-in way.
+            // Your own skill comes before the built-in way when it understood the words, not when it only shares one.
             let builtIn = command == nil && !isAnswered && aliasRow == nil
                 ? MacCommand.matches(trimmed, running: trimmed.contains(" ") ? catalog.runningNames : []) : []
-            let macIsPick = builtIn.first?.isExact == true && saved.isEmpty
+            let macIsPick = builtIn.first?.isExact == true && saved.allSatisfy { $0.inline == nil }
             func addBuiltIn() {
                 for match in builtIn {
                     rows.append(LauncherRow(icon: .symbol(match.command.symbol), title: match.command.title, detail: "Mac", action: .mac(match.command)))
@@ -1916,6 +1916,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
     }
 
     var rowTitles: [String] { results.rows.map(\.title) }
+    var selectedTitle: String { results.selectedRow?.title ?? "" }
     var windowNumber: Int { panel.windowNumber }
 }
 

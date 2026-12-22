@@ -112,6 +112,18 @@ enum DebugCommands {
             let title = ((try? String(contentsOf: folder.appendingPathComponent("type.txt"), encoding: .utf8)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             ActionMenu.shared.choose(titled: title)
         }
+        listen("welcome") {
+            (NSApp.delegate as? AppDelegate)?.showWelcome()
+            try? String(WelcomeWindowController.shared.windowNumber).write(to: folder.appendingPathComponent("window.txt"), atomically: true, encoding: .utf8)
+        }
+        // Every row for each line of type.txt, written to the log.
+        listen("rows") {
+            let text = (try? String(contentsOf: folder.appendingPathComponent("type.txt"), encoding: .utf8)) ?? ""
+            for line in text.split(whereSeparator: \.isNewline).map(String.init) {
+                launcher.simulateTyping(line)
+                log("rows “\(line)”: " + launcher.rowTitles.joined(separator: " | ") + " -> " + launcher.selectedTitle)
+            }
+        }
         listen("toggle") { launcher.toggle() }
         listen("show") { launcher.show() }
         listen("emoji") { launcher.show(.emoji) }

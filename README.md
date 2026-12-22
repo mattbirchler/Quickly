@@ -8,6 +8,11 @@ What works today:
 
 - **What It Does.** The first page of Settings lists every feature in plain words. Click an example to open Quickly with it typed. Nothing runs until you press Return. When you add a feature, add it to `GuideSettings.swift`.
 - **Launcher.** Apps, System Settings panes, math, unit conversion, and files by name. Option-Space opens it. Veil uses an opaque surface in light and dark mode. A new prompt appears each time the launcher opens, with all 12 phrases shown before any repeat.
+- **Welcome.** A new install opens with the shortcut to try, Accessibility, opening at login and three examples. See it again with **Show Welcome** on the first page of Settings.
+- **Mac commands.** Lock, sleep, empty the Trash, volume, Wi-Fi, dark mode, keep awake, screenshots and quitting an app, with no skill or Claude involved.
+- **Windows.** Move the front window to a half of the screen, maximize it, center it, or send it to the next display.
+- **Quick answers.** Math, units, time zones, dates and currency.
+- **Your day.** Type `today`, `tomorrow`, `this week` or `next meeting`. Return joins a call that's about to start.
 - **Launcher history.** Press ↑ on the first result or an empty launcher to recall an earlier entry. Keep pressing ↑ for older entries, or ↓ for newer ones and your original draft. Edit the text or press Return to use it. Quickly keeps the last 50 distinct submissions on this Mac. Clear history or turn it off in **Settings → General → Launcher history**.
 - **Dictation.** Hold Space after pressing Option-Space, speak, then release Space. If you change your launcher shortcut, hold that shortcut instead. For hands-free dictation, click the microphone or press Command-D in Quickly, then repeat to finish. Escape cancels. A preview appears as you speak, and slides along to keep your latest words in view. The final text replaces the selection in one edit and waits for you to pick a result.
 - **Appearance.** Settings → General follows the system by default. Monochrome is the default theme. Type `theme` to customize Quickly or preview a new design with `theme warm paper with serif type`.
@@ -50,6 +55,25 @@ Press **⌘K** or click the ⌘K button to see actions for the selected result. 
 - Files, web pages, events, emoji, answers, running panels, review cards, and Activity entries offer their own actions. With nothing selected, ⌘K shows Quickly commands.
 
 Type **quit** or **restart** and press Return on **Quit Quickly** or **Restart Quickly**. Both commands are local to the app. Quickly asks first if it would interrupt a running skill, panel, or build.
+
+## Mac commands and windows
+
+Type what you want: "lock", "volume 30", "turn off wifi", "keep my mac awake for 2 hours", "take a screenshot", "quit slack", "left half", "next display". Press **⌘K** on a command and choose **Set Keyboard Shortcut** to run it from anywhere. Commands that depend on what you typed, like a volume level, can't have one.
+
+- Quickly only claims a request when a command does all of it. "Sleep in 20 minutes" still goes to a skill, and your own skill comes first when it understands the words.
+- Emptying the Trash always asks first. Keeping the Mac awake shows on Home until it ends, and stops when Quickly quits.
+- Windows need Accessibility. Screenshots need Screen Recording and go where ⇧⌘3 saves them. Dark mode and the Trash ask for Automation the first time.
+- Commands live in `MacCommand` and window positions in `WindowMove`, both in QuicklyKit. A command's `id` is saved with its shortcut, so don't rename one.
+
+## Quick answers
+
+- **Time zones.** "time in tokyo", "3pm est to pst". "3pm London" is 3 PM there. "3pm in London" converts 3 PM here.
+- **Dates.** "days until march 1", "weeks since june 3", "45 days from today", "what day is july 4".
+- **Currency.** "20 usd in eur", "$20 in yen", or "20 eur" for your own currency. Rates are the European Central Bank's daily ones, from [frankfurter.dev](https://frankfurter.dev). Quickly fetches the whole table the first time you type a conversion, then at most twice a day, so the amounts and currencies you type never leave this Mac.
+
+## Calendar
+
+Type `today`, `tomorrow`, `this week` or `next meeting`. The first time, Quickly asks for Calendar access, and it only reads. Events you declined are left out. From ten minutes before a call until it ends, Return joins it. At other times Return shows the details, and **⌘K** has **Join Meeting**. The same goes for events on Home. Quickly only offers to join links to services it knows, such as Zoom, Meet, Teams, Webex and FaceTime.
 
 ## Search
 
@@ -146,7 +170,7 @@ Pins take priority, then sections fill in order. Each item appears once. Empty s
 
 - **Running apps** shows open apps in launch order. **Frequent skills** ranks by recorded runs, starting with available Activity history. Runs with private inputs do not count.
 - **Recently added** can filter by age. **Modified files** shows files directly inside one folder. Choose a time window and optionally enter extensions like `md, pdf`.
-- **Upcoming events** shows events starting within the next 1, 3, 7 or 14 days. Click **Allow Calendar access** in the section editor. Quickly requests the macOS full-access permission needed to read events and makes no calendar edits. Open an item to see details.
+- **Upcoming events** shows events starting within the next 1, 3, 7 or 14 days. Click **Allow Calendar access** in the section editor. Quickly requests the macOS full-access permission needed to read events and makes no calendar edits. Open an item to see details, or to join a call that's about to start.
 - **Recent websites** reads a browser history database you explicitly select. Choose Safari’s `History.db`, a Chromium profile’s `History`, or Firefox’s `places.sqlite`. In the picker press ⇧⌘G to enter a folder path. Browser and macOS privacy settings can restrict access. Quickly shows the latest web page per host from recent visits and does not fetch favicons or send history to Claude. Selecting a result opens its URL.
 
 The folder and browser database locations are saved locally. Home reads those sources in the background and keeps results in memory. Remove a section to stop showing it. Items on Home are visible to anyone looking at the screen.

@@ -100,6 +100,7 @@ struct GuideSettings: View {
             Text("Press this in any app to open Quickly. It all starts there.")
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
+            Button("Show Welcome") { (NSApp.delegate as? AppDelegate)?.showWelcome() }.fixedSize()
         }
         .groupPanel()
         ForEach(groups, id: \.title) { group in
