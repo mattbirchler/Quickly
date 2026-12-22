@@ -17,13 +17,15 @@ public enum MacCommand: Hashable, Sendable {
     case screenshot(Shot)
     /// The name of a running app.
     case quitApp(String)
+    /// Moves the front window.
+    case window(WindowMove)
 
     /// The ones with nothing to fill in, in the order they're offered.
     public static let fixed: [MacCommand] = [
         .lock, .sleep, .emptyTrash, .volumeUp, .volumeDown, .mute, .unmute, .darkMode, .lightMode, .toggleAppearance,
         .wifi(true), .wifi(false), .keepAwake(minutes: nil), .allowSleep,
         .screenshot(.screen), .screenshot(.window), .screenshot(.selection),
-    ]
+    ] + WindowMove.allCases.map(MacCommand.window)
 
     public var title: String {
         switch self {
@@ -46,6 +48,7 @@ public enum MacCommand: Hashable, Sendable {
         case .screenshot(.window): "Screenshot a Window"
         case .screenshot(.selection): "Screenshot a Selection"
         case .quitApp(let name): "Quit \(name)"
+        case .window(let move): move.title
         }
     }
 
@@ -67,6 +70,7 @@ public enum MacCommand: Hashable, Sendable {
         case .screenshot(.window): "macwindow"
         case .screenshot(.selection): "rectangle.dashed"
         case .quitApp: "power"
+        case .window(let move): move.symbol
         }
     }
 
@@ -88,6 +92,7 @@ public enum MacCommand: Hashable, Sendable {
         case .keepAwake(nil): "mac:keep-awake"
         case .allowSleep: "mac:allow-sleep"
         case .screenshot(let shot): "mac:screenshot-" + shot.rawValue
+        case .window(let move): "window:" + move.rawValue
         case .volume, .keepAwake, .quitApp: nil
         }
     }
@@ -122,6 +127,7 @@ public enum MacCommand: Hashable, Sendable {
         case .screenshot(.screen): ["screenshot", "take screenshot", "take a screenshot", "screenshot screen"]
         case .screenshot(.window): ["screenshot window", "screenshot a window", "take a screenshot of window", "take a screenshot of a window"]
         case .screenshot(.selection): ["screenshot selection", "screenshot a selection", "capture selection", "take a screenshot of a selection"]
+        case .window(let move): move.phrases
         case .volume, .quitApp: []
         }
     }
@@ -133,6 +139,7 @@ public enum MacCommand: Hashable, Sendable {
         case .volumeUp, .volumeDown: ["sound"]
         case .keepAwake: ["awake"]
         case .toggleAppearance: ["appearance"]
+        case .window: ["move window"]
         default: []
         }
     }

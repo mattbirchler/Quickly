@@ -14,6 +14,7 @@ final class MacControl {
     private var awakeTimer: Timer?
 
     func perform(_ command: MacCommand) {
+        if case .window(let move) = command { return moveWindow(move) }
         Usage.record(.macCommand, item: command.usageName)
         switch command {
         case .lock: lock()
@@ -31,6 +32,7 @@ final class MacControl {
         case .keepAwake(let minutes): keepAwake(minutes)
         case .allowSleep: allowSleep()
         case .screenshot(let shot): screenshot(shot)
+        case .window: break
         case .quitApp(let name):
             guard let app = NSWorkspace.shared.runningApplications.first(where: { $0.activationPolicy == .regular && $0.localizedName == name }),
                   app.terminate() else { return say("Couldn’t quit \(name)", symbol: "exclamationmark.triangle") }
@@ -137,6 +139,18 @@ final class MacControl {
             say(on ? "Wi-Fi is on" : "Wi-Fi is off", symbol: on ? "wifi" : "wifi.slash")
         } catch {
             say("Couldn’t change Wi-Fi", error.localizedDescription, symbol: "exclamationmark.triangle")
+        }
+    }
+
+    private func moveWindow(_ move: WindowMove) {
+        do {
+            try WindowMover.perform(move)
+            Usage.record(.windowMoved)
+        } catch .notAllowed {
+            say(WindowMover.Problem.notAllowed.text, "Turn it on under Accessibility, then try again.", symbol: "hand.raised",
+                action: .init(label: "Open Settings", handler: Paster.openAccessibilitySettings))
+        } catch {
+            say(error.text, symbol: "macwindow")
         }
     }
 

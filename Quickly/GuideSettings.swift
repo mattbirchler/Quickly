@@ -47,6 +47,9 @@ struct GuideSettings: View {
                       detail: "Select an app or skill and press ⌘K to add keys or a short name.", action: .type("notes"))
             ]),
             ("Get jobs done", [
+                Entry(symbol: "rectangle.lefthalf.filled", title: "Move windows",
+                      detail: "Halves, maximize, center or the next display. Select one and press ⌘K to give it a shortcut.",
+                      action: .type("left half")),
                 Entry(symbol: "switch.2", title: "Control your Mac",
                       detail: "Lock, sleep, volume, Wi-Fi, dark mode, screenshots and more. Select one and press ⌘K to give it a shortcut.",
                       action: .type("volume 30")),
