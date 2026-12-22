@@ -17,12 +17,16 @@ public enum Metric: String, CaseIterable, Codable, Sendable {
     case fileOpened
     case websiteOpened
     case spotlightSearch
+    case eventOpened
+    case meetingJoined
 
     case calculation
     case emojiPicked
     case dictation
     case terminalCommand
     case themeApplied
+    case macCommand
+    case windowMoved
 
     case skillRun
     case skillRequested
@@ -40,8 +44,8 @@ public enum Metric: String, CaseIterable, Codable, Sendable {
     public var group: Group {
         switch self {
         case .launcherOpened, .emojiPickerOpened, .actionMenuOpened, .searchMiss, .exampleTried: .launcher
-        case .appOpened, .settingsPaneOpened, .fileOpened, .websiteOpened, .spotlightSearch: .opened
-        case .calculation, .emojiPicked, .dictation, .terminalCommand, .themeApplied: .tools
+        case .appOpened, .settingsPaneOpened, .fileOpened, .websiteOpened, .spotlightSearch, .eventOpened, .meetingJoined: .opened
+        case .calculation, .emojiPicked, .dictation, .terminalCommand, .themeApplied, .macCommand, .windowMoved: .tools
         case .skillRun, .skillRequested, .skillSaved, .claudeAsked, .apiQuestion: .skills
         }
     }
@@ -59,11 +63,15 @@ public enum Metric: String, CaseIterable, Codable, Sendable {
         case .fileOpened: "Files opened"
         case .websiteOpened: "Web pages and searches"
         case .spotlightSearch: "Spotlight searches"
+        case .eventOpened: "Calendar events opened"
+        case .meetingJoined: "Meetings joined"
         case .calculation: "Answers copied"
         case .emojiPicked: "Emoji picked"
         case .dictation: "Dictations"
         case .terminalCommand: "Terminal commands"
         case .themeApplied: "Themes applied"
+        case .macCommand: "Mac commands"
+        case .windowMoved: "Windows moved"
         case .skillRun: "Skills run"
         case .skillRequested: "Skills requested"
         case .skillSaved: "Skills saved"
@@ -81,6 +89,7 @@ public enum Metric: String, CaseIterable, Codable, Sendable {
         case .skillRun: "Top skills"
         case .emojiPicked: "Top emoji"
         case .settingsPaneOpened: "Top settings panes"
+        case .macCommand: "Top Mac commands"
         default: nil
         }
     }

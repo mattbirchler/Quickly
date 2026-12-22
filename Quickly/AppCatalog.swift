@@ -44,6 +44,12 @@ final class AppCatalog {
         return NSWorkspace.shared.runningApplications.first { $0.bundleURL == item.url && !$0.isTerminated }
     }
 
+    /// Apps that can be quit by name. Quickly has its own command for
+    /// itself, and quitting Finder takes the desktop with it.
+    var runningNames: [String] {
+        running.values.filter { $0.processIdentifier != getpid() && $0.bundleIdentifier != "com.apple.finder" }.compactMap(\.localizedName)
+    }
+
     // MARK: Opening
 
     func open(_ item: SearchItem, query: String) {

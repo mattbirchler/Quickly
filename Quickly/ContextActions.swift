@@ -51,8 +51,10 @@ extension ActionList {
         case .website(let url):
             menu.add("Open Website", "globe") { pick(false) }
             menu.add("Copy URL", "link") { copy(url.absoluteString); hide() }
-        case .event:
-            menu.add("Open Event", "calendar") { pick(false) }
+        case .event(let event):
+            if event.meeting != nil { menu.add("Join Meeting", "video") { hide(); event.join() } }
+            menu.add("Show Details", "calendar") { hide(); event.show(); Usage.record(.eventOpened) }
+            if let link = event.meeting { menu.add("Copy Meeting Link", "link") { copy(link.absoluteString); hide() } }
             menu.add("Copy Event Title", "doc.on.doc") { copy(row.title); hide() }
         case .copy:
             menu.add("Copy Result", "equal.circle") { pick(false) }
@@ -68,7 +70,7 @@ extension ActionList {
         case .ask(let text):
             menu.add(row.title, "arrow.turn.down.left") { pick(false) }
             menu.add("Create a Panel…", "rectangle.badge.plus") { hide(); PanelEditor.show(request: text) }
-        case .compose, .files, .mention, .mentionRun, .mentionChange, .spotlight, .build, .theme, .skills, .health, .usage, .watchBuild, .answer:
+        case .compose, .files, .mention, .mentionRun, .mentionChange, .spotlight, .build, .theme, .skills, .health, .usage, .watchBuild, .answer, .calendarAccess:
             menu.add(row.title, "arrow.turn.down.left") { pick(false) }
         case .run(let text):
             menu.add("Run Command", "play") { pick(false) }
@@ -96,6 +98,9 @@ extension ActionList {
         case .command(let command):
             menu.add(command.rawValue, command.symbol) { pick(false) }
             menu.add("Settings", "gearshape") { (NSApp.delegate as? AppDelegate)?.showPreferences(home: false) }
+        case .mac(let command):
+            menu.add(command.title, command.symbol) { pick(false) }
+            if let id = command.id { menu.shortcut(id) }
         case .note:
             return .general(hide: hide)
         }

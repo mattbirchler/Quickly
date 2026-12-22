@@ -125,6 +125,9 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         panel.onQuickPick = { [weak self] in self?.pickRow($0) }
         panel.onAsk = { [weak self] in self?.ask() }
         files.onResults = { [weak self] in self?.filesArrived() }
+        AgendaStore.shared.onChange = { [weak self] in self?.agendaArrived() }
+        CurrencyStore.shared.prepare()
+        CurrencyStore.shared.onChange = { [weak self] in self?.ratesArrived() }
         panel.onPin = { [weak self] in
             guard let self, !showsGrid else { return }
             togglePin(at: results.selection)
@@ -374,6 +377,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         showStarted = time
         hideGeneration += 1
         if mode == .launcher {
+            AgendaStore.shared.reset()
             HomeStore.shared.beginSession()
             prompts.advance()
         }
@@ -818,7 +822,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             }
             if offer == nil, caretIsAtEnd {
                 switch row.action {
-                case .open, .command, .skill:
+                case .open, .command, .skill, .mac:
                     if row.arguments?.isEmpty ?? true, let rest = FieldSense.completion(of: query, with: row.title) { offer = .finish(rest) }
                 case .copy:
                     if Calculator.answer(for: query) != nil { offer = .answer((query.hasSuffix(" ") ? "" : " ") + "= " + row.title) }
@@ -1107,6 +1111,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             for command in CommandCenter.shared.running.prefix(3) {
                 rows.append(LauncherRow(icon: .symbol("terminal"), title: command.text, detail: "Running, ↩ stops", action: .stopCommand(command.id)))
             }
+            if let awake = MacControl.shared.awakeRow { rows.append(awake) }
             rows += HomeStore.shared.rows(catalog: catalog, skills: skills.skills)
             if isVisible {
                 for row in rows {
@@ -1128,6 +1133,18 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
                                         detail: "Watch build", action: .activity(job.id)))
             }
             rows.append(LauncherRow(icon: .symbol("clock"), title: "Activity", detail: "Builds and runs", action: .activity(nil)))
+            for hit in catalog.search(trimmed, limit: Self.maxRows - rows.count - 1) {
+                rows.append(LauncherRow(icon: hit.item.iconPath.map { .file($0) } ?? .symbol("app.dashed"),
+                                        title: hit.item.title, matches: hit.titleMatches, isRunning: catalog.isRunning(hit.item), action: .open(hit.item)))
+            }
+            rows.append(LauncherRow(icon: .symbol("magnifyingglass"), title: "Search with Spotlight",
+                                    detail: "Files", action: .spotlight(trimmed)))
+        } else if let agenda = AgendaRequest(trimmed), AliasStore.shared.aliases.resolve(trimmed) == nil {
+            files.stop()
+            rows = AgendaStore.shared.rows(for: agenda, limit: 5)
+            for (skill, _) in skills.matches(for: trimmed, limit: 1) {
+                rows.append(LauncherRow(icon: .symbol("bolt.fill"), title: skill.manifest.title, detail: "Skill", action: .skill(skill.id)))
+            }
             for hit in catalog.search(trimmed, limit: Self.maxRows - rows.count - 1) {
                 rows.append(LauncherRow(icon: hit.item.iconPath.map { .file($0) } ?? .symbol("app.dashed"),
                                         title: hit.item.title, matches: hit.titleMatches, isRunning: catalog.isRunning(hit.item), action: .open(hit.item)))
@@ -1177,10 +1194,13 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
                                         detail: "Quickly", action: .command(command)))
             }
             var isAnswered = false
-            if let answer = Calculator.answer(for: trimmed) {
+            if let answer = Calculator.answer(for: trimmed) ?? TimeAnswer.answer(for: trimmed) {
                 isAnswered = true
                 rows.append(LauncherRow(icon: .symbol("equal.circle.fill"), title: answer.display,
                                         detail: "Copy", action: .copy(answer.copyable)))
+            } else if let request = CurrencyRequest(trimmed) {
+                isAnswered = true
+                rows.append(CurrencyStore.shared.row(for: request))
             }
             let connections = Connections.shared
             let matches = connections.matching(trimmed)
@@ -1214,9 +1234,20 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
                 rows.append(LauncherRow(icon: .symbol("globe"), title: fallback.title + ": " + rest, detail: "Web", action: .website(url)))
             }
             let saved = skills.matches(for: trimmed, limit: 2).filter { "skill:" + $0.skill.id != aliased }
-            let reserve = offerConnections ? 1 : 0
+            // Your own skill comes before the built-in way when it understood the words, not when it only shares one.
+            let builtIn = command == nil && !isAnswered && aliasRow == nil
+                ? MacCommand.matches(trimmed, running: trimmed.contains(" ") ? catalog.runningNames : []) : []
+            let macIsPick = builtIn.first?.isExact == true && saved.allSatisfy { $0.inline == nil }
+            func addBuiltIn() {
+                for match in builtIn {
+                    rows.append(LauncherRow(icon: .symbol(match.command.symbol), title: match.command.title, detail: "Mac", action: .mac(match.command)))
+                }
+            }
+            let reserve = (offerConnections ? 1 : 0) + builtIn.count
             let hits = catalog.search(trimmed, limit: max(0, Self.maxRows - rows.count - 3 - saved.count - reserve))
                 .filter { $0.item.id != aliased }
+            let macRow = rows.count
+            if macIsPick { addBuiltIn() }
             for hit in hits {
                 rows.append(LauncherRow(icon: hit.item.iconPath.map { .file($0) } ?? .symbol("app.dashed"),
                                         title: hit.item.title, matches: hit.titleMatches,
@@ -1230,6 +1261,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
                                         action: .skill(skill.id), arguments: inline?.arguments,
                                         said: .init(request: trimmed, spans: inline?.spans ?? [])))
             }
+            if !macIsPick { addBuiltIn() }
             if "skills".hasPrefix(trimmed.lowercased()), trimmed.count >= 3 {
                 rows.append(LauncherRow(icon: .symbol("bolt.horizontal.fill"), title: "Skills", detail: "Browse and edit", action: .skills))
             }
@@ -1237,7 +1269,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             files.stop()
             let found: [FileHit] = []
             let filesRow = LauncherRow(icon: .symbol("folder"), title: "Search Files", detail: "/", action: .files(trimmed))
-            let nothingHere = hits.isEmpty && saved.isEmpty && found.isEmpty && aliasRow == nil && command == nil && !isAnswered
+            let nothingHere = hits.isEmpty && saved.isEmpty && found.isEmpty && aliasRow == nil && command == nil && !isAnswered && builtIn.isEmpty
             if nothingHere {
                 // Nothing on this Mac answers to it: offer the other places to look, in the user's order.
                 missCandidate = trimmed
@@ -1262,7 +1294,10 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             }
             // A sentence is a request, not an app's name. So is anything no app matches.
             let words = trimmed.split(separator: " ").count
-            if command == nil, !isAnswered, words >= 3 || (question && !matches.isEmpty) || (hits.isEmpty && saved.isEmpty && found.isEmpty) {
+            if macIsPick {
+                selected = macRow
+            } else if command == nil, !isAnswered, words >= 3 || (question && !matches.isEmpty)
+                        || (hits.isEmpty && saved.isEmpty && found.isEmpty && builtIn.isEmpty) {
                 selected = saved.isEmpty || question || !matches.isEmpty ? rows.count - 1 : firstSkill
                 // A request is being typed: have the on-device model loaded
                 // by the time Return is pressed.
@@ -1276,7 +1311,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             }
             // Keep Ask available for arbitrary custom builds. Never displace
             // a saved match, alias, app, or explicit local command.
-            if trimmed.count >= 5, !browse, command == nil, !isAnswered, aliasRow == nil,
+            if trimmed.count >= 5, !browse, command == nil, !isAnswered, aliasRow == nil, !macIsPick,
                let kind = PanelDraft.suggestion(for: trimmed) {
                 let row = LauncherRow(icon: .symbol("rectangle.badge.plus"),
                                       title: "Create a " + kind.rawValue + " panel…", detail: "Edit & preview",
@@ -1312,6 +1347,18 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
     private var keptSelection: LauncherRow?
     /// True once the arrow keys have moved the selection for this text.
     private var movedSelection = false
+
+    private func agendaArrived() { refill { AgendaRequest($0) != nil } }
+    private func ratesArrived() { refill { CurrencyRequest($0) != nil } }
+
+    /// Makes the rows again when something they were waiting for is in, if the field still asks for it.
+    private func refill(if wanted: (String) -> Bool) {
+        guard isVisible, !showsGrid, mode == .launcher, watching == nil,
+              wanted(field.stringValue.trimmingCharacters(in: .whitespaces)) else { return }
+        keptSelection = movedSelection ? results.selectedRow : nil
+        update(query: field.stringValue)
+        keptSelection = nil
+    }
 
     private func filesArrived() {
         guard panel.isVisible, !showsGrid, mode == .launcher else { return }
@@ -1442,7 +1489,11 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             Usage.record(.websiteOpened)
         case .event(let event):
             hideNow()
-            event.show()
+            event.open()
+            return
+        case .calendarAccess:
+            hideNow()
+            AgendaStore.shared.requestAccess { [weak self] in self?.open(typed: query) }
             return
         case .open(let item):
             catalog.open(item, query: query)
@@ -1532,6 +1583,10 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         case .command(let command):
             hideNow()
             command.perform()
+            return
+        case .mac(let command):
+            hideNow()
+            MacControl.shared.perform(command)
             return
         case .activity(let id):
             hideNow()
@@ -1812,6 +1867,11 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
     func showExample(_ text: String?) {
         Usage.record(.exampleTried)
         guard let text else { return show(.emoji) }
+        open(typed: text)
+    }
+
+    /// Opens with this in the field, as if it had just been typed.
+    func open(typed text: String) {
         show()
         endRecall()
         field.stringValue = text
@@ -1856,6 +1916,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
     }
 
     var rowTitles: [String] { results.rows.map(\.title) }
+    var selectedTitle: String { results.selectedRow?.title ?? "" }
     var windowNumber: Int { panel.windowNumber }
 }
 

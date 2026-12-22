@@ -33,12 +33,18 @@ struct GuideSettings: View {
                 Entry(symbol: "folder", title: "Find a file",
                       detail: "Start with / and type part of its name.", action: .type("/invoice")),
                 web,
+                Entry(symbol: "calendar", title: "See your day",
+                      detail: "Type today, tomorrow or next meeting. Return joins a call that’s about to start.", action: .type("today")),
                 Entry(symbol: "house", title: "Keep favorites on Home",
                       detail: "Pin apps and skills to see them before you type.", action: .button("Set Up") { goTo(.home) })
             ]),
             ("Save some typing", [
                 Entry(symbol: "equal.circle", title: "Do math and convert units",
                       detail: "The answer shows as you type. Return copies it.", action: .type("5 km in mi")),
+                Entry(symbol: "clock", title: "Check a time or date",
+                      detail: "Compare time zones, or count the days to a date.", action: .type("3pm London")),
+                Entry(symbol: "dollarsign.arrow.circlepath", title: "Convert money",
+                      detail: "Uses daily rates from the European Central Bank. The amount you type stays on this Mac.", action: .type("20 usd in eur")),
                 Entry(symbol: "face.smiling", title: "Insert an emoji",
                       detail: "Press \(emojiCombo) in any app, then search.", action: .button("Open Picker", openEmoji)),
                 Entry(symbol: "waveform", title: "Talk instead of typing",
@@ -47,6 +53,12 @@ struct GuideSettings: View {
                       detail: "Select an app or skill and press ⌘K to add keys or a short name.", action: .type("notes"))
             ]),
             ("Get jobs done", [
+                Entry(symbol: "rectangle.lefthalf.filled", title: "Move windows",
+                      detail: "Halves, maximize, center or the next display. Select one and press ⌘K to give it a shortcut.",
+                      action: .type("left half")),
+                Entry(symbol: "switch.2", title: "Control your Mac",
+                      detail: "Lock, sleep, volume, Wi-Fi, dark mode, screenshots and more. Select one and press ⌘K to give it a shortcut.",
+                      action: .type("volume 30")),
                 Entry(symbol: "sparkles", title: "Have Claude make a skill",
                       detail: "Describe a small job. Claude writes a script for it, and you check it before it runs.",
                       action: .type("roll two dice")),
@@ -88,6 +100,7 @@ struct GuideSettings: View {
             Text("Press this in any app to open Quickly. It all starts there.")
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
+            Button("Show Welcome") { (NSApp.delegate as? AppDelegate)?.showWelcome() }.fixedSize()
         }
         .groupPanel()
         ForEach(groups, id: \.title) { group in

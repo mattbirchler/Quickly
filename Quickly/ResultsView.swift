@@ -12,6 +12,7 @@ struct LauncherRow {
         case open(SearchItem)
         case website(URL)
         case event(HomeEvent)
+        case calendarAccess
         case copy(String)
         case spotlight(String)
         /// Hand the request to Claude to build a skill.
@@ -50,6 +51,8 @@ struct LauncherRow {
         case answer(String, String)
         case activity(String?)
         case command(LauncherCommand)
+        /// Something Quickly does to this Mac itself: lock, volume, Wi-Fi.
+        case mac(MacCommand)
         case connections(String)
         case widget(UUID)
         case theme(String)

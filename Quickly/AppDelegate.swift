@@ -80,6 +80,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         source.setEventHandler { NSApp.terminate(nil) }
         source.resume()
         quitSignal = source
+        let isFirstLaunch = WelcomeWindowController.isFirstLaunch(supportFolder: Self.supportFolder)
         buildMainMenu()
         catalog = AppCatalog(supportFolder: Self.supportFolder)
         emoji = EmojiStore(supportFolder: Self.supportFolder)
@@ -88,6 +89,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.launcher.shortcutReleased()
         }) { [weak self] time in
             self?.launcher.shortcutPressed(at: time)
+            WelcomeWindowController.shared.shortcutPressed()
         }
         // The same keys macOS uses for its Emoji & Symbols viewer. A
         // system-wide shortcut is handled before any app's menus, so this
@@ -100,6 +102,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             switch target {
             case .skill(let skill): SkillCenter.shared.launch(skill)
             case .app(let item): self?.catalog.open(item, query: "")
+            case .mac(let command): MacControl.shared.perform(command)
             }
         }
         settings = SettingsWindowController(launcher: launcher, hotkeys: hotkeys, emojiHotkeys: emojiHotkeys, emoji: emoji)
@@ -123,6 +126,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
            let skill = SkillCenter.shared.skills.first(where: { $0.id == id }) {
             SkillWidgets.shared.add(skill, layoutID: HomeStore.shared.activeID)
         }
+        if isFirstLaunch { showWelcome() }
         // For scripts/shot.sh and the benchmark: `open Quickly.app --args --debug-commands`.
         if CommandLine.arguments.contains("--debug-commands") {
             DebugCommands.install(launcher: launcher)
@@ -149,6 +153,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             menu = .general()
         } else { return }
         ActionMenu.shared.show(menu ?? .general(), in: window)
+    }
+
+    func showWelcome() {
+        WelcomeWindowController.shared.show(launcher: launcher, hotkeys: hotkeys, emojiHotkeys: emojiHotkeys)
     }
 
     func showConnections(_ request: String) {
