@@ -127,6 +127,9 @@ enum DebugCommands {
         listen("toggle") { launcher.toggle() }
         listen("show") { launcher.show() }
         listen("emoji") { launcher.show(.emoji) }
+        #if DEBUG
+        listen("menumeasure") { MenuReader.measure() }
+        #endif
         listen("clips") { launcher.show(.clipboard) }
         // Presses the keys named in type.txt in the launcher: "n o space down cmd-y cmd-delete opt-return esc".
         listen("keys") {
@@ -364,6 +367,8 @@ enum DebugCommands {
         listen("stagetop") { Stage.toggle(atTop: true) }
         listen("bench") { Benchmark.run(launcher: launcher) }
     }
+
+    static func logIfInstalled(_ line: String) { if isInstalled { log(line) } }
 
     static func log(_ line: String) {
         let url = folder.appendingPathComponent("perf.log")

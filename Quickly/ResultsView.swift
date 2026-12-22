@@ -45,6 +45,8 @@ struct LauncherRow {
         case health
         /// Change the text selected in the app in front, as described.
         case editText(String)
+        /// Choose a command from the menus of the app in front.
+        case menu(MenuCommand)
         /// Open the clipboard history.
         case clipboard
         /// Open the usage reports.

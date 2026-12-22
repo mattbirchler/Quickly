@@ -70,7 +70,7 @@ extension ActionList {
         case .ask(let text):
             menu.add(row.title, "arrow.turn.down.left") { pick(false) }
             menu.add("Create a Panel…", "rectangle.badge.plus") { hide(); PanelEditor.show(request: text) }
-        case .compose, .files, .mention, .mentionRun, .mentionChange, .spotlight, .build, .theme, .skills, .health, .editText, .clipboard, .usage, .watchBuild, .answer, .calendarAccess:
+        case .compose, .files, .mention, .mentionRun, .mentionChange, .spotlight, .build, .theme, .skills, .health, .editText, .menu, .clipboard, .usage, .watchBuild, .answer, .calendarAccess:
             menu.add(row.title, "arrow.turn.down.left") { pick(false) }
         case .run(let text):
             menu.add("Run Command", "play") { pick(false) }

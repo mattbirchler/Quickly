@@ -30,6 +30,7 @@ public enum Metric: String, CaseIterable, Codable, Sendable {
     case themeApplied
     case macCommand
     case windowMoved
+    case menuCommand
 
     case skillRun
     case skillRequested
@@ -48,7 +49,7 @@ public enum Metric: String, CaseIterable, Codable, Sendable {
         switch self {
         case .launcherOpened, .emojiPickerOpened, .clipboardOpened, .actionMenuOpened, .searchMiss, .exampleTried: .launcher
         case .appOpened, .settingsPaneOpened, .fileOpened, .websiteOpened, .spotlightSearch, .eventOpened, .meetingJoined: .opened
-        case .calculation, .emojiPicked, .clipPasted, .textEdited, .dictation, .terminalCommand, .themeApplied, .macCommand, .windowMoved: .tools
+        case .calculation, .emojiPicked, .clipPasted, .textEdited, .dictation, .terminalCommand, .themeApplied, .macCommand, .windowMoved, .menuCommand: .tools
         case .skillRun, .skillRequested, .skillSaved, .claudeAsked, .apiQuestion: .skills
         }
     }
@@ -78,6 +79,7 @@ public enum Metric: String, CaseIterable, Codable, Sendable {
         case .themeApplied: "Themes applied"
         case .macCommand: "Mac commands"
         case .windowMoved: "Windows moved"
+        case .menuCommand: "Menu commands"
         case .skillRun: "Skills run"
         case .skillRequested: "Skills requested"
         case .skillSaved: "Skills saved"
