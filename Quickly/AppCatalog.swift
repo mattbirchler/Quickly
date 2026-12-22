@@ -8,6 +8,10 @@ import QuicklyKit
 final class AppCatalog {
     let index = SearchIndex()
     private(set) var running: [String: NSRunningApplication] = [:]
+    private(set) var runningByPath: [String: NSRunningApplication] = [:]
+    /// Bundle IDs more than one item has, such as Icon Composer from Xcode and
+    /// from Xcode-beta. Only the path tells which of those is running.
+    private var sharedIDs: Set<String> = []
     private var frecency = Frecency()
     private let frecencyFile: FrecencyFile
     private var stream: FSEventStreamRef?
@@ -28,19 +32,23 @@ final class AppCatalog {
 
     func search(_ query: String, limit: Int) -> [SearchHit] {
         let boost = frecency.booster(query: query)
-        let running = running
-        return index.search(query, limit: limit) { item in
+        return index.search(query, limit: limit) { [self] item in
             // Switching to something already open is the common case.
-            boost(item.id) + (item.bundleID.map { running[$0] != nil } == true ? 6 : 0)
+            boost(item.id) + (isRunning(item) ? 6 : 0)
         }
     }
 
     func isRunning(_ item: SearchItem) -> Bool {
-        item.bundleID.map { running[$0] != nil } ?? false
+        knownRunning(item) != nil
+    }
+
+    private func knownRunning(_ item: SearchItem) -> NSRunningApplication? {
+        guard let id = item.bundleID else { return nil }
+        return sharedIDs.contains(id) ? runningByPath[item.url.path] : running[id]
     }
 
     func runningApp(_ item: SearchItem) -> NSRunningApplication? {
-        if let id = item.bundleID, let app = running[id], !app.isTerminated { return app }
+        if let app = knownRunning(item), !app.isTerminated { return app }
         return NSWorkspace.shared.runningApplications.first { $0.bundleURL == item.url && !$0.isTerminated }
     }
 
@@ -59,11 +67,16 @@ final class AppCatalog {
             // Bring it forward right away if it's running. Then ask Launch
             // Services to open it as well, which does what a click in the
             // Dock does: launches it, or gives it a window if it has none.
-            if let id = item.bundleID, let app = running[id] {
+            if let app = knownRunning(item) {
                 app.activate(options: [.activateAllWindows])
             }
             let configuration = NSWorkspace.OpenConfiguration()
             configuration.activates = true
+            // Launch Services would settle for the other Xcode's copy if that
+            // one is running.
+            if let id = item.bundleID, sharedIDs.contains(id), runningApp(item) == nil {
+                configuration.createsNewApplicationInstance = true
+            }
             NSWorkspace.shared.openApplication(at: item.url, configuration: configuration)
         case .settingsPane:
             NSWorkspace.shared.open(item.url)
@@ -100,14 +113,17 @@ final class AppCatalog {
             let apps = AppScanner.scan()
             let folders = ["/Applications/", NSHomeDirectory() + "/Applications/"]
             var dates: [String: Date] = [:]
-            for app in apps where folders.contains(where: { app.url.path.hasPrefix($0) }) {
+            // Apps inside Xcode came with it. They aren't new additions.
+            for app in apps where folders.contains(where: { app.url.path.hasPrefix($0) }) && !app.url.path.contains(".app/") {
                 dates[app.id] = try? app.url.resourceValues(forKeys: [.addedToDirectoryDateKey]).addedToDirectoryDate
             }
+            let shared = Dictionary(grouping: apps.compactMap(\.bundleID), by: { $0 }).filter { $0.value.count > 1 }
             let panes = includingPanes ? SettingsPanes.scan() : knownPanes
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 self.panes = panes
                 self.datesAdded = dates
+                self.sharedIDs = Set(shared.keys)
                 ItemShortcuts.shared.syncApps(apps)
                 HomeStore.shared.setApps(apps, history: self.frecency, dates: dates)
                 let items = apps + panes
@@ -145,6 +161,7 @@ final class AppCatalog {
     private func observeRunningApps() {
         for app in NSWorkspace.shared.runningApplications where app.activationPolicy == .regular {
             if let id = app.bundleIdentifier { running[id] = app }
+            if let path = app.bundleURL?.path { runningByPath[path] = app }
         }
         let center = NSWorkspace.shared.notificationCenter
         center.addObserver(forName: NSWorkspace.didLaunchApplicationNotification, object: nil, queue: .main) { [weak self] note in
@@ -152,6 +169,7 @@ final class AppCatalog {
                   let id = app.bundleIdentifier else { return }
             MainActor.assumeIsolated {
                 self?.running[id] = app
+                if let path = app.bundleURL?.path { self?.runningByPath[path] = app }
                 HomeStore.shared.appLaunched(app)
                 if !HomeStore.shared.useMacHistory { HomeStore.shared.onChange?() }
             }
@@ -160,7 +178,10 @@ final class AppCatalog {
             guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
                   let id = app.bundleIdentifier else { return }
             MainActor.assumeIsolated {
-                self?.running[id] = nil
+                guard let self else { return }
+                self.runningByPath = self.runningByPath.filter { $0.value != app }
+                // Another copy with the same ID may still be open.
+                self.running[id] = self.runningByPath.values.first { $0.bundleIdentifier == id && $0.activationPolicy == .regular }
                 HomeStore.shared.onChange?()
             }
         }

@@ -66,7 +66,13 @@ final class HomeStore {
     private func record(_ app: NSRunningApplication) -> Bool {
         guard app.activationPolicy == .regular, let bundle = app.bundleIdentifier,
               let date = app.launchDate else { return false }
-        return macHistory.recordLaunch("app:" + bundle, at: date)
+        return macHistory.recordLaunch(itemID(app, bundle: bundle), at: date)
+    }
+
+    /// Copies of an app from two Xcodes share a bundle ID, so the path decides.
+    private func itemID(_ app: NSRunningApplication, bundle: String) -> String {
+        let path = app.bundleURL?.path
+        return apps.first { $0.bundleID == bundle && $0.url.path == path }?.id ?? "app:" + bundle
     }
 
     func appLaunched(_ app: NSRunningApplication) {
@@ -257,9 +263,9 @@ final class HomeStore {
                     return now.timeIntervalSince(date) <= Double(section.windowDays) * 86400
                 }
             case .running:
-                ranks[.running] = catalog.running.values.filter { $0.activationPolicy == .regular }
+                ranks[.running] = catalog.runningByPath.values.filter { $0.activationPolicy == .regular }
                     .sorted { ($0.launchDate ?? .distantPast) > ($1.launchDate ?? .distantPast) }
-                    .compactMap { $0.bundleIdentifier.map { "app:" + $0 } }
+                    .compactMap { app in app.bundleIdentifier.map { itemID(app, bundle: $0) } }
             case .skills:
                 usage = skills.mapValues { SkillCenter.shared.usageCount($0.id) }
                 ranks[.skills] = usage.filter { $0.value > 0 }.sorted {
@@ -312,7 +318,7 @@ final class HomeStore {
                         let count = history.openCount(id)
                         detail = count == 1 ? "Opened once" : "Opened \(count) times"
                     case .running:
-                        if let bundle = app.bundleID, let date = catalog.running[bundle]?.launchDate {
+                        if let date = catalog.runningApp(app)?.launchDate {
                             detail = "Since " + date.formatted(date: .omitted, time: .shortened)
                         }
                     default: break

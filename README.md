@@ -9,6 +9,7 @@ What works today:
 - **What It Does.** The first page of Settings lists every feature in plain words. Click an example to open Quickly with it typed. Nothing runs until you press Return. When you add a feature, add it to `GuideSettings.swift`.
 - **Launcher.** Apps, System Settings panes, math, unit conversion, and files by name. Option-Space opens it. Veil uses an opaque surface in light and dark mode. A new prompt appears each time the launcher opens, with all 12 phrases shown before any repeat.
 - **Welcome.** A new install opens with the shortcut to try, Accessibility, opening at login and three examples. See it again with **Show Welcome** on the first page of Settings.
+- **Xcode's own tools.** Icon Composer, Instruments, FileMerge and the other apps inside Xcode open by name. With more than one Xcode installed, each Xcode is listed and the extra copies of its tools are labeled, such as "Icon Composer (Xcode-beta)".
 - **Mac commands.** Lock, sleep, empty the Trash, volume, Wi-Fi, dark mode, keep awake, screenshots and quitting an app, with no skill or Claude involved.
 - **Windows.** Move the front window to a half of the screen, maximize it, center it, or send it to the next display.
 - **Quick answers.** Math, units, time zones, dates and currency.
@@ -160,7 +161,7 @@ Press **⌘,** in Quickly or click the sliders next to the microphone to open **
 
 - **Pinned** holds apps and saved skills in your chosen order. Select a result and press **⌘P**, right-click it, or use the pin button in Skills. You can also search for pins with **Add** in Home settings. Pinned skills follow the same trust rules as search results.
 - **Recent apps** and **Most used** use your local Quickly picks by default. The optional **This Mac** setting counts application launches while Quickly runs, beginning with currently open apps. It stores app identifiers, counts and launch times locally. Switching back to Quickly clears that separate history.
-- **Recently added** uses the date an app was added to `/Applications` or `~/Applications`. Replacing an app during an update can change that date.
+- **Recently added** uses the date an app was added to `/Applications` or `~/Applications`. Replacing an app during an update can change that date. The tools inside Xcode aren't listed here.
 
 Use **Sections → Add section** to choose what to show. Select a section to preview the style and adjust its item count, icon size, spacing, labels, heading and number of columns. The **Cards** layout pairs each skill with a monochrome illustration and shows its global shortcut when assigned. Cards, icon strips, grids, compact lists, buttons, large tiles and widgets share the same keyboard navigation. Widgets add details such as launch counts, file ages or event times.
 
