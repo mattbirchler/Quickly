@@ -189,10 +189,13 @@ private let library = [
         }
         // A beta on its own needs no label.
         #expect(tools()["app:com.apple.IconComposer"] == "Icon Composer")
+        #expect(tools()["app:com.apple.dt.Xcode"] == "Xcode-beta")
 
         try makeApp("Xcode", id: "com.apple.dt.Xcode", in: folder)
         try makeApp("Xcode.app/Contents/Applications/Icon Composer", id: "com.apple.IconComposer", in: folder)
         let both = tools()
+        #expect(both["app:com.apple.dt.Xcode"] == "Xcode")
+        #expect(both["app:com.apple.dt.Xcode@Xcode-beta"] == "Xcode-beta")
         #expect(both["app:com.apple.IconComposer"] == "Icon Composer")
         #expect(both["app:com.apple.IconComposer@Xcode-beta"] == "Icon Composer (Xcode-beta)")
         #expect(both["app:com.apple.NewTool"] == "New Tool")

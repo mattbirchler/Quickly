@@ -9,7 +9,7 @@ What works today:
 - **What It Does.** The first page of Settings lists every feature in plain words. Click an example to open Quickly with it typed. Nothing runs until you press Return. When you add a feature, add it to `GuideSettings.swift`.
 - **Launcher.** Apps, System Settings panes, math, unit conversion, and files by name. Option-Space opens it. Veil uses an opaque surface in light and dark mode. A new prompt appears each time the launcher opens, with all 12 phrases shown before any repeat.
 - **Welcome.** A new install opens with the shortcut to try, Accessibility, opening at login and three examples. See it again with **Show Welcome** on the first page of Settings.
-- **Xcode's own tools.** Icon Composer, Instruments, FileMerge and the other apps inside Xcode open by name. With more than one Xcode installed, the extra copies are labeled, such as "Icon Composer (Xcode-beta)".
+- **Xcode's own tools.** Icon Composer, Instruments, FileMerge and the other apps inside Xcode open by name. With more than one Xcode installed, each Xcode is listed and the extra copies of its tools are labeled, such as "Icon Composer (Xcode-beta)".
 - **Mac commands.** Lock, sleep, empty the Trash, volume, Wi-Fi, dark mode, keep awake, screenshots and quitting an app, with no skill or Claude involved.
 - **Windows.** Move the front window to a half of the screen, maximize it, center it, or send it to the next display.
 - **Quick answers.** Math, units, time zones, dates and currency.

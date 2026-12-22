@@ -204,7 +204,9 @@ struct HomeSettings: View {
             if panel.runModal() == .OK {
                 for url in panel.urls {
                     if url.pathExtension == "app" {
-                        home.hidden.insert("app:" + (Bundle(url: url)?.bundleIdentifier ?? url.path))
+                        // Xcode and Xcode-beta share a bundle ID, so look for the file first.
+                        let known = home.apps.first { $0.url.path == url.path }?.id
+                        home.hidden.insert(known ?? "app:" + (Bundle(url: url)?.bundleIdentifier ?? url.path))
                     } else { home.hidden.insert("file:" + url.path) }
                 }
             }

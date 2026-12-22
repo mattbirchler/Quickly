@@ -30,8 +30,8 @@ public enum AppScanner {
         var xcodes: [URL] = []
         func add(_ url: URL) {
             guard let item = item(for: url) else { return }
-            // Every copy counts here, though they all share one ID.
-            if item.bundleID == "com.apple.dt.Xcode" { xcodes.append(url) }
+            // Every copy shares one ID, so these are sorted out below.
+            if item.bundleID == "com.apple.dt.Xcode" { return xcodes.append(url) }
             if seen.insert(item.id).inserted { items.append(item) }
         }
         for folder in folders {
@@ -41,17 +41,22 @@ public enum AppScanner {
             add(URL(fileURLWithPath: "/System/Library/CoreServices").appendingPathComponent(name))
         }
         // Xcode keeps Icon Composer, Instruments and others inside itself.
-        // Xcode.app goes first, so its tools get the plain names and a beta's
-        // copies say which Xcode they came from.
+        // Xcode.app goes first, so it keeps the plain ID and its tools the
+        // plain names. A beta's copies say which Xcode they came from.
         func name(_ xcode: URL) -> String { xcode.deletingPathExtension().lastPathComponent }
         xcodes.sort { a, b in
             if (name(a) == "Xcode") != (name(b) == "Xcode") { return name(a) == "Xcode" }
             return name(a) < name(b)
         }
         for xcode in xcodes {
+            if var app = item(for: xcode) {
+                // Its file name already tells it apart, so the title stays.
+                if seen.contains(app.id) { app = app.copy(from: name(xcode), title: app.title) }
+                if seen.insert(app.id).inserted { items.append(app) }
+            }
             collect(in: xcode.appendingPathComponent("Contents/Applications"), depth: 0) { url in
                 guard var tool = item(for: url) else { return }
-                if seen.contains(tool.id) { tool = tool.copy(from: name(xcode)) }
+                if seen.contains(tool.id) { tool = tool.copy(from: name(xcode), title: "\(tool.title) (\(name(xcode)))") }
                 if seen.insert(tool.id).inserted { items.append(tool) }
             }
         }
@@ -116,9 +121,9 @@ public enum AppScanner {
 }
 
 private extension SearchItem {
-    /// The same app from another Xcode, with its own ID and a name that says so.
-    func copy(from source: String) -> SearchItem {
-        SearchItem(id: id + "@" + source, kind: kind, title: "\(title) (\(source))", url: url,
+    /// The same app from another Xcode, with its own ID and title.
+    func copy(from source: String, title: String) -> SearchItem {
+        SearchItem(id: id + "@" + source, kind: kind, title: title, url: url,
                    bundleID: bundleID, iconPath: iconPath, aliases: aliases)
     }
 }
