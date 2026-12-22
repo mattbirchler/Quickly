@@ -52,6 +52,9 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
     /// ever held here, and forgotten when the launcher closes.
     private var selection: TextSelection?
     private var showsEdit = false
+    private let menus = MenuReader()
+    /// True while what's typed is also being looked for in the front app's menus.
+    private var usesMenus = false
     private let editor = TextEditView()
     /// What was typed to start the edit, to go back to.
     private var editedFrom = ""
@@ -328,6 +331,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         content.addSubview(clips)
         editor.isHidden = true
         content.addSubview(editor)
+        menus.onRead = { [weak self] in self?.menusArrived() }
         content.addSubview(footer)
         layoutContent(listHeight: 0)
     }
@@ -424,6 +428,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         hideGeneration += 1
         endEdit()
         selection = nil
+        menus.reset()
         if mode == .launcher {
             readSelection()
             AgendaStore.shared.reset()
@@ -1165,6 +1170,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
     private func update(query: String) {
         prompt.isHidden = !query.isEmpty
         senses = false
+        usesMenus = false
         mentionLength = 0
         defer { refreshField() }
         // While an edit is showing, what's typed is the next change to make.
@@ -1202,6 +1208,9 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         if case .named(_, _, let length) = mention { mentionLength = length }
         if mode == .launcher, terminal == nil, mention == nil, trimmed.hasPrefix("/") {
             rows = fileRows(String(trimmed.dropFirst()).trimmingCharacters(in: .whitespaces))
+        } else if mode == .launcher, terminal == nil, mention == nil, trimmed.hasPrefix(">") {
+            files.stop()
+            rows = menuRows(String(trimmed.dropFirst()).trimmingCharacters(in: .whitespaces))
         } else if let mention {
             files.stop()
             senses = true
@@ -1372,7 +1381,16 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
                     rows.append(LauncherRow(icon: .symbol(match.command.symbol), title: match.command.title, detail: "Mac", action: .mac(match.command)))
                 }
             }
-            let reserve = (offerConnections ? 1 : 0) + builtIn.count + (editRow == nil ? 0 : 1)
+            let typedWords = words(in: trimmed)
+            var commands: [MenuCommand] = []
+            if mode == .launcher, trimmed.count >= 2 {
+                usesMenus = true
+                menus.prepare()
+                if trimmed.count >= 3 { commands = MenuCommand.search(trimmed, in: menus.commands, limit: 4) }
+            }
+            // Beside other results a menu gets a row or two. On its own it gets four.
+            let beside = min(commands.count, typedWords >= 2 ? 2 : 1)
+            let reserve = (offerConnections ? 1 : 0) + builtIn.count + (editRow == nil ? 0 : 1) + beside
             let hits = catalog.search(trimmed, limit: max(0, Self.maxRows - rows.count - 3 - saved.count - reserve))
                 .filter { $0.item.id != aliased }
             let macRow = rows.count
@@ -1391,6 +1409,10 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
                                         said: .init(request: trimmed, spans: inline?.spans ?? [])))
             }
             if !macIsPick { addBuiltIn() }
+            let menuRow = rows.count
+            let menuIsAlone = hits.isEmpty && saved.isEmpty && builtIn.isEmpty && !question && !asksForClips
+            commands = Array(commands.prefix(menuIsAlone ? 4 : beside))
+            rows += commands.map(row(for:))
             if asksForClips, !clipsFirst { rows.append(clipboardRow) }
             if "skills".hasPrefix(trimmed.lowercased()), trimmed.count >= 3 {
                 rows.append(LauncherRow(icon: .symbol("bolt.horizontal.fill"), title: "Skills", detail: "Browse and edit", action: .skills))
@@ -1399,7 +1421,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             files.stop()
             let found: [FileHit] = []
             let filesRow = LauncherRow(icon: .symbol("folder"), title: "Search Files", detail: "/", action: .files(trimmed))
-            let nothingHere = hits.isEmpty && saved.isEmpty && found.isEmpty && aliasRow == nil && command == nil && !isAnswered && builtIn.isEmpty && !asksForClips
+            let nothingHere = hits.isEmpty && saved.isEmpty && found.isEmpty && aliasRow == nil && command == nil && !isAnswered && builtIn.isEmpty && !asksForClips && commands.isEmpty
             // "g" on its own searches for what's selected.
             if let selection, words(in: trimmed) == 1, let url = FallbackStore.shared.active.first(where: { $0.keyword.lowercased() == word })
                 .flatMap({ site in site.url(for: selection.searchText).map { (site.title, $0) } }) {
@@ -1429,7 +1451,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
                 rows.append(LauncherRow(icon: .symbol(matches.isEmpty ? "sparkles" : "link"), title: title, detail: "⌘↩", action: .ask(trimmed)))
             }
             // A sentence is a request, not an app's name. So is anything no app matches.
-            let words = trimmed.split(separator: " ").count
+            let words = typedWords
             // A lone word like "format" may be the start of an app's name.
             if asksForEdit, aliasRow == nil, command == nil, !isAnswered, !macIsPick, saved.first?.inline == nil, words >= 2 || hits.isEmpty {
                 if let index = rows.firstIndex(where: { if case .editText = $0.action { true } else { false } }) {
@@ -1439,6 +1461,8 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
                 selected = rows.firstIndex { if case .clipboard = $0.action { true } else { false } } ?? 0
             } else if macIsPick {
                 selected = macRow
+            } else if let first = commands.first, command == nil, !isAnswered, saved.first?.inline == nil, menuIsAlone || first.isNamed(trimmed) {
+                selected = menuRow
             } else if command == nil, !isAnswered, words >= 3 || (question && !matches.isEmpty)
                         || (hits.isEmpty && saved.isEmpty && found.isEmpty && builtIn.isEmpty) {
                 selected = saved.isEmpty || question || !matches.isEmpty ? rows.count - 1 : firstSkill
@@ -1783,6 +1807,18 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             editedFrom = query
             edit(request)
             return
+        case .menu(let command):
+            guard let app = menus.app else { return }
+            hideNow()
+            MenuReader.run(command, in: app) { outcome in
+                switch outcome {
+                case .ran: Usage.record(.menuCommand)
+                case .gone, .disabled:
+                    ToastCenter.shared.show(Toast(symbol: "filemenu.and.selection", title: "Couldn’t use “" + command.title.shortened(to: 40) + "”",
+                                                  message: outcome == .disabled ? "It isn’t available right now." : "It’s no longer in the menus.", duration: 4))
+                }
+            }
+            return
         case .clipboard:
             Usage.record(.clipboardOpened)
             show(.clipboard)
@@ -2041,6 +2077,36 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             ToastCenter.shared.show(Toast(title: "Copied \(text)", message: "Press ⌘V to paste it.", duration: 3))
             Paster.askOnce()
         }
+    }
+
+    // MARK: Menus
+
+    private func row(for command: MenuCommand) -> LauncherRow {
+        LauncherRow(icon: menus.app?.bundleURL.map { .file($0.path) } ?? .symbol("filemenu.and.selection"),
+                    title: command.title.shortened(to: 60), detail: command.detail, action: .menu(command))
+    }
+
+    /// ">" looks only in the menus of the app in front.
+    private func menuRows(_ text: String) -> [LauncherRow] {
+        func note(_ title: String) -> [LauncherRow] { [LauncherRow(icon: .symbol("filemenu.and.selection"), title: title, action: .note)] }
+        guard Paster.isAllowed else {
+            return [LauncherRow(icon: .symbol("filemenu.and.selection"), title: "Allow Accessibility to search menus", detail: "Health Check", action: .health)]
+        }
+        usesMenus = true
+        menus.prepare()
+        guard let name = menus.app?.localizedName else { return note("Open Quickly over another app to search its menus") }
+        let found = text.isEmpty ? Array(menus.commands.prefix(Self.maxRows)) : MenuCommand.search(text, in: menus.commands, limit: Self.maxRows)
+        if !found.isEmpty { return found.map(row(for:)) }
+        return note(menus.isDone ? "Nothing in " + name + "’s menus matches" : "Reading " + name + "’s menus…")
+    }
+
+    /// More of the menus are in. The selection stays where it is, so a menu
+    /// command never slides under a Return that was meant for something else.
+    private func menusArrived() {
+        guard isVisible, usesMenus, !showsEdit, !voice.active, mode == .launcher, watching == nil else { return }
+        keptSelection = results.selectedRow
+        update(query: field.stringValue)
+        keptSelection = nil
     }
 
     // MARK: Selected text

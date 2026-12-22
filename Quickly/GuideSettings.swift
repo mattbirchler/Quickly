@@ -64,6 +64,8 @@ struct GuideSettings: View {
                 Entry(symbol: "rectangle.lefthalf.filled", title: "Move windows",
                       detail: "Halves, maximize, center or the next display. Select one and press ⌘K to give it a shortcut.",
                       action: .type("left half")),
+                Entry(symbol: "filemenu.and.selection", title: "Use the menus of the app you’re in",
+                      detail: "Type a command’s name, like “export pdf”. Start with > to search only the menus.", action: .type(">")),
                 Entry(symbol: "switch.2", title: "Control your Mac",
                       detail: "Lock, sleep, volume, Wi-Fi, dark mode, screenshots and more. Select one and press ⌘K to give it a shortcut.",
                       action: .type("volume 30")),

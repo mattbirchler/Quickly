@@ -20,6 +20,7 @@ What works today:
 - **Emoji picker.** Control-Command-Space, or type `:` in the launcher. Picks paste into the app in front.
 - **Clipboard history.** Control-Shift-V, or type `clip`. Search text, links, images and files you copied, and press Return to paste one again.
 - **Edit selected text.** Select text in any app, open Quickly and type a change: "fix the grammar", "translate to Spanish", "uppercase". Apple's on-device model does it, and you see the result before it replaces anything.
+- **Menu search.** Type a command from the app you're in, like "export pdf", and press Return to choose it. Start with `>` to search only the menus.
 - **Skills.** Type a request ("turn off my computer in 10 minutes") and choose Ask Claude. Claude Code writes a small script in a locked-down session that can't run anything. You read it on a review card, then run it. Next time, the same kind of request reuses the skill with new values.
 - **Panel skills.** Requests that want something on screen ("a 4-minute tea timer with big green numbers") become a small floating panel drawn with HTML, with direct networking off by default.
 - **Status in the logo.** The logo in the launcher and the menu bar shows what Quickly is doing. The ring turns while Claude builds, empties during a countdown, becomes sound bars while you dictate, and breaks when something fails. The pointer steps aside while Quickly is busy and returns when it needs you. The menu lists questions, reviews and failures. Opening the menu or Activity clears a failure.
@@ -67,6 +68,20 @@ Type what you want: "lock", "volume 30", "turn off wifi", "keep my mac awake for
 - Emptying the Trash always asks first. Keeping the Mac awake shows on Home until it ends, and stops when Quickly quits.
 - Windows need Accessibility. Screenshots need Screen Recording and go where ⇧⌘3 saves them. Dark mode and the Trash ask for Automation the first time.
 - Commands live in `MacCommand` and window positions in `WindowMove`, both in QuicklyKit. A command's `id` is saved with its shortcut, so don't rename one.
+
+## Searching menus
+
+Type the name of any command in the front app's menu bar and press Return. Each result shows the app's icon, the menu it's in and its keyboard shortcut.
+
+- Words can be in any order and can include the menu's name: "view zoom". Every word has to match.
+- Apps, Mac commands and skills still come first when they match. A menu command is picked when nothing else matches, or when you type its whole name.
+- Start with `>` to search only the menus. `>` on its own lists the first few.
+- Commands that are dimmed in the app are left out, and so are the Apple and Services menus.
+- Before choosing a command, Quickly finds it again and checks it's still the same one. If it has gone or been dimmed, nothing happens and a notification says so.
+
+This needs Accessibility. Quickly reads the menus in the background once you've typed two characters, which takes well under half a second in most apps. A slow app gets three seconds, and then you see what it had time to give. The names stay in memory and are never saved or logged.
+
+Matching is in `MenuCommand` in QuicklyKit. `MenuReader` reads and presses.
 
 ## Quick answers
 
