@@ -16,6 +16,7 @@ final class ItemShortcuts {
     private(set) var unavailable: Set<String> = []
     private var launcher: HotkeyCenter?
     private var emoji: HotkeyCenter?
+    private var clipboard: HotkeyCenter?
     enum Target {
         case skill(Skill)
         case app(SearchItem)
@@ -41,9 +42,10 @@ final class ItemShortcuts {
         assignments = (try? JSONDecoder().decode([String: KeyCombo].self, from: Data(contentsOf: file))) ?? [:]
     }
 
-    func connect(launcher: HotkeyCenter, emoji: HotkeyCenter, invoke: @escaping (Target) -> Void) {
+    func connect(launcher: HotkeyCenter, emoji: HotkeyCenter, clipboard: HotkeyCenter, invoke: @escaping (Target) -> Void) {
         self.launcher = launcher
         self.emoji = emoji
+        self.clipboard = clipboard
         self.invoke = invoke
         restore()
     }
@@ -74,6 +76,7 @@ final class ItemShortcuts {
         held.removeAll()
         launcher?.suspend()
         emoji?.suspend()
+        clipboard?.suspend()
         ToastCenter.shared.recordingShortcut = true
     }
 
@@ -81,6 +84,7 @@ final class ItemShortcuts {
         recording = false
         launcher?.resume()
         emoji?.resume()
+        clipboard?.resume()
         ToastCenter.shared.recordingShortcut = false
         restore()
     }
@@ -105,6 +109,7 @@ final class ItemShortcuts {
         guard target(id) != nil else { return "This item is no longer available." }
         if combo == launcher?.combo { return "\(combo.display) already opens Quickly." }
         if combo == emoji?.combo { return "\(combo.display) already opens the emoji picker." }
+        if clipboard?.isOn == true, combo == clipboard?.combo { return "\(combo.display) already opens your clipboard history." }
         if let problem = conflict(combo, except: id) { return problem }
         guard let key = register(combo, for: id) else { return "\(combo.display) is in use by another app." }
         guard save(combo, for: id) else { return "Couldn’t save the shortcut." }
@@ -140,7 +145,7 @@ final class ItemShortcuts {
         var failed = Set<String>()
         for (id, combo) in assignments {
             guard target(id) != nil, registrations[id] == nil else { continue }
-            if combo != launcher?.combo, combo != emoji?.combo, conflict(combo, except: id) == nil,
+            if combo != launcher?.combo, combo != emoji?.combo, clipboard?.isOn != true || combo != clipboard?.combo, conflict(combo, except: id) == nil,
                let key = register(combo, for: id) {
                 registrations[id] = key
             } else {

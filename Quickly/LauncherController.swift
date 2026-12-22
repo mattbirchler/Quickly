@@ -27,6 +27,16 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
     enum Mode {
         case launcher
         case emoji
+        case clipboard
+
+        /// What the empty field says, and what VoiceOver calls it.
+        var label: String {
+            switch self {
+            case .launcher: "Search apps, files and skills"
+            case .emoji: "Search emoji"
+            case .clipboard: "Search what you copied"
+            }
+        }
     }
 
     var onHome: (() -> Void)?
@@ -36,6 +46,10 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
     private var mode = Mode.launcher
     private var showsGrid = false
     private let grid: EmojiGridView
+    private var showsClips = false
+    private let clips = ClipboardView()
+    /// Whichever list is showing.
+    private var list: NSView { showsClips ? clips : showsGrid ? grid : results }
     private let panel = LauncherPanel()
     private let glass = NSView()
     private let voice = Dictation()
@@ -94,6 +108,13 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         ThemeStore.shared.onApply = { [weak self] in self?.refreshTheme() }
         grid.onPick = { [weak self] in self?.pickEmoji(at: $0, choosingTone: $1) }
         grid.onPickTone = { [weak self] in self?.pickEmoji(at: $0, tone: $1) }
+        clips.onPick = { [weak self] in self?.paste($0, plain: $1) }
+        ClipboardStore.shared.onChange = { [weak self] in self?.clipsChanged() }
+        panel.onPreview = { [weak self] isSpace in
+            guard let self, showsClips, !voice.active, !isSpace || field.stringValue.isEmpty, clips.selectedClip != nil else { return false }
+            clips.togglePreview()
+            return true
+        }
         emoji.onLoad = { [weak self] in
             guard let self else { return }
             if isVisible {
@@ -129,7 +150,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         CurrencyStore.shared.prepare()
         CurrencyStore.shared.onChange = { [weak self] in self?.ratesArrived() }
         panel.onPin = { [weak self] in
-            guard let self, !showsGrid else { return }
+            guard let self, !showsGrid, !showsClips else { return }
             togglePin(at: results.selection)
         }
         results.onTogglePin = { [weak self] in self?.togglePin(at: $0) }
@@ -186,11 +207,12 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         field.font = isTerminal ? QueryField.terminalFont : QueryField.textFont
         pixels.needsDisplay = true
         field.textColor = QuicklyStyle.text
-        prompt.text = QueryField.placeholder(mode == .emoji ? "Search emoji" : prompts.current)
+        prompt.text = QueryField.placeholder(mode == .launcher ? prompts.current : mode.label)
         mark.color = QuicklyStyle.highlight
         divider.fillColor = QuicklyStyle.text.withAlphaComponent(0.13)
         updateVoiceButton()
         grid.applyTheme()
+        clips.applyTheme()
         if isVisible { update(query: field.stringValue) }
     }
 
@@ -282,6 +304,8 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         content.addSubview(scroller)
         grid.isHidden = true
         content.addSubview(grid)
+        clips.isHidden = true
+        content.addSubview(clips)
         content.addSubview(footer)
         layoutContent(listHeight: 0)
     }
@@ -381,12 +405,12 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             HomeStore.shared.beginSession()
             prompts.advance()
         }
-        prompt.text = QueryField.placeholder(mode == .emoji ? "Search emoji" : prompts.current)
+        prompt.text = QueryField.placeholder(mode == .launcher ? prompts.current : mode.label)
         let wasVisible = isVisible
         isVisible = true
         if mode != self.mode {
             self.mode = mode
-            setFieldLabel(mode == .emoji ? "Search emoji" : "Search apps, files and skills")
+            setFieldLabel(mode.label)
         }
         if mode == .emoji { grid.pickLabel = Paster.isAllowed ? "Paste" : "Copy" }
         endRecall()
@@ -394,7 +418,11 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         field.stringValue = ""
         update(query: "")
         guard !wasVisible else { return }
-        if mode == .emoji { Usage.record(.emojiPickerOpened) } else { Usage.record(.launcherOpened) }
+        switch mode {
+        case .launcher: Usage.record(.launcherOpened)
+        case .emoji: Usage.record(.emojiPickerOpened)
+        case .clipboard: Usage.record(.clipboardOpened)
+        }
         position()
         panel.alphaValue = 1
         panel.ignoresMouseEvents = false
@@ -413,7 +441,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         if DebugCommands.isInstalled {
             let before = CACurrentMediaTime()
             CATransaction.flush()
-            DebugCommands.log(String(format: "flush %.2f ms (%@)", (CACurrentMediaTime() - before) * 1000, mode == .emoji ? "emoji" : "launcher"))
+            DebugCommands.log(String(format: "flush %.2f ms (%@)", (CACurrentMediaTime() - before) * 1000, "\(mode)"))
         }
     }
 
@@ -626,7 +654,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         voice.cancel()
         movedSelection = false
         update(query: field.stringValue)
-        (showsGrid ? grid : results).displayIfNeeded()
+        list.displayIfNeeded()
         if panel.lastKeyDown > 0 {
             Perf.shared.recordSearch((CACurrentMediaTime() - panel.lastKeyDown) * 1000)
         }
@@ -641,6 +669,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             }
         }
         if showsGrid { return gridCommand(selector) }
+        if showsClips { return textView.hasMarkedText() ? false : clipCommand(selector) }
         if textView.hasMarkedText() { return false }
         // Option with an arrow moves a value the field has read: a number up or down, a choice along.
         if let event = NSApp.currentEvent, event.type == .keyDown, event.keyCode == 126 || event.keyCode == 125,
@@ -719,12 +748,36 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         return true
     }
 
+    /// Up and down move through what was copied. Left and right stay with the text.
+    private func clipCommand(_ selector: Selector) -> Bool {
+        switch selector {
+        case #selector(NSResponder.moveDown(_:)), #selector(NSResponder.insertTab(_:)): clips.move(by: 1)
+        case #selector(NSResponder.moveUp(_:)), #selector(NSResponder.insertBacktab(_:)): clips.move(by: -1)
+        case #selector(NSResponder.scrollPageDown(_:)), #selector(NSResponder.pageDown(_:)): clips.move(by: ClipboardView.visibleRows)
+        case #selector(NSResponder.scrollPageUp(_:)), #selector(NSResponder.pageUp(_:)): clips.move(by: -ClipboardView.visibleRows)
+        case #selector(NSResponder.insertNewline(_:)): clips.activate(plain: false)
+        // Option-Return.
+        case #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)): clips.activate(plain: true)
+        // Command-Delete. With something typed it clears the field, and holding
+        // it down to do that must not run on into the clips.
+        case #selector(NSResponder.deleteToBeginningOfLine(_:)) where field.stringValue.isEmpty:
+            if NSApp.currentEvent?.type != .keyDown || NSApp.currentEvent?.isARepeat == false, let clip = clips.selectedClip {
+                ClipboardStore.shared.remove(clip.id)
+            }
+        case #selector(NSResponder.cancelOperation(_:)):
+            if clips.isPreviewing { clips.closePreview() } else { hide() }
+        default:
+            return false
+        }
+        return true
+    }
+
     private func setTerminal(_ on: Bool) {
         guard on != isTerminal else { return }
         isTerminal = on
         field.font = on ? QueryField.terminalFont : QueryField.textFont
         (field.currentEditor() as? NSTextView)?.font = field.font
-        setFieldLabel(on ? "Terminal command" : mode == .emoji ? "Search emoji" : "Search apps, files and skills")
+        setFieldLabel(on ? "Terminal command" : mode.label)
         pixels.show(on)
     }
 
@@ -822,7 +875,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             }
             if offer == nil, caretIsAtEnd {
                 switch row.action {
-                case .open, .command, .skill, .mac:
+                case .open, .command, .skill, .mac, .clipboard:
                     if row.arguments?.isEmpty ?? true, let rest = FieldSense.completion(of: query, with: row.title) { offer = .finish(rest) }
                 case .copy:
                     if Calculator.answer(for: query) != nil { offer = .answer((query.hasSuffix(" ") ? "" : " ") + "= " + row.title) }
@@ -998,6 +1051,10 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
     /// A click, accessibility press or numbered shortcut chooses the visible
     /// value. Return always submits just what has been typed or accepted.
     private func pickRow(_ index: Int) {
+        if showsClips {
+            if !voice.active, clips.clips.indices.contains(index) { paste(clips.clips[index], plain: false) }
+            return
+        }
         guard !voice.active, results.rows.indices.contains(index) else { return }
         if let suggestion = results.rows[index].suggestion {
             _ = accept(suggestion)
@@ -1072,11 +1129,16 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         setHome(mode == .launcher && trimmed.isEmpty)
         let terminal = mode == .launcher ? TerminalCommand(query: query) : nil
         setTerminal(terminal != nil)
+        if mode == .clipboard {
+            showClips(matching: trimmed)
+            return
+        }
         if mode == .emoji || trimmed.hasPrefix(":") {
             showEmoji(matching: mode == .emoji ? trimmed : String(trimmed.dropFirst()))
             return
         }
         showsGrid = false
+        showsClips = false
         var selected = 0
         missCandidate = nil
         let skills = SkillCenter.shared
@@ -1193,6 +1255,13 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
                 rows.append(LauncherRow(icon: .symbol(command.symbol), title: command.rawValue,
                                         detail: "Quickly", action: .command(command)))
             }
+            let word = trimmed.lowercased()
+            let clipboardRow = LauncherRow(icon: .symbol("doc.on.clipboard"), title: "Clipboard History", detail: "Quickly", action: .clipboard)
+            let asksForClips = ClipboardStore.shared.enabled && word.count >= 3
+                && ("clipboard history".hasPrefix(word) || ["paste", "pasteboard", "copied"].contains(word))
+            // Four letters of it is asking for it by name.
+            let clipsFirst = asksForClips && word.count >= 4 && word.hasPrefix("clip")
+            if clipsFirst { rows.append(clipboardRow) }
             var isAnswered = false
             if let answer = Calculator.answer(for: trimmed) ?? TimeAnswer.answer(for: trimmed) {
                 isAnswered = true
@@ -1262,6 +1331,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
                                         said: .init(request: trimmed, spans: inline?.spans ?? [])))
             }
             if !macIsPick { addBuiltIn() }
+            if asksForClips, !clipsFirst { rows.append(clipboardRow) }
             if "skills".hasPrefix(trimmed.lowercased()), trimmed.count >= 3 {
                 rows.append(LauncherRow(icon: .symbol("bolt.horizontal.fill"), title: "Skills", detail: "Browse and edit", action: .skills))
             }
@@ -1269,7 +1339,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             files.stop()
             let found: [FileHit] = []
             let filesRow = LauncherRow(icon: .symbol("folder"), title: "Search Files", detail: "/", action: .files(trimmed))
-            let nothingHere = hits.isEmpty && saved.isEmpty && found.isEmpty && aliasRow == nil && command == nil && !isAnswered && builtIn.isEmpty
+            let nothingHere = hits.isEmpty && saved.isEmpty && found.isEmpty && aliasRow == nil && command == nil && !isAnswered && builtIn.isEmpty && !asksForClips
             if nothingHere {
                 // Nothing on this Mac answers to it: offer the other places to look, in the user's order.
                 missCandidate = trimmed
@@ -1294,7 +1364,9 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             }
             // A sentence is a request, not an app's name. So is anything no app matches.
             let words = trimmed.split(separator: " ").count
-            if macIsPick {
+            if clipsFirst || (asksForClips && hits.isEmpty && saved.isEmpty) {
+                selected = rows.firstIndex { if case .clipboard = $0.action { true } else { false } } ?? 0
+            } else if macIsPick {
                 selected = macRow
             } else if command == nil, !isAnswered, words >= 3 || (question && !matches.isEmpty)
                         || (hits.isEmpty && saved.isEmpty && found.isEmpty && builtIn.isEmpty) {
@@ -1375,7 +1447,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
 
     /// Hands what's typed to Claude, from any row.
     private func ask() {
-        guard !voice.active, !showsGrid else { return }
+        guard !voice.active, !showsGrid, !showsClips else { return }
         // On a file, Command-Return shows it in Finder.
         if case .file(let path) = results.selectedRow?.action {
             history.submit(field.stringValue)
@@ -1403,16 +1475,35 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         grid.show(emoji.search(words), query: words)
         if !showsGrid {
             showsGrid = true
+            showsClips = false
             results.show([])
             grid.pickLabel = Paster.isAllowed ? "Paste" : "Copy"
         }
         layoutContent(listHeight: EmojiGridView.height)
     }
 
+    private func showClips(matching words: String, keeping: Bool = false) {
+        clips.pickLabel = Paster.isAllowed ? "Paste" : "Copy"
+        clips.show(ClipboardStore.shared.history.search(words), query: words, keeping: keeping)
+        if !showsClips {
+            showsClips = true
+            showsGrid = false
+            results.show([], announce: false)
+        }
+        layoutContent(listHeight: ClipboardView.height)
+    }
+
+    /// Something was copied, deleted or read back from disk.
+    private func clipsChanged() {
+        guard isVisible, showsClips else { return }
+        showClips(matching: field.stringValue.trimmingCharacters(in: .whitespaces), keeping: true)
+    }
+
     private func layoutContent(listHeight requested: CGFloat) {
         resultsHeight = requested
         let listHeight = waveform.isHidden ? requested : waveform.frame.height
-        scroller.isHidden = showsGrid || !waveform.isHidden
+        scroller.isHidden = showsGrid || showsClips || !waveform.isHidden
+        clips.isHidden = !showsClips || !waveform.isHidden
         grid.isHidden = !showsGrid || !waveform.isHidden
         let hasList = listHeight > 0
         let height = Self.fieldHeight + listHeight + (hasList ? Self.footerHeight : 0)
@@ -1440,6 +1531,9 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         if grid.frame.height != EmojiGridView.height {
             grid.frame = NSRect(x: 0, y: Self.fieldHeight, width: Self.width, height: EmojiGridView.height)
         }
+        if clips.frame.height != ClipboardView.height {
+            clips.frame = NSRect(x: 0, y: Self.fieldHeight, width: Self.width, height: ClipboardView.height)
+        }
         footer.frame = NSRect(x: 16, y: Self.fieldHeight + listHeight, width: Self.width - 38, height: Self.footerHeight - 6)
         footer.isHidden = !hasList || Self.footerHeight == 0
     }
@@ -1452,7 +1546,10 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         if showsGrid, let selected = grid.selectedEmoji {
             menu = .emoji(selected, text: emoji.shown(selected), insert: { [weak self] in self?.insert(selected) },
                           tones: { [weak self] in _ = self?.grid.showTones() }, hide: hideNow)
-        } else if !showsGrid, let row = results.selectedRow {
+        } else if showsClips, let clip = clips.selectedClip {
+            menu = .clip(clip, paste: { [weak self] in self?.paste(clip, plain: $0) },
+                         preview: { [weak self] in self?.clips.togglePreview() }, hide: hideNow)
+        } else if !showsGrid, !showsClips, let row = results.selectedRow {
             let query = field.stringValue
             movedSelection = true
             menu = .launcher(row, catalog: catalog, hide: hideNow, pick: { [weak self] review in
@@ -1604,6 +1701,10 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         case .health:
             hideNow()
             HealthWindowController.shared.show()
+            return
+        case .clipboard:
+            Usage.record(.clipboardOpened)
+            show(.clipboard)
             return
         case .usage:
             hideNow()
@@ -1778,6 +1879,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             return
         }
         showsGrid = false
+        showsClips = false
         var rows: [LauncherRow] = []
         var selected = 0
         let name = job.title ?? job.sketch?.title ?? job.request.shortened(to: 52)
@@ -1860,13 +1962,33 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         }
     }
 
+    // MARK: Clipboard
+
+    private func paste(_ clip: Clip, plain: Bool) {
+        guard ClipboardStore.shared.write(clip, plain: plain) else {
+            ToastCenter.shared.show(Toast(symbol: "exclamationmark.triangle", title: "Couldn’t paste that", message: "Its file is gone.", duration: 3))
+            return
+        }
+        Usage.record(.clipPasted)
+        hideNow()
+        if !Paster.pasteClipboard() {
+            ToastCenter.shared.show(Toast(title: "Copied", message: "Press ⌘V to paste it.", duration: 3))
+            if !ClipboardStore.shared.isTesting { Paster.askOnce() }
+        }
+    }
+
     // MARK: Development
 
-    /// Opens with an example typed and nothing run, or with the emoji picker
-    /// when there's no text. For the What It Does page in Settings.
-    func showExample(_ text: String?) {
+    /// For the debug commands: what the clipboard history is showing.
+    var clipState: String {
+        "visible=\(isVisible) typed=\(field.stringValue) clips=\(clips.clips.count) selected=\(clips.selectedClip?.title ?? "-") previewing=\(clips.isPreviewing)"
+    }
+
+    /// Opens with an example typed and nothing run, or in another mode when
+    /// there's no text. For the What It Does page in Settings.
+    func showExample(_ text: String?, mode: Mode = .emoji) {
         Usage.record(.exampleTried)
-        guard let text else { return show(.emoji) }
+        guard let text else { return show(mode) }
         open(typed: text)
     }
 
@@ -1887,7 +2009,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         let start = CACurrentMediaTime()
         update(query: text)
         let updated = CACurrentMediaTime()
-        (showsGrid ? grid : results).displayIfNeeded()
+        list.displayIfNeeded()
         let drawn = CACurrentMediaTime()
         // Sending the frame to the window server is part of the cost too.
         CATransaction.flush()
@@ -1905,12 +2027,13 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
     }
 
     func pickSelection() {
-        if showsGrid { grid.activate(choosingTone: false) } else { activate(row: results.selection) }
+        if showsClips { clips.activate(plain: false) } else if showsGrid { grid.activate(choosingTone: false) } else { activate(row: results.selection) }
     }
 
     func chooseTone() { grid.activate(choosingTone: true) }
     func moveInGrid(dx: Int, dy: Int) {
-        if showsGrid { grid.move(dx: dx, dy: dy) }
+        if showsClips { clips.move(by: dy) }
+        else if showsGrid { grid.move(dx: dx, dy: dy) }
         else if dy != 0 { results.moveVertical(by: dy) }
         else if results.isHome { results.moveSelection(by: dx) }
     }

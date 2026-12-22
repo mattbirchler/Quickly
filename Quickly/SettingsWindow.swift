@@ -13,12 +13,14 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     private let themes = ThemeEditor()
     private let hotkeys: HotkeyCenter
     private let emojiHotkeys: HotkeyCenter
+    private let clipboardHotkeys: HotkeyCenter
     private let emoji: EmojiStore
 
-    init(launcher: LauncherController, hotkeys: HotkeyCenter, emojiHotkeys: HotkeyCenter, emoji: EmojiStore) {
+    init(launcher: LauncherController, hotkeys: HotkeyCenter, emojiHotkeys: HotkeyCenter, clipboardHotkeys: HotkeyCenter, emoji: EmojiStore) {
         self.launcher = launcher
         self.hotkeys = hotkeys
         self.emojiHotkeys = emojiHotkeys
+        self.clipboardHotkeys = clipboardHotkeys
         self.emoji = emoji
         super.init()
         NotificationCenter.default.addObserver(self, selector: #selector(displaysChanged),
@@ -51,7 +53,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
             window.title = "Quickly Settings"
             window.isReleasedWhenClosed = false
             window.delegate = self
-            let host = NSHostingController(rootView: SettingsView(hotkeys: hotkeys, emojiHotkeys: emojiHotkeys, emoji: emoji, themes: themes, launcher: launcher))
+            let host = NSHostingController(rootView: SettingsView(hotkeys: hotkeys, emojiHotkeys: emojiHotkeys, clipboardHotkeys: clipboardHotkeys, emoji: emoji, themes: themes, launcher: launcher))
             // AppKit owns the outer size. A later SwiftUI layout pass must not
             // expand a window that has already been fitted to a small screen.
             host.sizingOptions = []
@@ -94,6 +96,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 struct SettingsView: View {
     let hotkeys: HotkeyCenter
     let emojiHotkeys: HotkeyCenter
+    let clipboardHotkeys: HotkeyCenter
     let emoji: EmojiStore
     let themes: ThemeEditor
     let launcher: LauncherController
@@ -101,6 +104,7 @@ struct SettingsView: View {
     @State private var hotkeyNote = ""
     @State private var emojiCombo: KeyCombo
     @State private var emojiHotkeyNote = ""
+    @State private var clipboardCombo: KeyCombo
     @State private var tone: Int
     @State private var canPaste = Paster.isAllowed
     @Bindable private var history = LauncherHistory.shared
@@ -117,33 +121,36 @@ struct SettingsView: View {
     @State private var trustedSkills: [Skill] = []
     @AppStorage(SkillsBrowserController.editorKey) private var editorPath = ""
 
-    init(hotkeys: HotkeyCenter, emojiHotkeys: HotkeyCenter, emoji: EmojiStore, themes: ThemeEditor, launcher: LauncherController) {
+    init(hotkeys: HotkeyCenter, emojiHotkeys: HotkeyCenter, clipboardHotkeys: HotkeyCenter, emoji: EmojiStore, themes: ThemeEditor, launcher: LauncherController) {
         self.hotkeys = hotkeys
         self.emojiHotkeys = emojiHotkeys
+        self.clipboardHotkeys = clipboardHotkeys
         self.emoji = emoji
         self.themes = themes
         self.launcher = launcher
         _combo = State(initialValue: hotkeys.combo)
         _emojiCombo = State(initialValue: emojiHotkeys.combo)
+        _clipboardCombo = State(initialValue: clipboardHotkeys.combo)
         _tone = State(initialValue: emoji.defaultTone)
     }
 
     /// - Returns: a note to show when the shortcut couldn't be used, or "".
-    private func record(_ new: KeyCombo, for center: HotkeyCenter, other: HotkeyCenter, otherName: String) -> String {
+    private func record(_ new: KeyCombo, for center: HotkeyCenter) -> String {
         if let problem = ItemShortcuts.shared.conflict(new) { return problem }
-        if new == other.combo { return "\(new.display) already opens \(otherName)." }
+        for (other, name) in [(hotkeys, "Quickly"), (emojiHotkeys, "the emoji picker"), (clipboardHotkeys, "your clipboard history")]
+        where other !== center && other.isOn && new == other.combo { return "\(new.display) already opens \(name)." }
         return center.change(to: new) ? "" : "\(new.display) is in use by another app."
     }
 
     enum Page: String, CaseIterable {
         case guide = "What It Does"
-        case search = "Search", home = "Home", dictation = "Dictation", emoji = "Emoji", skills = "Skills", connections = "Connections"
+        case search = "Search", home = "Home", dictation = "Dictation", emoji = "Emoji", clipboard = "Clipboard", skills = "Skills", connections = "Connections"
         case general = "General", themes = "Themes", claude = "Claude Code"
 
         /// The sidebar, in order. What Quickly does comes before how it's set up.
         static let groups: [(title: String?, pages: [Page])] = [
             (nil, [.guide]),
-            ("Features", [.search, .home, .dictation, .emoji, .skills, .connections]),
+            ("Features", [.search, .home, .dictation, .emoji, .clipboard, .skills, .connections]),
             ("Setup", [.general, .themes, .claude])
         ]
 
@@ -156,6 +163,7 @@ struct SettingsView: View {
             case .themes: "paintpalette"
             case .dictation: "waveform"
             case .emoji: "face.smiling"
+            case .clipboard: "doc.on.clipboard"
             case .skills: "bolt"
             case .connections: "link"
             case .claude: "terminal"
@@ -171,6 +179,7 @@ struct SettingsView: View {
             case .themes: "Change Quickly’s colors, font and corners."
             case .dictation: "Talk instead of typing. Your voice stays on this Mac."
             case .emoji: "Find an emoji and put it in the app you’re using."
+            case .clipboard: "Find something you copied earlier and paste it again."
             case .skills: "Small jobs you describe and Claude writes a script for."
             case .connections: "Let Quickly read from online services you use."
             case .claude: "Writes your skills. Search, emoji and dictation work without it."
@@ -292,14 +301,21 @@ struct SettingsView: View {
                 .padding(.bottom, 6)
             switch page {
             case .guide:
-                GuideSettings(launcherCombo: combo.display, emojiCombo: emojiCombo.display,
-                              type: { launcher.showExample($0) }, openEmoji: { launcher.showExample(nil) }, goTo: { page = $0 })
+                GuideSettings(launcherCombo: combo.display, emojiCombo: emojiCombo.display, clipboardCombo: clipboardCombo.display,
+                              type: { launcher.showExample($0) }, openEmoji: { launcher.showExample(nil) },
+                              openClipboard: { launcher.showExample(nil, mode: .clipboard) }, goTo: { page = $0 })
             case .general: general
             case .search: search
             case .home: HomeSettings()
             case .themes: ThemeSettings(editor: themes)
             case .dictation: dictation
             case .emoji: emojiSettings
+            case .clipboard:
+                ClipboardSettings(combo: clipboardCombo, canPaste: canPaste) { new in
+                    let problem = record(new, for: clipboardHotkeys)
+                    clipboardCombo = clipboardHotkeys.combo
+                    return problem
+                }
             case .skills: skills
             case .connections: ConnectionSettings()
             case .claude: claude
@@ -323,7 +339,7 @@ struct SettingsView: View {
         section("Launcher") {
             SettingRow("Open Quickly") {
                 ShortcutRecorder(combo: combo) { new in
-                    hotkeyNote = record(new, for: hotkeys, other: emojiHotkeys, otherName: "the emoji picker")
+                    hotkeyNote = record(new, for: hotkeys)
                     combo = hotkeys.combo
                 }
             }
@@ -439,7 +455,7 @@ struct SettingsView: View {
         section("Picker") {
             SettingRow("Open the emoji picker") {
                 ShortcutRecorder(combo: emojiCombo) { new in
-                    emojiHotkeyNote = record(new, for: emojiHotkeys, other: hotkeys, otherName: "Quickly")
+                    emojiHotkeyNote = record(new, for: emojiHotkeys)
                     emojiCombo = emojiHotkeys.combo
                 }
             }

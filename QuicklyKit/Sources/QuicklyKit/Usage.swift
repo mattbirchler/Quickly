@@ -8,6 +8,7 @@ import Foundation
 public enum Metric: String, CaseIterable, Codable, Sendable {
     case launcherOpened
     case emojiPickerOpened
+    case clipboardOpened
     case actionMenuOpened
     case searchMiss
     case exampleTried
@@ -22,6 +23,7 @@ public enum Metric: String, CaseIterable, Codable, Sendable {
 
     case calculation
     case emojiPicked
+    case clipPasted
     case dictation
     case terminalCommand
     case themeApplied
@@ -43,9 +45,9 @@ public enum Metric: String, CaseIterable, Codable, Sendable {
 
     public var group: Group {
         switch self {
-        case .launcherOpened, .emojiPickerOpened, .actionMenuOpened, .searchMiss, .exampleTried: .launcher
+        case .launcherOpened, .emojiPickerOpened, .clipboardOpened, .actionMenuOpened, .searchMiss, .exampleTried: .launcher
         case .appOpened, .settingsPaneOpened, .fileOpened, .websiteOpened, .spotlightSearch, .eventOpened, .meetingJoined: .opened
-        case .calculation, .emojiPicked, .dictation, .terminalCommand, .themeApplied, .macCommand, .windowMoved: .tools
+        case .calculation, .emojiPicked, .clipPasted, .dictation, .terminalCommand, .themeApplied, .macCommand, .windowMoved: .tools
         case .skillRun, .skillRequested, .skillSaved, .claudeAsked, .apiQuestion: .skills
         }
     }
@@ -55,6 +57,7 @@ public enum Metric: String, CaseIterable, Codable, Sendable {
         switch self {
         case .launcherOpened: "Launcher opened"
         case .emojiPickerOpened: "Emoji picker opened"
+        case .clipboardOpened: "Clipboard history opened"
         case .actionMenuOpened: "Action menu opened"
         case .searchMiss: "Searches that found nothing"
         case .exampleTried: "Examples tried"
@@ -67,6 +70,7 @@ public enum Metric: String, CaseIterable, Codable, Sendable {
         case .meetingJoined: "Meetings joined"
         case .calculation: "Answers copied"
         case .emojiPicked: "Emoji picked"
+        case .clipPasted: "Clips pasted"
         case .dictation: "Dictations"
         case .terminalCommand: "Terminal commands"
         case .themeApplied: "Themes applied"
@@ -104,7 +108,7 @@ public enum Metric: String, CaseIterable, Codable, Sendable {
 
     public var isAction: Bool {
         switch self {
-        case .launcherOpened, .emojiPickerOpened, .actionMenuOpened, .searchMiss, .exampleTried: false
+        case .launcherOpened, .emojiPickerOpened, .clipboardOpened, .actionMenuOpened, .searchMiss, .exampleTried: false
         default: true
         }
     }

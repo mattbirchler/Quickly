@@ -8,6 +8,8 @@ final class LauncherPanel: NSPanel {
     var onHome: (() -> Void)?
     var onDictate: (() -> Void)?
     var onResignKey: (() -> Void)?
+    /// Space with nothing typed, and Command-Y. True when it was used.
+    var onPreview: ((_ isSpace: Bool) -> Bool)?
     /// Command-1 through Command-9.
     var onQuickPick: ((Int) -> Void)?
     /// Command-Return.
@@ -37,7 +39,11 @@ final class LauncherPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 
     override func sendEvent(_ event: NSEvent) {
-        if event.type == .keyDown { lastKeyDown = event.timestamp }
+        if event.type == .keyDown {
+            lastKeyDown = event.timestamp
+            if event.keyCode == 49, !event.isARepeat, event.modifierFlags.isDisjoint(with: [.command, .option, .control, .shift]),
+               onPreview?(true) == true { return }
+        }
         super.sendEvent(event)
     }
 
@@ -49,6 +55,8 @@ final class LauncherPanel: NSPanel {
                 if !event.isARepeat { onPin?() }
                 return true
             case ",": onHome?(); return true
+            case "y":
+                if event.isARepeat || onPreview?(false) == true { return true }
             case "d":
                 if !event.isARepeat { onDictate?() }
                 return true

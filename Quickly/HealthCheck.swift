@@ -30,8 +30,9 @@ final class HealthModel {
     func refresh() {
         let delegate = NSApp.delegate as? AppDelegate
         var list: [Item] = []
-        for (id, name, center) in [("hotkey", "Open Quickly", delegate?.launcherHotkeys), ("emoji", "Open the emoji picker", delegate?.pickerHotkeys)] {
-            guard let center else { continue }
+        for (id, name, center) in [("hotkey", "Open Quickly", delegate?.launcherHotkeys), ("emoji", "Open the emoji picker", delegate?.pickerHotkeys),
+                                   ("clipboard", "Open clipboard history", delegate?.clipboardHotkeys)] {
+            guard let center, center.isOn else { continue }
             list.append(center.isRegistered
                 ? Item(id: id, state: .good, title: name, detail: "\(center.combo.display) is registered.")
                 : Item(id: id, state: .problem, title: name, detail: "\(center.combo.display) is in use by another app. Choose a different shortcut.",
@@ -48,6 +49,12 @@ final class HealthModel {
             ? Item(id: "accessibility", state: .good, title: "Accessibility", detail: "Quickly can paste emoji and text into the app in front.")
             : Item(id: "accessibility", state: .problem, title: "Accessibility",
                    detail: "Without it, Quickly copies emoji for you to paste yourself.", fixLabel: "Open Settings", fix: Paster.openAccessibilitySettings))
+        if ClipboardStore.shared.enabled, ClipboardStore.shared.isDenied {
+            list.append(Item(id: "pasteboard", state: .problem, title: "Clipboard",
+                             detail: "macOS isn’t letting Quickly read what you copy, so nothing new is saved.", fixLabel: "Open Settings") {
+                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy") { NSWorkspace.shared.open(url) }
+            })
+        }
         switch AVCaptureDevice.authorizationStatus(for: .audio) {
         case .authorized:
             list.append(Item(id: "microphone", state: .good, title: "Microphone", detail: "Dictation can hear you."))
