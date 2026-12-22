@@ -18,6 +18,7 @@ What works today:
 - **Dictation.** Hold Space after pressing Option-Space, speak, then release Space. If you change your launcher shortcut, hold that shortcut instead. For hands-free dictation, click the microphone or press Command-D in Quickly, then repeat to finish. Escape cancels. A preview appears as you speak, and slides along to keep your latest words in view. The final text replaces the selection in one edit and waits for you to pick a result.
 - **Appearance.** Settings → General follows the system by default. Monochrome is the default theme. Type `theme` to customize Quickly or preview a new design with `theme warm paper with serif type`.
 - **Emoji picker.** Control-Command-Space, or type `:` in the launcher. Picks paste into the app in front.
+- **Clipboard history.** Control-Shift-V, or type `clip`. Search text, links, images and files you copied, and press Return to paste one again.
 - **Skills.** Type a request ("turn off my computer in 10 minutes") and choose Ask Claude. Claude Code writes a small script in a locked-down session that can't run anything. You read it on a review card, then run it. Next time, the same kind of request reuses the skill with new values.
 - **Panel skills.** Requests that want something on screen ("a 4-minute tea timer with big green numbers") become a small floating panel drawn with HTML, with direct networking off by default.
 - **Status in the logo.** The logo in the launcher and the menu bar shows what Quickly is doing. The ring turns while Claude builds, empties during a countdown, becomes sound bars while you dictate, and breaks when something fails. The pointer steps aside while Quickly is busy and returns when it needs you. The menu lists questions, reviews and failures. Opening the menu or Activity clears a failure.
@@ -71,6 +72,19 @@ Type what you want: "lock", "volume 30", "turn off wifi", "keep my mac awake for
 - **Time zones.** "time in tokyo", "3pm est to pst". "3pm London" is 3 PM there. "3pm in London" converts 3 PM here.
 - **Dates.** "days until march 1", "weeks since june 3", "45 days from today", "what day is july 4".
 - **Currency.** "20 usd in eur", "$20 in yen", or "20 eur" for your own currency. Rates are the European Central Bank's daily ones, from [frankfurter.dev](https://frankfurter.dev). Quickly fetches the whole table the first time you type a conversion, then at most twice a day, so the amounts and currencies you type never leave this Mac.
+
+## Clipboard history
+
+Press **⌃⇧V** in any app, or type `clip` in the launcher. The newest copy is on top, and copying or pasting something again moves it back there.
+
+- Type to search. Every word has to match, and the app a copy came from and its kind count too: "safari", "image", "link invoice".
+- **↩** pastes, **⌥↩** pastes without formatting (or a file's path), **space** previews (**⌘Y** once you've typed something), and **⌘⌫** deletes. **⌘K** has these plus **Open Link**, **Show in Finder** and **Don't Save Copies from** an app.
+- What you paste stays on the clipboard. Without Accessibility access, Quickly copies it and you press ⌘V.
+- Copies are kept for a day, a week or a month (the default), up to 500 of them and 500 MB of images. Change this in **Settings → Clipboard**. Turning the history off deletes it.
+- Anything an app marks as private or temporary, the way password managers do, is skipped before its contents are read. Something secret that isn't marked, like a key copied from a web page, is saved like any other text.
+- Everything is in `~/Library/Application Support/Quickly/clipboard`, readable only by you, not encrypted, and left out of Time Machine. Files copied in Finder are kept as paths, never as contents.
+
+The rules live in `ClipboardHistory` in QuicklyKit, and `ClipboardStore` does the watching. To try it without touching your real clipboard, add `--pasteboard SomeName` after `--debug-commands`. That build then reads and writes a separate clipboard with that name.
 
 ## Calendar
 

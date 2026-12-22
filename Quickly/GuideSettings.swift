@@ -7,9 +7,11 @@ import SwiftUI
 struct GuideSettings: View {
     let launcherCombo: String
     let emojiCombo: String
+    let clipboardCombo: String
     /// Opens Quickly with this typed. It never presses Return.
     let type: (String) -> Void
     let openEmoji: () -> Void
+    let openClipboard: () -> Void
     let goTo: (SettingsView.Page) -> Void
 
     private enum Action {
@@ -47,6 +49,9 @@ struct GuideSettings: View {
                       detail: "Uses daily rates from the European Central Bank. The amount you type stays on this Mac.", action: .type("20 usd in eur")),
                 Entry(symbol: "face.smiling", title: "Insert an emoji",
                       detail: "Press \(emojiCombo) in any app, then search.", action: .button("Open Picker", openEmoji)),
+                Entry(symbol: "doc.on.clipboard", title: "Paste something you copied earlier",
+                      detail: "Press \(clipboardCombo) in any app, then search or pick from the list.",
+                      action: ClipboardStore.shared.enabled ? .button("Open History", openClipboard) : .button("Set Up") { goTo(.clipboard) }),
                 Entry(symbol: "waveform", title: "Talk instead of typing",
                       detail: "Press ⌘D in Quickly and speak.", action: .button("Set Up") { goTo(.dictation) }),
                 Entry(symbol: "keyboard", title: "Give anything a shortcut",

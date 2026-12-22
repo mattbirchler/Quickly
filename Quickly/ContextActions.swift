@@ -70,7 +70,7 @@ extension ActionList {
         case .ask(let text):
             menu.add(row.title, "arrow.turn.down.left") { pick(false) }
             menu.add("Create a Panel…", "rectangle.badge.plus") { hide(); PanelEditor.show(request: text) }
-        case .compose, .files, .mention, .mentionRun, .mentionChange, .spotlight, .build, .theme, .skills, .health, .usage, .watchBuild, .answer, .calendarAccess:
+        case .compose, .files, .mention, .mentionRun, .mentionChange, .spotlight, .build, .theme, .skills, .health, .clipboard, .usage, .watchBuild, .answer, .calendarAccess:
             menu.add(row.title, "arrow.turn.down.left") { pick(false) }
         case .run(let text):
             menu.add("Run Command", "play") { pick(false) }
@@ -196,6 +196,40 @@ extension ActionList {
                 menu.add("Open in Skills", "bolt") { SkillsBrowserController.shared.show(selecting: skill.id) }
             }
             if !run.message.isEmpty { menu.add("Copy Result", "doc.on.doc") { copy(run.message) } }
+        }
+        return menu
+    }
+
+    static func clip(_ clip: Clip, paste: @escaping (_ plain: Bool) -> Void, preview: @escaping () -> Void,
+                     hide: @escaping () -> Void) -> Self {
+        let store = ClipboardStore.shared
+        let verb = Paster.isAllowed ? "Paste" : "Copy"
+        var menu = Self(title: clip.title.shortened(to: 40))
+        menu.add(verb, "doc.on.clipboard", "↩") { paste(false) }
+        if clip.rich != nil { menu.add(verb + " as Plain Text", "textformat", "⌥↩") { paste(true) } }
+        if clip.kind == .file { menu.add(verb + " Path", "textformat", "⌥↩") { paste(true) } }
+        if Paster.isAllowed {
+            menu.add("Copy", "doc.on.doc") {
+                hide()
+                if !store.write(clip) { notify("Couldn’t copy that") }
+            }
+        }
+        if clip.kind == .link, let url = URL(string: clip.text) {
+            menu.add("Open Link", "globe") { hide(); NSWorkspace.shared.open(url); Usage.record(.websiteOpened) }
+        }
+        if clip.kind == .file {
+            menu.add("Show in Finder", "folder") {
+                hide()
+                NSWorkspace.shared.activateFileViewerSelecting(clip.paths.map { URL(fileURLWithPath: $0) })
+            }
+        }
+        menu.add("Preview", "eye", "⌘Y", perform: preview)
+        menu.add("Delete", "trash", "⌘⌫") { store.remove(clip.id) }
+        if let app = clip.source, app.id != nil {
+            menu.add("Don’t Save Copies from \(app.name)", "nosign") {
+                store.exclude(app)
+                notify("Copies from \(app.name) won’t be saved")
+            }
         }
         return menu
     }

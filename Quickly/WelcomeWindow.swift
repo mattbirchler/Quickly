@@ -35,13 +35,14 @@ final class WelcomeWindowController: NSObject, NSWindowDelegate {
         }
     }
 
-    func show(launcher: LauncherController, hotkeys: HotkeyCenter, emojiHotkeys: HotkeyCenter) {
+    func show(launcher: LauncherController, hotkeys: HotkeyCenter, emojiHotkeys: HotkeyCenter, clipboardHotkeys: HotkeyCenter) {
         if window?.isVisible != true {
             let model = WelcomeModel(combo: hotkeys.combo)
             if !hotkeys.isRegistered { model.note = "\(hotkeys.combo.display) is in use by another app. Click it to pick a different one." }
             let view = WelcomeView(model: model, record: { new in
                 if let problem = ItemShortcuts.shared.conflict(new) { model.note = problem }
                 else if new == emojiHotkeys.combo { model.note = "\(new.display) already opens the emoji picker." }
+                else if new == clipboardHotkeys.combo { model.note = "\(new.display) already opens your clipboard history." }
                 else if hotkeys.change(to: new) {
                     model.combo = new
                     model.note = ""

@@ -7,6 +7,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var emoji: EmojiStore!
     private var hotkeys: HotkeyCenter!
     private var emojiHotkeys: HotkeyCenter!
+    private(set) var clipboardHotkeys: HotkeyCenter!
     var launcherHotkeys: HotkeyCenter? { hotkeys }
     var pickerHotkeys: HotkeyCenter? { emojiHotkeys }
     private var settings: SettingsWindowController!
@@ -65,6 +66,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         SkillCenter.shared.stopEverything()
         CommandCenter.shared.stopAll()
         UsageStore.shared.flush()
+        ClipboardStore.shared.flush()
     }
 
     var statusItemFrame: NSRect { statusItem.button?.window?.frame ?? .zero }
@@ -97,7 +99,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         emojiHotkeys = HotkeyCenter(key: "emojiHotkey", default: .controlCommandSpace) { [weak self] time in
             self?.launcher.toggle(.emoji, at: time)
         }
-        ItemShortcuts.shared.connect(launcher: hotkeys, emoji: emojiHotkeys) { [weak self] target in
+        clipboardHotkeys = HotkeyCenter(key: "clipboardHotkey", default: .controlShiftV) { [weak self] time in
+            self?.launcher.toggle(.clipboard, at: time)
+        }
+        clipboardHotkeys.isOn = ClipboardStore.shared.enabled
+        ClipboardStore.shared.onEnabled = { [weak self] in self?.clipboardHotkeys.isOn = $0 }
+        ClipboardStore.shared.start()
+        ItemShortcuts.shared.connect(launcher: hotkeys, emoji: emojiHotkeys, clipboard: clipboardHotkeys) { [weak self] target in
             self?.launcher.hideNow()
             switch target {
             case .skill(let skill): SkillCenter.shared.launch(skill)
@@ -105,7 +113,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             case .mac(let command): MacControl.shared.perform(command)
             }
         }
-        settings = SettingsWindowController(launcher: launcher, hotkeys: hotkeys, emojiHotkeys: emojiHotkeys, emoji: emoji)
+        settings = SettingsWindowController(launcher: launcher, hotkeys: hotkeys, emojiHotkeys: emojiHotkeys, clipboardHotkeys: clipboardHotkeys, emoji: emoji)
         launcher.onHome = { [weak self] in self?.settings.showHome() }
         launcher.onTheme = { [weak self] request in self?.settings.showTheme(request) }
         Task {
@@ -156,7 +164,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func showWelcome() {
-        WelcomeWindowController.shared.show(launcher: launcher, hotkeys: hotkeys, emojiHotkeys: emojiHotkeys)
+        WelcomeWindowController.shared.show(launcher: launcher, hotkeys: hotkeys, emojiHotkeys: emojiHotkeys, clipboardHotkeys: clipboardHotkeys)
     }
 
     func showConnections(_ request: String) {
@@ -205,6 +213,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let openEmoji = menu.addItem(withTitle: "Open Emoji Picker", action: #selector(openEmojiPicker), keyEquivalent: "")
         openEmoji.target = self
         openEmoji.tag = 2
+        let openClips = menu.addItem(withTitle: "Open Clipboard History", action: #selector(openClipboard), keyEquivalent: "")
+        openClips.target = self
+        openClips.tag = 3
         menu.addItem(.separator())
         menu.addItem(withTitle: "Activity…", action: #selector(openActivity), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Skills…", action: #selector(openSkills), keyEquivalent: "").target = self
@@ -214,6 +225,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Quickly", action: #selector(quitQuickly), keyEquivalent: "q").target = self
         for (action, symbol) in [(#selector(openLauncher), "magnifyingglass"), (#selector(openEmojiPicker), "face.smiling"),
+                                 (#selector(openClipboard), "doc.on.clipboard"),
                                  (#selector(openSkills), "bolt"), (#selector(openActivity), "waveform.path.ecg"), (#selector(openUsage), "chart.bar"),
                                  (#selector(checkClaude), "terminal"),
                                  (#selector(openSettings), "gearshape"), (#selector(quitQuickly), "power")] {
@@ -381,6 +393,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         launcher.show(.launcher)
     }
 
+    @objc private func openClipboard() {
+        launcher.show(.clipboard)
+    }
+
     @objc private func openEmojiPicker() {
         launcher.show(.emoji)
     }
@@ -402,10 +418,11 @@ extension AppDelegate: NSMenuDelegate {
     /// Shows the current shortcuts beside the two "Open" items.
     func menuNeedsUpdate(_ menu: NSMenu) {
         refreshSkillItems(in: menu)
-        for (tag, title, center) in [(1, "Open Quickly", hotkeys!), (2, "Open Emoji Picker", emojiHotkeys!)] {
+        for (tag, title, center) in [(1, "Open Quickly", hotkeys!), (2, "Open Emoji Picker", emojiHotkeys!), (3, "Open Clipboard History", clipboardHotkeys!)] {
             let label = NSMutableAttributedString(string: title)
             label.append(NSAttributedString(string: "    " + center.combo.display, attributes: [.foregroundColor: NSColor.tertiaryLabelColor]))
             menu.item(withTag: tag)?.attributedTitle = label
+            menu.item(withTag: tag)?.isHidden = !center.isOn
         }
     }
 }

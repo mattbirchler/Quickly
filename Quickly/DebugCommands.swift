@@ -127,6 +127,27 @@ enum DebugCommands {
         listen("toggle") { launcher.toggle() }
         listen("show") { launcher.show() }
         listen("emoji") { launcher.show(.emoji) }
+        listen("clips") { launcher.show(.clipboard) }
+        // Presses the keys named in type.txt in the launcher: "n o space down cmd-y cmd-delete opt-return esc".
+        listen("keys") {
+            let text = (try? String(contentsOf: folder.appendingPathComponent("type.txt"), encoding: .utf8)) ?? ""
+            let named: [String: (UInt16, String)] = ["space": (49, " "), "return": (36, "\r"), "esc": (53, "\u{1b}"), "delete": (51, "\u{7f}"),
+                                                     "down": (125, "\u{F701}"), "up": (126, "\u{F700}"), "tab": (48, "\t")]
+            for token in text.split(whereSeparator: \.isWhitespace).map(String.init) {
+                let parts = token.split(separator: "-").map(String.init)
+                let flags: NSEvent.ModifierFlags = parts.count == 1 ? [] : parts[0] == "cmd" ? .command : .option
+                let (code, characters) = named[parts.last ?? ""] ?? (0, parts.last ?? "")
+                if let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
+                                                windowNumber: launcher.windowNumber, context: nil, characters: characters,
+                                                charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code) { NSApp.sendEvent(event) }
+            }
+            log("keys “\(text)”: " + launcher.clipState)
+        }
+        listen("clipsettings") {
+            SettingsView.startPage = "Clipboard"
+            let number = (NSApp.delegate as? AppDelegate)?.showSettingsForDebug() ?? 0
+            try? String(number).write(to: folder.appendingPathComponent("window.txt"), atomically: true, encoding: .utf8)
+        }
         listen("tone") { launcher.chooseTone() }
         listen("right") { launcher.moveInGrid(dx: 1, dy: 0) }
         listen("down") { launcher.moveInGrid(dx: 0, dy: 1) }
@@ -325,7 +346,7 @@ enum DebugCommands {
                 + " | history: " + center.history.prefix(3).map { "\($0.succeeded) \($0.message) \($0.code ?? "")" }.joined(separator: "; "))
         }
         listen("access") {
-            log("access: post events \(CGPreflightPostEventAccess()), accessibility \(AXIsProcessTrusted()), listen \(CGPreflightListenEventAccess())")
+            log("access: post events \(CGPreflightPostEventAccess()), accessibility \(AXIsProcessTrusted()), listen \(CGPreflightListenEventAccess()), clipboard \(NSPasteboard.general.accessBehavior.rawValue)")
         }
         listen("check") {
             Task {

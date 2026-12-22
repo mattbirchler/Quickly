@@ -55,8 +55,18 @@ enum Paster {
                 guard board.changeCount == ours else { return }
                 board.clearContents()
                 if !saved.isEmpty { board.writeObjects(saved) }
+                // That was already copied once. It isn't news to the history.
+                ClipboardStore.shared.ignoreChange()
             }
         }
+        return true
+    }
+
+    /// Pastes what's already on the clipboard and leaves it there.
+    /// - Returns: false when Quickly isn't allowed to, so it was only copied.
+    static func pasteClipboard() -> Bool {
+        guard isAllowed, !ClipboardStore.shared.isTesting else { return false }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) { pressCommandV() }
         return true
     }
 

@@ -25,6 +25,15 @@ final class HotkeyCenter {
         register()
     }
 
+    /// Off while the feature it opens is off, so other apps can use the keys.
+    var isOn = true {
+        didSet {
+            guard isOn != oldValue else { return }
+            hotkey = nil
+            register()
+        }
+    }
+
     /// Returns false, and keeps the old shortcut, when the new one is taken.
     @discardableResult
     func change(to new: KeyCombo) -> Bool {
@@ -32,7 +41,7 @@ final class HotkeyCenter {
         hotkey = nil
         combo = new
         register()
-        guard isRegistered else {
+        guard isRegistered || !isOn else {
             combo = old
             register()
             return false
@@ -52,7 +61,7 @@ final class HotkeyCenter {
     }
 
     private func register() {
-        hotkey = Hotkey(combo, onRelease: onRelease, handler: handler)
+        hotkey = !isOn ? nil : Hotkey(combo, onRelease: onRelease, handler: handler)
         isRegistered = hotkey != nil
     }
 }

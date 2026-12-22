@@ -28,7 +28,7 @@ final class EmojiGridView: NSView {
     private var toneSelection = 0
 
     private let cells = EmojiCellsView()
-    private let bar = EmojiBarView()
+    private let bar = KeyBar()
     private let message = NSTextField(labelWithString: "")
 
     /// What Return does, for the hint: "Paste" or "Copy".
@@ -481,8 +481,9 @@ private final class EmojiCellsView: NSView {
     }
 }
 
-/// The line under the grid: what's selected, and the keys that act on it.
-private final class EmojiBarView: NSView {
+/// The line under the emoji grid and the clipboard history: what's selected,
+/// and the keys that act on it.
+final class KeyBar: NSView {
     private static let nameFont = NSFont.instrument(ofSize: 13, weight: .regular)
     private static let hintFont = NSFont.instrument(ofSize: 12, weight: .medium)
     private static var hints: [String: TextLine] = [:]

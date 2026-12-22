@@ -43,6 +43,8 @@ struct LauncherRow {
         /// Open the skills browser.
         case skills
         case health
+        /// Open the clipboard history.
+        case clipboard
         /// Open the usage reports.
         case usage
         /// Follow a build in the launcher.
