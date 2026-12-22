@@ -17,6 +17,8 @@ public enum Metric: String, CaseIterable, Codable, Sendable {
     case fileOpened
     case websiteOpened
     case spotlightSearch
+    case eventOpened
+    case meetingJoined
 
     case calculation
     case emojiPicked
@@ -42,7 +44,7 @@ public enum Metric: String, CaseIterable, Codable, Sendable {
     public var group: Group {
         switch self {
         case .launcherOpened, .emojiPickerOpened, .actionMenuOpened, .searchMiss, .exampleTried: .launcher
-        case .appOpened, .settingsPaneOpened, .fileOpened, .websiteOpened, .spotlightSearch: .opened
+        case .appOpened, .settingsPaneOpened, .fileOpened, .websiteOpened, .spotlightSearch, .eventOpened, .meetingJoined: .opened
         case .calculation, .emojiPicked, .dictation, .terminalCommand, .themeApplied, .macCommand, .windowMoved: .tools
         case .skillRun, .skillRequested, .skillSaved, .claudeAsked, .apiQuestion: .skills
         }
@@ -61,6 +63,8 @@ public enum Metric: String, CaseIterable, Codable, Sendable {
         case .fileOpened: "Files opened"
         case .websiteOpened: "Web pages and searches"
         case .spotlightSearch: "Spotlight searches"
+        case .eventOpened: "Calendar events opened"
+        case .meetingJoined: "Meetings joined"
         case .calculation: "Answers copied"
         case .emojiPicked: "Emoji picked"
         case .dictation: "Dictations"

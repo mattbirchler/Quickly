@@ -33,6 +33,8 @@ struct GuideSettings: View {
                 Entry(symbol: "folder", title: "Find a file",
                       detail: "Start with / and type part of its name.", action: .type("/invoice")),
                 web,
+                Entry(symbol: "calendar", title: "See your day",
+                      detail: "Type today, tomorrow or next meeting. Return joins a call that’s about to start.", action: .type("today")),
                 Entry(symbol: "house", title: "Keep favorites on Home",
                       detail: "Pin apps and skills to see them before you type.", action: .button("Set Up") { goTo(.home) })
             ]),

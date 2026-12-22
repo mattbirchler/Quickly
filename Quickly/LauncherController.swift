@@ -125,6 +125,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         panel.onQuickPick = { [weak self] in self?.pickRow($0) }
         panel.onAsk = { [weak self] in self?.ask() }
         files.onResults = { [weak self] in self?.filesArrived() }
+        AgendaStore.shared.onChange = { [weak self] in self?.agendaArrived() }
         CurrencyStore.shared.prepare()
         CurrencyStore.shared.onChange = { [weak self] in self?.ratesArrived() }
         panel.onPin = { [weak self] in
@@ -376,6 +377,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         showStarted = time
         hideGeneration += 1
         if mode == .launcher {
+            AgendaStore.shared.reset()
             HomeStore.shared.beginSession()
             prompts.advance()
         }
@@ -1137,6 +1139,18 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             }
             rows.append(LauncherRow(icon: .symbol("magnifyingglass"), title: "Search with Spotlight",
                                     detail: "Files", action: .spotlight(trimmed)))
+        } else if let agenda = AgendaRequest(trimmed), AliasStore.shared.aliases.resolve(trimmed) == nil {
+            files.stop()
+            rows = AgendaStore.shared.rows(for: agenda, limit: 5)
+            for (skill, _) in skills.matches(for: trimmed, limit: 1) {
+                rows.append(LauncherRow(icon: .symbol("bolt.fill"), title: skill.manifest.title, detail: "Skill", action: .skill(skill.id)))
+            }
+            for hit in catalog.search(trimmed, limit: Self.maxRows - rows.count - 1) {
+                rows.append(LauncherRow(icon: hit.item.iconPath.map { .file($0) } ?? .symbol("app.dashed"),
+                                        title: hit.item.title, matches: hit.titleMatches, isRunning: catalog.isRunning(hit.item), action: .open(hit.item)))
+            }
+            rows.append(LauncherRow(icon: .symbol("magnifyingglass"), title: "Search with Spotlight",
+                                    detail: "Files", action: .spotlight(trimmed)))
         } else if ["doctor", "health", "health check", "quickly doctor"].contains(trimmed.lowercased()) {
             files.stop()
             rows.append(LauncherRow(icon: .symbol("stethoscope"), title: "Health Check", detail: "Permissions and Claude Code", action: .health))
@@ -1334,9 +1348,13 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
     /// True once the arrow keys have moved the selection for this text.
     private var movedSelection = false
 
-    private func ratesArrived() {
+    private func agendaArrived() { refill { AgendaRequest($0) != nil } }
+    private func ratesArrived() { refill { CurrencyRequest($0) != nil } }
+
+    /// Makes the rows again when something they were waiting for is in, if the field still asks for it.
+    private func refill(if wanted: (String) -> Bool) {
         guard isVisible, !showsGrid, mode == .launcher, watching == nil,
-              CurrencyRequest(field.stringValue.trimmingCharacters(in: .whitespaces)) != nil else { return }
+              wanted(field.stringValue.trimmingCharacters(in: .whitespaces)) else { return }
         keptSelection = movedSelection ? results.selectedRow : nil
         update(query: field.stringValue)
         keptSelection = nil
@@ -1471,7 +1489,11 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             Usage.record(.websiteOpened)
         case .event(let event):
             hideNow()
-            event.show()
+            event.open()
+            return
+        case .calendarAccess:
+            hideNow()
+            AgendaStore.shared.requestAccess { [weak self] in self?.open(typed: query) }
             return
         case .open(let item):
             catalog.open(item, query: query)
@@ -1845,6 +1867,11 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
     func showExample(_ text: String?) {
         Usage.record(.exampleTried)
         guard let text else { return show(.emoji) }
+        open(typed: text)
+    }
+
+    /// Opens with this in the field, as if it had just been typed.
+    func open(typed text: String) {
         show()
         endRecall()
         field.stringValue = text

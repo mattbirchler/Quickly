@@ -9,6 +9,11 @@ struct HomeEvent: Sendable {
     let calendar: String
     let location: String
     let link: URL?
+    let start: Date
+    let end: Date
+    let isAllDay: Bool
+    /// The video call, when it's with a service Quickly knows.
+    let meeting: URL?
 
     private static var window: NSWindow?
     func show() {
@@ -18,7 +23,10 @@ struct HomeEvent: Sendable {
             Label(calendar, systemImage: "calendar.circle")
             if !location.isEmpty { Label(location, systemImage: "mappin.and.ellipse").textSelection(.enabled) }
             HStack {
-                if let link { Link("Open event link", destination: link) }
+                if meeting != nil {
+                    Button("Join Meeting") { Self.window?.close(); join() }.buttonStyle(ActionStyle(kind: .primary))
+                }
+                if let link, link != meeting { Link("Open event link", destination: link) }
                 Spacer()
                 Button("Open Calendar") {
                     if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.iCal") {
@@ -74,13 +82,34 @@ actor HomeFeeds {
             return store.events(matching: query)
                 .filter { $0.startDate >= now && $0.status != .canceled }
                 .sorted { $0.startDate < $1.startDate }.prefix(100).map { event in
-                    let time = event.startDate.formatted(date: .abbreviated, time: event.isAllDay ? .omitted : .shortened)
-                    let link = event.url.flatMap { ["https", "http"].contains($0.scheme) ? $0 : nil }
-                    let detail = HomeEvent(title: event.title ?? "Untitled", time: time, calendar: event.calendar.title,
-                                           location: event.location ?? "", link: link)
-                    return .event("\(event.calendarItemIdentifier)-\(event.startDate.timeIntervalSince1970)", detail)
+                    .event("\(event.calendarItemIdentifier)-\(event.startDate.timeIntervalSince1970)", Self.detail(event))
                 }
         default: return []
         }
+    }
+
+    /// Everything that touches the range, what's under way included. Timed
+    /// events come first, since all-day ones have no moment to be ready for.
+    func agenda(_ range: Range<Date>) -> [HomeEvent] {
+        guard EKEventStore.authorizationStatus(for: .event) == .fullAccess else { return [] }
+        let store = calendar ?? EKEventStore()
+        calendar = store
+        let query = store.predicateForEvents(withStart: range.lowerBound, end: range.upperBound, calendars: nil)
+        return store.events(matching: query)
+            .filter { event in
+                event.status != .canceled && event.startDate < range.upperBound
+                    && !(event.attendees?.contains { $0.isCurrentUser && $0.participantStatus == .declined } ?? false)
+            }
+            .sorted { ($0.isAllDay ? 1 : 0, $0.startDate) < ($1.isAllDay ? 1 : 0, $1.startDate) }
+            .prefix(100).map(Self.detail)
+    }
+
+    private static func detail(_ event: EKEvent) -> HomeEvent {
+        HomeEvent(title: event.title ?? "Untitled",
+                  time: event.startDate.formatted(date: .abbreviated, time: event.isAllDay ? .omitted : .shortened),
+                  calendar: event.calendar.title, location: event.location ?? "",
+                  link: event.url.flatMap { ["https", "http"].contains($0.scheme) ? $0 : nil },
+                  start: event.startDate, end: event.endDate, isAllDay: event.isAllDay,
+                  meeting: MeetingLink.find(in: [event.url?.absoluteString, event.location, event.notes]))
     }
 }
