@@ -92,6 +92,22 @@ import Testing
         #expect((try? field.check(.string(#"["/tmp/abc\u0000.png"]"#)).get()) == nil)
     }
 
+    @Test func knowsWhereSelectedTextGoes() {
+        var count = SkillParameter(name: "count", type: .integer, required: true)
+        count.min = 1
+        var page = SkillParameter(name: "page", type: .string, required: true)
+        page.context = .browserURL
+        let title = SkillParameter(name: "title", type: .string, required: true)
+        var body = SkillParameter(name: "body", type: .string, required: true)
+        body.context = .selection
+        #expect(card([count, title, body]).selectionField?.name == "body")
+        #expect(card([count, title, body]).textField?.name == "body")
+        // A skill that never asked for it only gets it when the person says so.
+        #expect(card([count, page, title]).selectionField == nil)
+        #expect(card([count, page, title]).textField?.name == "title")
+        #expect(card([count, page]).textField == nil)
+    }
+
     @Test func contextIsChosenOnTheCardOnly() throws {
         var field = SkillParameter(name: "text", type: .string, required: true)
         field.context = .selection

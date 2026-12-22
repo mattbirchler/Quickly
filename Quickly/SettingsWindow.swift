@@ -403,13 +403,13 @@ struct SettingsView: View {
             note("The list stays on this Mac and shows up in the Skills window, where you can build a skill from any of them. Turning this off clears it.")
         }
         section("Selected text") {
-            SettingRow("Offer to edit text I’ve selected") {
-                Toggle(isOn: $editsSelection) { EmptyView() }.accessibilityLabel("Offer to edit text I’ve selected")
+            SettingRow("Use the text I’ve selected") {
+                Toggle(isOn: $editsSelection) { EmptyView() }.accessibilityLabel("Use the text I’ve selected")
             }
-            note("Select text in any app, open Quickly and type a change, like “fix the grammar”. You see the result before anything is replaced.")
+            note("Select text in any app, open Quickly and type a change, like “fix the grammar”. You see the result before anything is replaced. Skills that take selected text get it filled in, and you see it before they run.")
             if let reason = AppleRouterModel.unavailableReason { Label(reason, systemImage: "exclamationmark.triangle.fill").fontWeight(.medium) }
             if !canPaste { Button("Accessibility Settings ↗") { Paster.openAccessibilitySettings() } }
-            note("Apple’s on-device model does the work, so the text never leaves this Mac. Quickly reads your selection when it opens and forgets it when it closes.")
+            note("Edits use Apple’s on-device model, so the text never leaves this Mac. A skill gets it only when you run the skill. Quickly never saves your selection.")
         }
         section("File search") {
             SettingRow("Documents, Desktop and Downloads") {

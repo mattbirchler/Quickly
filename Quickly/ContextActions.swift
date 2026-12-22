@@ -21,7 +21,7 @@ extension ActionList {
         add("Customize Home", "slider.horizontal.3") { (NSApp.delegate as? AppDelegate)?.showPreferences(home: true) }
     }
 
-    static func launcher(_ row: LauncherRow, catalog: AppCatalog, hide: @escaping () -> Void,
+    static func launcher(_ row: LauncherRow, catalog: AppCatalog, selection: String?, hide: @escaping () -> Void,
                          pick: @escaping (Bool) -> Void) -> Self {
         var menu = Self(title: row.title)
         switch row.action {
@@ -44,6 +44,12 @@ extension ActionList {
             guard let skill = SkillCenter.shared.skills.first(where: { $0.id == id }) else { return .general(hide: hide) }
             if case .skill = row.action { menu.add("Run Skill", "play") { pick(false) } }
             menu.add("Review Inputs", "list.bullet.rectangle") { pick(true) }
+            if let selection, skill.manifest.selectionField == nil, let field = skill.manifest.textField {
+                menu.add("Use Selected Text", "character.cursor.ibeam") {
+                    hide()
+                    ReviewWindowController.shared.show(skill: skill, arguments: row.arguments ?? [:], selection: selection, into: field)
+                }
+            }
             menu.skillTools(skill, active: true, hide: hide)
         case .file(let path):
             menu.add("Open File", "doc") { pick(false) }

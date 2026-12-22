@@ -530,6 +530,7 @@ final class SkillCenter {
         let previousState = job.state
         change(&job)
         if previousState != job.state { job.record(BuildStep(.phase, job.status)) }
+        if ![.queued, .building, .asking, .ready].contains(job.state) { selections[id] = nil }
         feed.jobs[index] = job
         let folder = folder(for: job)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -537,12 +538,20 @@ final class SkillCenter {
         changed()
     }
 
+    /// The text that was selected when a build was asked for, to fill in on
+    /// its card. Only in memory, and only until the build has been dealt with.
+    /// Claude is told that text is selected, never what it says.
+    private var selections: [String: String] = [:]
+    func selection(for job: String) -> String? { selections[job] }
+
     /// Hands a request to Claude Code to build, and returns at once.
     @discardableResult
-    func build(_ request: String, using services: [APIConnection]? = nil) -> BuildJob {
+    func build(_ request: String, using services: [APIConnection]? = nil, selection: String? = nil) -> BuildJob {
         let version = ProcessInfo.processInfo.operatingSystemVersion
         let job = startJob(request: request, kind: .build, skillID: nil,
-                           prompt: SkillBuilder.prompt(for: request, macOS: "\(version.majorVersion).\(version.minorVersion)"), selected: services)
+                           prompt: SkillBuilder.prompt(for: request, macOS: "\(version.majorVersion).\(version.minorVersion)")
+                               + (selection == nil ? "" : SkillBuilder.selectionNote), selected: services)
+        selections[job.id] = selection
         sketch(job.id, request: request)
         Usage.record(.skillRequested)
         return job
@@ -569,9 +578,12 @@ final class SkillCenter {
     /// from a copy of the skill's files; saving makes the next version and
     /// keeps the old one.
     @discardableResult
-    func extend(_ skill: Skill, for request: String) -> BuildJob {
-        startJob(request: request, kind: .extend, skillID: skill.id, copying: skill,
-                 prompt: SkillBuilder.extendPrompt(request: request, skill: skill.manifest))
+    func extend(_ skill: Skill, for request: String, selection: String? = nil) -> BuildJob {
+        let job = startJob(request: request, kind: .extend, skillID: skill.id, copying: skill,
+                           prompt: SkillBuilder.extendPrompt(request: request, skill: skill.manifest)
+                               + (selection == nil ? "" : SkillBuilder.selectionNote))
+        selections[job.id] = selection
+        return job
     }
 
     func customize(_ skill: Skill, request: String) {
@@ -1262,17 +1274,17 @@ final class SkillCenter {
 
     /// An explicit launcher or library selection doesn't need a model to
     /// choose the skill. Unresolved requests still go through the card.
-    func launch(_ skill: Skill, request: String = "", review: Bool = false) {
+    func launch(_ skill: Skill, request: String = "", review: Bool = false, selection: String? = nil) {
         let args = skill.manifest.directArguments(for: request, selected: true)
         if !review, let args, runIfTrusted(skill, arguments: args, confidence: 1, direct: true) { return }
-        ReviewWindowController.shared.show(skill: skill, arguments: args ?? [:])
+        ReviewWindowController.shared.show(skill: skill, arguments: args ?? [:], selection: selection)
     }
 
     /// A launcher row that read its values out of the query. Trust and
     /// risk rules are the same as for any direct pick.
-    func launch(_ skill: Skill, arguments: [String: SkillValue], review: Bool = false) {
+    func launch(_ skill: Skill, arguments: [String: SkillValue], review: Bool = false, selection: String? = nil) {
         if !review, runIfTrusted(skill, arguments: arguments, confidence: 1, direct: true) { return }
-        ReviewWindowController.shared.show(skill: skill, arguments: arguments)
+        ReviewWindowController.shared.show(skill: skill, arguments: arguments, selection: selection)
     }
 
     /// A unique, explicit command also works through Ask without needing a

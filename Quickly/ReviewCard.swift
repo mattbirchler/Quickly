@@ -25,6 +25,8 @@ final class ReviewModel {
     var customizing = false
     var customizationDraft = false
     var privateInputs = Set<String>()
+    /// Why an input couldn't be filled in, shown under it.
+    var inputIssues: [String: String] = [:]
     var hasPrivateInput: Bool {
         !privateInputs.isEmpty || visibleParameters.contains { $0.context != nil && texts[$0.name]?.isEmpty == false }
     }
@@ -62,6 +64,19 @@ final class ReviewModel {
             if let value = arguments[field.name] { stored[field.name] = field.inputText(for: value) }
         }
         UserDefaults.standard.set(stored, forKey: key)
+    }
+
+    /// Puts selected text where the skill takes it, the same as pressing
+    /// Selected text on the card: private, and never kept.
+    func fill(selection: String?, into field: SkillParameter?) {
+        guard let selection, let field else { return }
+        switch field.check(.string(selection)) {
+        case .success(let value):
+            texts[field.name] = value.text
+            privateInputs.insert(field.name)
+        case .failure(let problem):
+            inputIssues[field.name] = "The selected text " + problem.message + "."
+        }
     }
     var trust = false
     /// Parameters the request didn't give. Their fields start empty.
@@ -127,8 +142,9 @@ final class ReviewModel {
             if let text = texts[parameter.name], case .success(let value) = parameter.check(.string(text)) { known[parameter.name] = value }
         }
         for field in visibleParameters where field.type == .string && field.control == nil {
-            if let value = known[field.name]?.text, value.count > 80 {
-                known[field.name] = .string(String(value.prefix(80)) + "…")
+            if let value = known[field.name]?.text, value.count > 80 || value.contains(where: \.isNewline) {
+                let line = value.prefix(400).split(whereSeparator: \.isWhitespace).joined(separator: " ")
+                known[field.name] = .string(line.count > 80 || value.count > 400 ? String(line.prefix(80)) + "…" : line)
             }
         }
         return skill.manifest.summary(for: known)
@@ -166,14 +182,17 @@ final class ReviewWindowController: NSObject, NSWindowDelegate {
         model.proof = job.proof
         model.request = job.request
         model.asks = job.asks ?? []
+        model.fill(selection: SkillCenter.shared.selection(for: job.id), into: draft.skill.manifest.selectionField)
         show(model)
     }
 
     /// Opens the card for a saved skill. `missing` are the parameters the
     /// request didn't give; their fields start empty, with the first one focused.
-    func show(skill: Skill, arguments: [String: SkillValue] = [:], missing: [String] = [], customize: Bool = false) {
+    func show(skill: Skill, arguments: [String: SkillValue] = [:], missing: [String] = [], customize: Bool = false,
+              selection: String? = nil, into field: SkillParameter? = nil) {
         let model = ReviewModel(skill: skill, arguments: arguments, missing: missing)
         model.loadPreferences(excluding: arguments)
+        model.fill(selection: selection, into: field ?? skill.manifest.selectionField)
         model.customizing = customize
         show(model)
     }
@@ -221,6 +240,12 @@ final class ReviewWindowController: NSObject, NSWindowDelegate {
         window.makeKey()
         // Once the card has drawn, the shadow can take its rounded shape.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak window] in window?.invalidateShadow() }
+        guard !model.privateInputs.isEmpty else { return }
+        // Focus selects what's in the field. A stray key shouldn't replace the text that was just filled in.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak window] in
+            guard let editor = window?.firstResponder as? NSTextView else { return }
+            editor.setSelectedRange(NSRange(location: (editor.string as NSString).length, length: 0))
+        }
     }
 
     func windowDidResize(_ notification: Notification) {
@@ -582,7 +607,9 @@ private struct ReviewView: View {
             // The keyboard starts on the first thing the request left open, or the first field.
             if !model.customizing {
                 let focusable = model.visibleParameters.filter { ![SkillControl.files, .multiple, .date, .time].contains($0.control) }
-                focusedParameter = focusable.first { model.missing.contains($0.name) }?.name ?? focusable.first?.name
+                focusedParameter = focusable.first { model.missing.contains($0.name) && !model.privateInputs.contains($0.name) }?.name
+                    ?? focusable.first { model.texts[$0.name]?.isEmpty != false }?.name
+                    ?? focusable.first?.name
             }
             if model.visibleParameters.contains(where: { $0.advanced == true && model.problem(for: $0) != nil }) { advanced = true }
         }

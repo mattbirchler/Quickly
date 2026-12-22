@@ -69,6 +69,17 @@ Type what you want: "lock", "volume 30", "turn off wifi", "keep my mac awake for
 - Windows need Accessibility. Screenshots need Screen Recording and go where ⇧⌘3 saves them. Dark mode and the Trash ask for Automation the first time.
 - Commands live in `MacCommand` and window positions in `WindowMove`, both in QuicklyKit. A command's `id` is saved with its shortcut, so don't rename one.
 
+## Giving selected text to a skill
+
+Select text, open Quickly and pick a skill that takes it. Its row says **Uses selected text**, and the review card opens with the text filled in, so ⌘↩ is all that's left. A keyboard shortcut on the skill does the same without the launcher.
+
+- With no skill for the job, ask for one: "make a calendar event from this". Claude is told that some text is selected, never what it says, and builds a skill that takes it. Your text is waiting on the card when the skill is ready.
+- For a skill that takes text but wasn't made for this, press **⌘K** and choose **Use Selected Text**.
+- These runs always show the card, even for a trusted skill, and stay out of Activity and Usage. A skill that uses the network can send the text it's given, so check its access on the card.
+- Up to 10,000 bytes. The text is only in memory: until the launcher closes, or until you've dealt with the build that asked for it.
+
+In a manifest, this is `"context": "selection"` on a plain string.
+
 ## Searching menus
 
 Type the name of any command in the front app's menu bar and press Return. Each result shows the app's icon, the menu it's in and its keyboard shortcut.
@@ -114,7 +125,7 @@ Select text in any app and open Quickly. The field says **Search, or edit the se
 - A web search keyword on its own, like `g`, offers to search for the selected text.
 - Replacing pastes plain text, so bold, links and other formatting inside the selection are lost. If the selection has changed by the time you press Return, Quickly copies the result and leaves the app alone.
 
-Quickly reads the selection through Accessibility each time the launcher opens, in the background, and forgets it on close. It's never saved, logged or sent anywhere. Password fields are skipped. Some apps, including many built on Chromium, don't share their selection this way, and then nothing is offered. Turn it off in **Settings → Search**.
+Quickly reads the selection through Accessibility each time the launcher opens, in the background, and forgets it on close, unless you gave it to a skill. It's never saved or logged. Password fields are skipped. Some apps, including many built on Chromium, don't share their selection this way, and then nothing is offered. Turn it off in **Settings → Search**.
 
 `TextEdit` in QuicklyKit decides what counts as an edit and holds the model's instructions. After changing them, run `swift run quickly-eval edit` and read the answers.
 

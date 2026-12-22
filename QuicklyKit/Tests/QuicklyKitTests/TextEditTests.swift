@@ -9,7 +9,8 @@ import Testing
     func knowsAnEdit(request: String) { #expect(TextEdit.isClear(request)) }
 
     @Test(arguments: ["roll two dice", "make a tea timer", "turn off wifi", "safari", "volume 30", "remind me to call mom", "add 5 minutes", "convert 5 km to mi",
-                      "what day is july 4", "in", "", "delete old screenshots"])
+                      "what day is july 4", "in", "", "delete old screenshots",
+                      "make a calendar event from this", "add this to my notes", "turn this into a reminder", "make a qr code for this text"])
     func leavesOtherRequestsAlone(request: String) { #expect(!TextEdit.isClear(request)) }
 
     @Test func exactEditsChangeNothingElse() {

@@ -4,7 +4,9 @@ import QuicklyKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// A source is read only from a user's button press on the review card.
+/// A source is read only from a user's button press on the review card. The
+/// one exception is selected text, which the launcher reads as it opens (see
+/// TextSelection) and which is shown on the card before a skill gets it.
 /// Never copy a selection using simulated keystrokes or replace the clipboard.
 enum MacInput {
     struct Failure: LocalizedError {
@@ -103,14 +105,14 @@ struct SkillInput: View {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 90))]) { suggestions(choices) }
                 }
             }
-            if let issue {
+            if let issue = issue ?? model.inputIssues[field.name] {
                 Text(issue).font(.instrument(size: 11)).foregroundStyle(QuicklyStyle.secondary).fixedSize(horizontal: false, vertical: true)
             }
             if field.control == .files || field.type == .file && field.previewName != nil {
                 fileList
             }
         }
-        .onChange(of: text) { issue = nil }
+        .onChange(of: text) { issue = nil; model.inputIssues[field.name] = nil }
     }
 
     @ViewBuilder private var editor: some View {
