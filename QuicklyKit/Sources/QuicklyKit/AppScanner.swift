@@ -21,17 +21,39 @@ public enum AppScanner {
     static let coreServicesApps = ["Finder.app"]
 
     public static func scan() -> [SearchItem] {
+        scan(folders: appFolders)
+    }
+
+    static func scan(folders: [URL]) -> [SearchItem] {
         var seen = Set<String>()
         var items: [SearchItem] = []
+        var xcodes: [URL] = []
         func add(_ url: URL) {
-            guard let item = item(for: url), seen.insert(item.id).inserted else { return }
-            items.append(item)
+            guard let item = item(for: url) else { return }
+            // Every copy counts here, though they all share one ID.
+            if item.bundleID == "com.apple.dt.Xcode" { xcodes.append(url) }
+            if seen.insert(item.id).inserted { items.append(item) }
         }
-        for folder in appFolders {
+        for folder in folders {
             collect(in: folder, depth: 0, add: add)
         }
         for name in coreServicesApps {
             add(URL(fileURLWithPath: "/System/Library/CoreServices").appendingPathComponent(name))
+        }
+        // Xcode keeps Icon Composer, Instruments and others inside itself.
+        // Xcode.app goes first, so its tools get the plain names and a beta's
+        // copies say which Xcode they came from.
+        func name(_ xcode: URL) -> String { xcode.deletingPathExtension().lastPathComponent }
+        xcodes.sort { a, b in
+            if (name(a) == "Xcode") != (name(b) == "Xcode") { return name(a) == "Xcode" }
+            return name(a) < name(b)
+        }
+        for xcode in xcodes {
+            collect(in: xcode.appendingPathComponent("Contents/Applications"), depth: 0) { url in
+                guard var tool = item(for: url) else { return }
+                if seen.contains(tool.id) { tool = tool.copy(from: name(xcode)) }
+                if seen.insert(tool.id).inserted { items.append(tool) }
+            }
         }
         return items
     }
@@ -90,5 +112,13 @@ public enum AppScanner {
         guard words.count >= 2 else { return nil }
         let letters = words.compactMap { $0.first }.filter { $0.isLetter || $0.isNumber }
         return letters.count >= 2 ? String(letters).lowercased() : nil
+    }
+}
+
+private extension SearchItem {
+    /// The same app from another Xcode, with its own ID and a name that says so.
+    func copy(from source: String) -> SearchItem {
+        SearchItem(id: id + "@" + source, kind: kind, title: "\(title) (\(source))", url: url,
+                   bundleID: bundleID, iconPath: iconPath, aliases: aliases)
     }
 }

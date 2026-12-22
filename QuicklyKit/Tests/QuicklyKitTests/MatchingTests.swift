@@ -167,6 +167,39 @@ private let library = [
         #expect(Set(items.map(\.id)).count == items.count)
     }
 
+    /// Makes an app bundle with nothing in it but an Info.plist.
+    private func makeApp(_ path: String, id: String, in folder: URL) throws {
+        let contents = folder.appendingPathComponent(path + ".app/Contents")
+        try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
+        try PropertyListSerialization.data(fromPropertyList: ["CFBundleIdentifier": id], format: .xml, options: 0)
+            .write(to: contents.appendingPathComponent("Info.plist"))
+    }
+
+    @Test func findsTheToolsInsideEachXcode() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try makeApp("Xcode-beta", id: "com.apple.dt.Xcode", in: folder)
+        try makeApp("Xcode-beta.app/Contents/Applications/Icon Composer", id: "com.apple.IconComposer", in: folder)
+        try makeApp("Xcode-beta.app/Contents/Applications/New Tool", id: "com.apple.NewTool", in: folder)
+        try makeApp("Other", id: "com.example.other", in: folder)
+        try makeApp("Other.app/Contents/Applications/Helper", id: "com.example.helper", in: folder)
+
+        func tools() -> [String: String] {
+            Dictionary(uniqueKeysWithValues: AppScanner.scan(folders: [folder]).map { ($0.id, $0.title) })
+        }
+        // A beta on its own needs no label.
+        #expect(tools()["app:com.apple.IconComposer"] == "Icon Composer")
+
+        try makeApp("Xcode", id: "com.apple.dt.Xcode", in: folder)
+        try makeApp("Xcode.app/Contents/Applications/Icon Composer", id: "com.apple.IconComposer", in: folder)
+        let both = tools()
+        #expect(both["app:com.apple.IconComposer"] == "Icon Composer")
+        #expect(both["app:com.apple.IconComposer@Xcode-beta"] == "Icon Composer (Xcode-beta)")
+        #expect(both["app:com.apple.NewTool"] == "New Tool")
+        // Only Xcode is opened up. Other apps' helpers stay out.
+        #expect(both["app:com.example.helper"] == nil)
+    }
+
     @Test func findsSettingsPanes() {
         let panes = SettingsPanes.scan()
         #expect(panes.contains { $0.title == "Bluetooth" })
