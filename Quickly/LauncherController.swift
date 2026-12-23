@@ -1524,6 +1524,8 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
     /// The build the launcher is following, after Ask Claude. Hiding the
     /// launcher lets go of it, and the build carries on in the background.
     private var watching: String?
+    /// The build being watched, while it's still going, for the light when it's done.
+    private var watchedBuilding: String?
     private var keptSelection: LauncherRow?
     /// True once the arrow keys have moved the selection for this text.
     private var movedSelection = false
@@ -2012,8 +2014,11 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
     private func showBuild(answer typed: String = "") {
         guard let id = watching, let job = SkillCenter.shared.job(id) else {
             watching = nil
+            watchedBuilding = nil
             return
         }
+        let justFinished = job.state == .ready && watchedBuilding == id
+        watchedBuilding = job.active ? id : nil
         showsGrid = false
         showsClips = false
         var rows: [LauncherRow] = []
@@ -2064,6 +2069,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         if movedSelection, results.rows.count == rows.count { selected = results.selection }
         results.show(rows, selecting: min(selected, max(0, rows.count - 1)), announce: !job.active)
         layoutContent(listHeight: ResultsView.height(for: rows.count))
+        if justFinished { results.playFinish(row: 0) }
     }
 
     // MARK: Emoji

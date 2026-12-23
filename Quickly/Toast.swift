@@ -12,6 +12,10 @@ struct Toast {
     var onClick: (() -> Void)?
     /// What Command-Return does while the toast is showing.
     var action: Action?
+    /// Something finished well: a band of light crosses it as it arrives.
+    var isFinish = false
+    /// Stays, with a light growing around it, until `ToastCenter.finish`.
+    var isWaiting = false
 
     struct Action {
         var label: String
@@ -31,7 +35,8 @@ final class ToastCenter {
     private var dismissKey: Hotkey?
     var recordingShortcut = false { didSet { updateShortcuts() } }
 
-    func show(_ toast: Toast) {
+    @discardableResult
+    func show(_ toast: Toast) -> ToastPanel {
         let panel = ToastPanel(toast)
         panel.onDone = { [weak self, weak panel] in
             guard let self, let panel else { return }
@@ -42,6 +47,13 @@ final class ToastCenter {
         layout(entering: panel)
         panel.arrive()
         updateShortcuts()
+        return panel
+    }
+
+    /// What a waiting toast was waiting for is here. Its light closes and it goes.
+    func finish(_ panel: ToastPanel) {
+        guard showing.contains(where: { $0 === panel }) else { return }
+        panel.closeLight { [weak self] in self?.remove(panel) }
     }
 
     /// Command-Return and Command-Escape belong to Quickly only while a
@@ -112,6 +124,8 @@ final class ToastPanel: NSPanel {
     private var timer: Timer?
     private var remaining: TimeInterval
     private var timerStarted = Date()
+    private var light: WaitingLight?
+    private let cardRadius: CGFloat
 
     init(_ toast: Toast) {
         self.toast = toast
@@ -157,6 +171,7 @@ final class ToastPanel: NSPanel {
         let padding = NSSize(width: 16, height: 13)
         cardSize = NSSize(width: max(140, textWidth + iconWidth + hintWidth + padding.width * 2), height: textHeight + padding.height * 2)
 
+        cardRadius = min(cardSize.height / 2, 14)
         let size = NSSize(width: cardSize.width + Self.margin * 2, height: cardSize.height + Self.margin * 2)
         super.init(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless, .nonactivatingPanel],
                    backing: .buffered, defer: false)
@@ -172,7 +187,7 @@ final class ToastPanel: NSPanel {
         isReleasedWhenClosed = false
 
         let cardFrame = NSRect(x: Self.margin, y: Self.margin, width: cardSize.width, height: cardSize.height)
-        let radius = min(cardSize.height / 2, 14)
+        let radius = cardRadius
         let root = ShadowView(frame: NSRect(origin: .zero, size: size))
         root.cornerRadius = radius
         root.shadowOpacity = 0.22
@@ -240,6 +255,29 @@ final class ToastPanel: NSPanel {
             .priority: NSAccessibilityPriorityLevel.medium.rawValue,
         ])
         resume()
+        if toast.isFinish || toast.isWaiting {
+            // Once it has landed, or the light would be moving two ways at once.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) { [weak self] in self?.playLight() }
+        }
+    }
+
+    private func playLight() {
+        guard isVisible, let root = contentView, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        let card = NSRect(x: Self.margin, y: Self.margin, width: cardSize.width, height: cardSize.height)
+        if toast.isFinish { return FinishLight.play(over: card, in: root, cornerRadius: cardRadius) }
+        guard !isClosing else { return }
+        let light = WaitingLight(frame: card, cornerRadius: cardRadius)
+        root.addSubview(light)
+        light.start()
+        self.light = light
+    }
+
+    private var isClosing = false
+
+    func closeLight(completion: @escaping () -> Void) {
+        guard !isClosing else { return }
+        isClosing = true
+        if let light { light.close(completion: completion) } else { completion() }
     }
 
     func leave() {
@@ -263,6 +301,7 @@ final class ToastPanel: NSPanel {
 
     private func resume() {
         timer?.invalidate()
+        guard !toast.isWaiting else { return }
         timerStarted = Date()
         timer = Timer.scheduledTimer(withTimeInterval: remaining, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated {

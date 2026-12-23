@@ -15,8 +15,10 @@ final class AnswerWindowController: NSObject, NSWindowDelegate {
     }
 
     func ask(_ question: String) {
-        ToastCenter.shared.show(Toast(symbol: "sparkles", title: "Asking Claude", message: question.shortened(to: 60)))
+        // It stays until there's an answer, which can take a while.
+        let waiting = ToastCenter.shared.show(Toast(symbol: "sparkles", title: "Asking Claude", message: question.shortened(to: 60), isWaiting: true))
         Task {
+            defer { ToastCenter.shared.finish(waiting) }
             guard case .success(let path) = await ClaudeService.shared.locate() else {
                 return show(question: question, answer: "Claude Code isn’t installed, so there’s nobody to ask.")
             }

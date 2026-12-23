@@ -907,7 +907,7 @@ final class SkillCenter {
         ToastCenter.shared.show(Toast(
             symbol: kind == .fix ? "wrench.and.screwdriver.fill" : "sparkles", title: heading, message: "Review it before it runs.", duration: 12,
             onClick: { [weak self] in self?.review(id) },
-            action: .init(label: "Review") { [weak self] in self?.review(id) }))
+            action: .init(label: "Review") { [weak self] in self?.review(id) }, isFinish: true))
     }
 
     /// Opens the review card. This is as far as a toast can take a skill.
