@@ -520,18 +520,22 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         }
     }
 
-    /// Centered on the screen the pointer is on, with the field about 40% of
-    /// the way down. The list grows downward from there, so the field never
-    /// moves while typing.
+    /// Where the top of the field goes on a screen: high enough that the
+    /// launcher is vertically centered once a full list is showing.
+    static func fieldTop(on screen: NSScreen) -> CGFloat {
+        let visible = screen.visibleFrame
+        let fullHeight = windowSize.height - margin * 2
+        return min(visible.maxY - 10, visible.midY + fullHeight / 2)
+    }
+
+    /// Centered on the screen the pointer is on. The list grows downward
+    /// from the field, so the field never moves while typing.
     private func position() {
         let mouse = NSEvent.mouseLocation
         let screen = NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main
         guard let screen else { return }
-        let height = Self.windowSize.height
-        let visible = screen.visibleFrame
-        let desired = screen.frame.maxY - screen.frame.height * 0.4 + Self.fieldHeight / 2 + Self.margin
-        let top = min(visible.maxY + Self.margin - 10, max(desired, visible.minY + height - Self.margin + 10))
-        let origin = NSPoint(x: (visible.midX - panel.frame.width / 2).rounded(), y: (top - height).rounded())
+        let top = Self.fieldTop(on: screen) + Self.margin
+        let origin = NSPoint(x: (screen.visibleFrame.midX - panel.frame.width / 2).rounded(), y: (top - Self.windowSize.height).rounded())
         if panel.frame.origin != origin { panel.setFrameOrigin(origin) }
     }
 

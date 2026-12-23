@@ -455,7 +455,7 @@ enum Stage {
         }
         guard let screen = NSScreen.main else { return }
         let size = atTop ? NSSize(width: 920, height: 260) : NSSize(width: 920, height: 600)
-        let top = atTop ? screen.visibleFrame.maxY : screen.frame.maxY - screen.frame.height * 0.4 + 150
+        let top = atTop ? screen.visibleFrame.maxY : LauncherController.fieldTop(on: screen) + 111
         let frame = NSRect(x: (screen.frame.midX - size.width / 2).rounded(), y: (top - size.height).rounded(),
                            width: size.width, height: size.height)
         let stage = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
