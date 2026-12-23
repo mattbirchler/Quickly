@@ -125,7 +125,7 @@ struct ThemeStyle {
     }
 
     func apply() {
-        store.apply(draft)
+        AppearanceSweep.around(SettingsWindowController.window) { store.apply(draft) }
         choose(store.library.active)
     }
 

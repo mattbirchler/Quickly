@@ -360,7 +360,7 @@ private struct MenuActionRow: View {
     var body: some View {
         Button(action: perform) {
             HStack(spacing: 11) {
-                Image(systemName: item.symbol).frame(width: 19).foregroundStyle(QuicklyStyle.secondary)
+                MovingSymbol(name: item.symbol, isSelected: selected).frame(width: 19).foregroundStyle(QuicklyStyle.secondary)
                 Text(item.title).lineLimit(1).fontWeight(.medium)
                 Spacer()
                 Text(item.detail).font(.instrument(size: 12)).foregroundStyle(QuicklyStyle.secondary)

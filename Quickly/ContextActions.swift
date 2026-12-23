@@ -249,12 +249,12 @@ extension ActionList {
         return menu
     }
 
-    static func emoji(_ emoji: Emoji, text: String, insert: @escaping () -> Void, tones: @escaping () -> Void,
+    static func emoji(_ emoji: Emoji, text: String, insert: @escaping () -> Void, versions: String?, choose: @escaping () -> Void,
                       hide: @escaping () -> Void) -> Self {
         var menu = Self(title: text + "  " + emoji.name)
         menu.add(Paster.isAllowed ? "Paste Emoji" : "Copy Emoji", "face.smiling", perform: insert)
         if Paster.isAllowed { menu.add("Copy Emoji", "doc.on.doc") { copy(text); hide() } }
-        if emoji.hasTones { menu.add("Choose Skin Tone", "hand.raised", perform: tones) }
+        if let versions { menu.add(versions == "Versions" ? "Choose Version" : "Choose Skin Tone", "hand.raised", perform: choose) }
         menu.add("Copy Name", "textformat") { copy(emoji.name); hide() }
         return menu
     }

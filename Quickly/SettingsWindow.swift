@@ -27,6 +27,9 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
                                                name: NSApplication.didChangeScreenParametersNotification, object: nil)
     }
 
+    /// For the sweep when its colors change.
+    private(set) static weak var window: NSWindow?
+
     var windowNumber: Int { window?.windowNumber ?? 0 }
 
     func showHome() {
@@ -59,6 +62,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
             host.sizingOptions = []
             window.contentViewController = host
             self.window = window
+            Self.window = window
         }
         if let screen { place(in: screen.visibleFrame) }
         guard let window else { return }
@@ -224,7 +228,7 @@ struct SettingsView: View {
         .onChange(of: Connections.shared.openID, initial: true) { _, id in
             if id != nil { page = .connections }
         }
-        .onChange(of: appearance) { _, value in value.apply() }
+        .onChange(of: appearance) { _, value in AppearanceSweep.around(SettingsWindowController.window) { value.apply() } }
         .task { await refreshStatus() }
         .onAppear { loadTrusted() }
         .onChange(of: page) { _, _ in loadTrusted() }
@@ -475,7 +479,7 @@ struct SettingsView: View {
                 ChoiceBar(selection: $tone, items: ["👋", "👋🏻", "👋🏼", "👋🏽", "👋🏾", "👋🏿"].enumerated().map { ($1, $0) })
                     .onChange(of: tone) { _, new in emoji.defaultTone = new }
             }
-            note("Press ⌥Return in the picker to change the tone for one emoji.")
+            note("Press ⌥Return in the picker to change one emoji’s tone, or choose a person, woman or man.")
         }
         section("Paste into apps") {
             SettingRow("Accessibility") {

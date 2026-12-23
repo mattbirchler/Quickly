@@ -157,6 +157,22 @@ enum DebugCommands {
         listen("toast") {
             ToastCenter.shared.show(Toast(title: "Copied 🎉", message: "Press ⌘V to paste it.", duration: 3))
         }
+        #if DEBUG
+        // The lights, for looking at frames of them. None of these saves anything.
+        listen("finishtoast") {
+            let toast = ToastCenter.shared.show(Toast(symbol: "checkmark.circle", title: "Done", message: "make test", isFinish: true))
+            try? String(toast.windowNumber).write(to: folder.appendingPathComponent("window.txt"), atomically: true, encoding: .utf8)
+        }
+        listen("waittoast") {
+            let toast = ToastCenter.shared.show(Toast(symbol: "sparkles", title: "Asking Claude", message: "How tall is Mount Rainier?", isWaiting: true))
+            try? String(toast.windowNumber).write(to: folder.appendingPathComponent("window.txt"), atomically: true, encoding: .utf8)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 6) { ToastCenter.shared.finish(toast) }
+        }
+        listen("sweep") {
+            let isDark = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            AppearanceSweep.around(SettingsWindowController.window) { NSApp.appearance = NSAppearance(named: isDark ? .aqua : .darkAqua) }
+        }
+        #endif
         listen("pastetest") { Paster.paste("🎉", evenIfNotAllowed: true) }
         listen("clipboard") {
             log("clipboard: " + (NSPasteboard.general.string(forType: .string) ?? "(no text)"))

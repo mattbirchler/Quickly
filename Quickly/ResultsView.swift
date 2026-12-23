@@ -210,6 +210,12 @@ final class ResultsView: NSView, NSViewToolTipOwner {
         return NSRect(x: 0, y: Self.padding + CGFloat(index) * Self.rowHeight, width: bounds.width, height: Self.rowHeight)
     }
 
+    /// A band of light across a row whose work just finished.
+    func playFinish(row: Int) {
+        guard rows.indices.contains(row) else { return }
+        FinishLight.play(over: rowFrame(row).insetBy(dx: 8, dy: 1), in: self, cornerRadius: 11)
+    }
+
     private func rowElements() -> [DrawnElement] {
         if let elements { return elements }
         let made = rows.indices.map { index in

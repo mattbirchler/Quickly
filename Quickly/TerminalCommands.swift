@@ -72,8 +72,9 @@ struct TerminalApp: Identifiable, Equatable {
 
     private static func failed(_ app: TerminalApp, _ text: String) {
         guard text.contains("-1743") else {
-            return ToastCenter.shared.show(Toast(symbol: "exclamationmark.triangle", title: "Couldn’t open " + app.name,
-                                                 message: text.trimmingCharacters(in: .whitespacesAndNewlines).shortened(to: 90)))
+            ToastCenter.shared.show(Toast(symbol: "exclamationmark.triangle", title: "Couldn’t open " + app.name,
+                                          message: text.trimmingCharacters(in: .whitespacesAndNewlines).shortened(to: 90)))
+            return
         }
         ToastCenter.shared.show(Toast(symbol: "lock", title: "Quickly can’t control " + app.name, message: "Allow it under Automation in Privacy & Security.",
                                       duration: 8, action: .init(label: "Open Settings") {
@@ -134,7 +135,7 @@ final class CommandCenter {
         } else if outcome.succeeded {
             let output = outcome.output
             ToastCenter.shared.show(Toast(symbol: "checkmark.circle", title: output.isEmpty ? "Done" : output, message: name,
-                                          action: output.isEmpty ? nil : .init(label: "Copy") { ActionList.copy(output) }))
+                                          action: output.isEmpty ? nil : .init(label: "Copy") { ActionList.copy(output) }, isFinish: true))
         } else {
             ToastCenter.shared.show(Toast(symbol: "exclamationmark.triangle", title: "The command failed",
                                           message: outcome.output.isEmpty ? "\(name) (exit code \(outcome.status))" : outcome.output, duration: 7))

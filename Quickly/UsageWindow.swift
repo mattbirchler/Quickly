@@ -115,7 +115,7 @@ struct UsageView: View {
 
     private func tile(_ value: String, _ label: String, _ detail: String?) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(value).font(.instrument(size: 24, weight: .semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
+            Text(value).font(.instrument(size: 24, weight: .semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6).rolls(with: value)
             Text(label).font(.instrument(size: 12, weight: .medium))
             Text(detail ?? " ").font(.instrument(size: 11)).foregroundStyle(QuicklyStyle.secondary).lineLimit(1).minimumScaleFactor(0.8)
         }
@@ -163,7 +163,7 @@ struct UsageView: View {
                         HStack {
                             Text(row.name).lineLimit(1)
                             Spacer(minLength: 8)
-                            Text(row.count.formatted()).monospacedDigit().foregroundStyle(QuicklyStyle.secondary)
+                            Text(row.count.formatted()).monospacedDigit().rolls(with: row.count).foregroundStyle(QuicklyStyle.secondary)
                         }
                         GeometryReader { proxy in
                             Capsule().fill(QuicklyStyle.accent.opacity(0.7))
@@ -188,7 +188,7 @@ struct UsageView: View {
                     HStack {
                         Text(metric.title)
                         Spacer(minLength: 8)
-                        Text(count.formatted()).monospacedDigit()
+                        Text(count.formatted()).monospacedDigit().rolls(with: count)
                     }
                     .foregroundStyle(count == 0 ? QuicklyStyle.secondary : QuicklyStyle.ink)
                     .accessibilityElement(children: .combine)
@@ -196,5 +196,20 @@ struct UsageView: View {
             }
             .groupPanel()
         }
+    }
+}
+
+private extension View {
+    /// For a number that changes in place: its digits roll to the new value
+    /// rather than swapping. With Reduce Motion on, it swaps.
+    func rolls(with value: some Equatable) -> some View { modifier(Rolling(value: value)) }
+}
+
+private struct Rolling<Value: Equatable>: ViewModifier {
+    let value: Value
+    @Environment(\.accessibilityReduceMotion) private var isStill
+
+    func body(content: Content) -> some View {
+        content.contentTransition(isStill ? .identity : .numericText()).animation(isStill ? nil : .snappy(duration: 0.32), value: value)
     }
 }

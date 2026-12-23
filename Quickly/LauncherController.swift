@@ -117,8 +117,8 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         buildViews()
         TerminalStore.shared.refresh()
         ThemeStore.shared.onApply = { [weak self] in self?.refreshTheme() }
-        grid.onPick = { [weak self] in self?.pickEmoji(at: $0, choosingTone: $1) }
-        grid.onPickTone = { [weak self] in self?.pickEmoji(at: $0, tone: $1) }
+        grid.onPick = { [weak self] in self?.pickEmoji(at: $0) }
+        grid.onPickVersion = { [weak self] in self?.pickEmoji($0) }
         clips.onPick = { [weak self] in self?.paste($0, plain: $1) }
         ClipboardStore.shared.onChange = { [weak self] in self?.clipsChanged() }
         panel.onPreview = { [weak self] isSpace in
@@ -774,13 +774,15 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         switch selector {
         case #selector(NSResponder.moveDown(_:)): grid.move(dx: 0, dy: 1)
         case #selector(NSResponder.moveUp(_:)): grid.move(dx: 0, dy: -1)
-        case #selector(NSResponder.moveRight(_:)), #selector(NSResponder.insertTab(_:)): grid.move(dx: 1, dy: 0)
-        case #selector(NSResponder.moveLeft(_:)), #selector(NSResponder.insertBacktab(_:)): grid.move(dx: -1, dy: 0)
-        case #selector(NSResponder.insertNewline(_:)): grid.activate(choosingTone: false)
+        case #selector(NSResponder.moveRight(_:)): grid.move(dx: 1, dy: 0)
+        case #selector(NSResponder.moveLeft(_:)): grid.move(dx: -1, dy: 0)
+        case #selector(NSResponder.insertTab(_:)): grid.tab(back: false)
+        case #selector(NSResponder.insertBacktab(_:)): grid.tab(back: true)
+        case #selector(NSResponder.insertNewline(_:)): grid.activate(choosingVersion: false)
         // Option-Return.
-        case #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)): grid.activate(choosingTone: true)
+        case #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)): grid.activate(choosingVersion: true)
         case #selector(NSResponder.cancelOperation(_:)):
-            if grid.isChoosingTone { grid.closeTones() } else { hide() }
+            if grid.isChoosingVersion { grid.closeVersions() } else { hide() }
         default:
             return false
         }
@@ -1522,6 +1524,8 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
     /// The build the launcher is following, after Ask Claude. Hiding the
     /// launcher lets go of it, and the build carries on in the background.
     private var watching: String?
+    /// The build being watched, while it's still going, for the light when it's done.
+    private var watchedBuilding: String?
     private var keptSelection: LauncherRow?
     /// True once the arrow keys have moved the selection for this text.
     private var movedSelection = false
@@ -1578,7 +1582,11 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
     }
 
     private func showEmoji(matching words: String) {
-        grid.show(emoji.search(words), query: words)
+        if words.isEmpty {
+            grid.browse(emoji.browse())
+        } else {
+            grid.show(emoji.lookUp(words, afterColon: mode == .launcher), query: words)
+        }
         if !showsGrid {
             showsGrid = true
             showsClips = false
@@ -1653,7 +1661,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         let menu: ActionList
         if showsGrid, !showsEdit, let selected = grid.selectedEmoji {
             menu = .emoji(selected, text: emoji.shown(selected), insert: { [weak self] in self?.insert(selected) },
-                          tones: { [weak self] in _ = self?.grid.showTones() }, hide: hideNow)
+                          versions: grid.versionsLabel, choose: { [weak self] in _ = self?.grid.showVersions() }, hide: hideNow)
         } else if showsEdit {
             menu = .edit(canReplace: editor.isReady, original: editor.showsOriginal,
                          replace: { [weak self] in self?.finishEdit(replacing: true) }, copy: { [weak self] in self?.finishEdit(replacing: false) },
@@ -2006,8 +2014,11 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
     private func showBuild(answer typed: String = "") {
         guard let id = watching, let job = SkillCenter.shared.job(id) else {
             watching = nil
+            watchedBuilding = nil
             return
         }
+        let justFinished = job.state == .ready && watchedBuilding == id
+        watchedBuilding = job.active ? id : nil
         showsGrid = false
         showsClips = false
         var rows: [LauncherRow] = []
@@ -2058,25 +2069,21 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         if movedSelection, results.rows.count == rows.count { selected = results.selection }
         results.show(rows, selecting: min(selected, max(0, rows.count - 1)), announce: !job.active)
         layoutContent(listHeight: ResultsView.height(for: rows.count))
+        if justFinished { results.playFinish(row: 0) }
     }
 
     // MARK: Emoji
 
-    private func pickEmoji(at position: Int, choosingTone: Bool) {
+    private func pickEmoji(at position: Int) {
         guard grid.items.indices.contains(position) else { return }
-        if choosingTone {
-            // Option-Return on an emoji with no skin tones does nothing.
-            grid.showTones()
-            return
-        }
         insert(emoji.index.all[grid.items[position]])
     }
 
-    /// A tone picked in the chooser is remembered for that emoji.
-    private func pickEmoji(at position: Int, tone: Int) {
-        guard grid.items.indices.contains(position) else { return }
-        let picked = emoji.index.all[grid.items[position]]
-        emoji.setTone(tone, for: picked)
+    /// A tone picked in the tray is remembered for that emoji. The person,
+    /// woman or man picked comes up first next time, like any other pick.
+    private func pickEmoji(_ version: EmojiGridView.Version) {
+        let picked = emoji.index.all[version.index]
+        if picked.hasTones { emoji.setTone(version.tone, for: picked) }
         insert(picked)
     }
 
@@ -2085,11 +2092,13 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         let typed = field.stringValue.trimmingCharacters(in: .whitespaces)
         emoji.recordPick(picked, query: mode == .emoji ? typed : String(typed.dropFirst()))
         Usage.record(.emojiPicked, item: text)
+        let place = grid.pickedFrame
         hideNow()
         if !Paster.paste(text) {
             ToastCenter.shared.show(Toast(title: "Copied \(text)", message: "Press ⌘V to paste it.", duration: 3))
             Paster.askOnce()
         }
+        EmojiLift.play(text, from: place)
     }
 
     // MARK: Menus
@@ -2262,10 +2271,10 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
     }
 
     func pickSelection() {
-        if showsClips { clips.activate(plain: false) } else if showsGrid { grid.activate(choosingTone: false) } else { activate(row: results.selection) }
+        if showsClips { clips.activate(plain: false) } else if showsGrid { grid.activate(choosingVersion: false) } else { activate(row: results.selection) }
     }
 
-    func chooseTone() { grid.activate(choosingTone: true) }
+    func chooseTone() { grid.activate(choosingVersion: true) }
     func moveInGrid(dx: Int, dy: Int) {
         if showsClips { clips.move(by: dy) }
         else if showsGrid { grid.move(dx: dx, dy: dy) }
