@@ -126,7 +126,7 @@ final class EmojiStrip: NSView {
     static func symbol(_ kind: EmojiSection.Kind) -> String {
         switch kind {
         case .frequent: "clock"
-        case .smileys: "face.smiling.inverse"
+        case .smileys: "face.smiling"
         case .people: "person"
         case .nature: "leaf"
         case .food: "fork.knife"
@@ -210,15 +210,26 @@ final class EmojiStrip: NSView {
         updateColors()
     }
 
+    /// In dark mode macOS fills some symbols in, such as the smiley. These are
+    /// only masks, so they're always drawn as they look in light mode.
+    private static func outline(_ image: NSImage, scale: CGFloat) -> CGImage? {
+        var picture: CGImage?
+        NSAppearance(named: .aqua)?.performAsCurrentDrawingAppearance {
+            var rect = NSRect(origin: .zero, size: image.size)
+            picture = image.cgImage(forProposedRect: &rect, context: nil, hints: [.ctm: AffineTransform(scale: scale)])
+        }
+        return picture
+    }
+
     private func makeTiles() {
         tiles.forEach { $0.removeFromSuperlayer() }
         let scale = window?.backingScaleFactor ?? 2
         tiles = kinds.map { kind in
             let tile = CALayer()
             let mask = CALayer()
-            let configuration = NSImage.SymbolConfiguration(pointSize: 15, weight: .medium).applying(.preferringMonochrome())
+            let configuration = NSImage.SymbolConfiguration(pointSize: 15, weight: .medium)
             if let image = NSImage(systemSymbolName: Self.symbol(kind), accessibilityDescription: nil)?.withSymbolConfiguration(configuration) {
-                mask.contents = image.layerContents(forContentsScale: scale)
+                mask.contents = Self.outline(image, scale: scale)
                 mask.contentsScale = scale
                 mask.contentsGravity = .center
             }
