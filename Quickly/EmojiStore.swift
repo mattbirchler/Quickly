@@ -12,7 +12,7 @@ final class EmojiStore {
 
     private var frecency: Frecency
     private let frecencyFile: FrecencyFile
-    /// A tone chosen for one emoji with Option-Return, by its default form.
+    /// A tone chosen for one emoji in the tray, by its default form.
     private var chosenTones: [String: Int]
 
     private static let toneKey = "emojiTone"
@@ -54,9 +54,14 @@ final class EmojiStore {
         EmojiPictures.shared.prepare(index.all.map(shown))
     }
 
-    /// Positions in `index.all`, best first.
-    func search(_ query: String) -> [Int] {
-        index.search(query, boost: frecency.booster(query: query))
+    /// - Parameter afterColon: typed after a ":" in the launcher.
+    func lookUp(_ query: String, afterColon: Bool) -> EmojiMatches {
+        index.lookUp(query, afterColon: afterColon, boost: frecency.booster(query: query))
+    }
+
+    /// Everything, starting with the ones picked most.
+    func browse() -> [EmojiSection] {
+        index.browse(boost: frecency.booster(query: ""))
     }
 
     func tone(for emoji: Emoji) -> Int {

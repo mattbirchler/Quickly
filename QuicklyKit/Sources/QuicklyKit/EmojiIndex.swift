@@ -62,8 +62,11 @@ public struct EmojiIndex: Sendable {
     private let familyOf: ContiguousArray<Int32>
     private let positions: [String: Int]
     /// Every word, for finding the one a typo meant, with how many emoji have it.
-    private let vocabulary: [(word: [UInt8], uses: Int)]
+    private let vocabulary: [(word: [UInt8], letters: UInt32, uses: Int)]
     private let knownWords: Set<String>
+    /// Names and keywords of more than one word, with no spaces: "thumbsup".
+    private let joinedNames: [(name: [UInt8], position: Int)]
+    private let joinedKeywords: [String: [Int]]
     private let sections: [EmojiSection]
 
     public init(_ emoji: [Emoji]) {
@@ -74,6 +77,8 @@ public struct EmojiIndex: Sendable {
         var foldedNames: [String] = []
         var head = ContiguousArray<Int32>()
         var uses: [String: Int] = [:]
+        var joinedNames: [(name: [UInt8], position: Int)] = []
+        var joinedKeywords: [String: [Int]] = [:]
         var families: [[Int]] = []
         var familyOf = ContiguousArray<Int32>()
         var familyNamed: [String: Int] = [:]
@@ -91,6 +96,7 @@ public struct EmojiIndex: Sendable {
             let name = Self.fold(item.name)
             foldedNames.append(name)
             let nameWords = Self.split(name)
+            if nameWords.count > 1 { joinedNames.append((Array(nameWords.joined().utf8), position)) }
             for word in nameWords {
                 uses[String(word), default: 0] += 1
                 words.append(Word(start: Int32(bytes.count), length: UInt8(min(word.utf8.count, 255)), isKeyword: false))
@@ -99,7 +105,9 @@ public struct EmojiIndex: Sendable {
             let popularity = item.rank > 0 ? max(0, 40 - item.rank * 40 / 160) : 0
             head.append(Int32(24 / max(1, nameWords.count) + popularity))
             for keyword in item.keywords {
-                for word in Self.split(Self.fold(keyword)) {
+                let keywordWords = Self.split(Self.fold(keyword))
+                if keywordWords.count > 1 { joinedKeywords[keywordWords.joined(), default: []].append(position) }
+                for word in keywordWords {
                     uses[String(word), default: 0] += 1
                     words.append(Word(start: Int32(bytes.count), length: UInt8(min(word.utf8.count, 255)), isKeyword: true))
                     bytes.append(contentsOf: word.utf8.prefix(255))
@@ -120,8 +128,10 @@ public struct EmojiIndex: Sendable {
         self.families = families
         self.familyOf = familyOf
         positions = Dictionary(emoji.enumerated().map { ($1.character, $0) }, uniquingKeysWith: { first, _ in first })
-        vocabulary = uses.filter { $0.key.utf8.count >= 3 }.map { (Array($0.key.utf8), $0.value) }
+        vocabulary = uses.filter { $0.key.utf8.count >= 3 }.map { (Array($0.key.utf8), EmojiWords.letters($0.key.utf8), $0.value) }
         knownWords = Set(uses.keys)
+        self.joinedNames = joinedNames
+        self.joinedKeywords = joinedKeywords
         let byGroup = Dictionary(grouping: families.map { $0[0] }.sorted(), by: { emoji[$0].group })
         sections = EmojiSection.Kind.allCases.compactMap { kind in byGroup[kind.rawValue].map { EmojiSection(kind: kind, items: $0) } }
     }
@@ -197,9 +207,9 @@ public struct EmojiIndex: Sendable {
 
         let joined = words.joined()
         if joined.utf8.count >= 4 {
-            let together = all.indices.filter { index in
-                Self.split(foldedNames[index]).joined().hasPrefix(joined) || all[index].keywords.contains { Self.split(Self.fold($0)).joined() == joined }
-            }
+            let bytes = Array(joined.utf8)
+            let named = joinedNames.filter { $0.name.starts(with: bytes) }.map(\.position)
+            let together = Set(named + (joinedKeywords[joined] ?? [])).sorted()
             if let first = together.first {
                 return EmojiMatches(items: gathered(together.map { ($0, 0) }, boost: boost), showing: all[first].name)
             }
@@ -237,7 +247,11 @@ public struct EmojiIndex: Sendable {
         guard typed.count >= 4 else { return nil }
         let limit = typed.count >= 7 ? 2 : 1
         var best: (word: [UInt8], points: Int)?
-        for (known, uses) in vocabulary {
+        let letters = EmojiWords.letters(typed)
+        for (known, itsLetters, uses) in vocabulary {
+            // One change adds at most one letter and drops at most one.
+            guard abs(known.count - typed.count) <= limit, (letters & ~itsLetters).nonzeroBitCount <= limit,
+                  (itsLetters & ~letters).nonzeroBitCount <= limit else { continue }
             guard let distance = EmojiWords.distance(typed, known, limit: limit) else { continue }
             // Typos rarely change the first letter, and common words are likelier.
             let points = distance * 1_000 + (known[0] == typed[0] ? 0 : 500) - min(uses, 99)

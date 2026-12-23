@@ -33,6 +33,12 @@ enum EmojiWords {
         return word
     }
 
+    /// Which letters a word has, a bit for each, for ruling most words out
+    /// without comparing them.
+    static func letters(_ word: some Sequence<UInt8>) -> UInt32 {
+        word.reduce(0) { $0 | 1 << UInt32($1 & 31) }
+    }
+
     /// Letters added, dropped, changed or swapped to turn one word into the
     /// other, or nil when it's more than `limit`.
     static func distance(_ a: [UInt8], _ b: [UInt8], limit: Int) -> Int? {

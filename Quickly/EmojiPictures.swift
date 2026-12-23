@@ -8,17 +8,17 @@ import QuartzCore
 /// Drawing emoji as text looks free, but AppKit only records the drawing and
 /// does the real work when the frame is sent off, and the emoji font decodes
 /// a compressed picture for every glyph, every time: about a third of a
-/// millisecond each, 25 ms for a grid of 72. Small bitmaps drawn into a view
+/// millisecond each, 25 ms for a grid of 72, the size it was then. Small bitmaps drawn into a view
 /// still cost 10 ms, because each is copied on its way to the window server.
 /// A sheet the window server already holds costs nothing per keystroke: each
 /// cell is a layer showing one square of it.
 final class EmojiPictures {
     static let shared = EmojiPictures()
 
-    nonisolated static let fontSize: CGFloat = 28
-    /// The side of each emoji's square in points. The font draws 28 points;
+    nonisolated static let fontSize: CGFloat = 34
+    /// The side of each emoji's square in points. The font draws 34 points;
     /// the extra point each side keeps neighbors on the sheet apart.
-    nonisolated static let side: CGFloat = 30
+    nonisolated static let side: CGFloat = 36
     private nonisolated static let columns = 64
 
     /// What a layer needs to show one emoji.
@@ -37,6 +37,9 @@ final class EmojiPictures {
     /// Emoji that aren't on the sheet: asked for before it was ready, or in
     /// a skin tone chosen since.
     private var singles: [String: CGImage] = [:]
+    private var larges: [String: CGImage] = [:]
+    nonisolated static let largeSize: CGFloat = 42
+    nonisolated static let largeSide: CGFloat = 46
     private var generation = 0
     private let scale: CGFloat
     /// Called on the main thread when a new sheet is ready.
@@ -52,6 +55,16 @@ final class EmojiPictures {
         guard let image = Self.renderOne(emoji, scale: scale) else { return nil }
         singles[emoji] = image
         return Picture(contents: image, rect: CGRect(x: 0, y: 0, width: 1, height: 1))
+    }
+
+    /// The selected emoji, bigger, for the preview. Kept for a while, since
+    /// arrowing back and forth asks for the same few.
+    func large(_ emoji: String) -> CGImage? {
+        if let image = larges[emoji] { return image }
+        if larges.count >= 80 { larges.removeAll() }
+        let image = Self.renderOne(emoji, size: Self.largeSize, side: Self.largeSide, scale: scale)
+        larges[emoji] = image
+        return image
     }
 
     /// Draws the sheet in the background and swaps it in when it's done.
@@ -76,16 +89,16 @@ final class EmojiPictures {
         }
     }
 
-    private nonisolated static func line(_ emoji: String) -> CTLine {
-        let font = CTFontCreateWithName("AppleColorEmoji" as CFString, fontSize, nil)
+    private nonisolated static func line(_ emoji: String, size: CGFloat) -> CTLine {
+        let font = CTFontCreateWithName("AppleColorEmoji" as CFString, size, nil)
         return CTLineCreateWithAttributedString(NSAttributedString(
             string: emoji, attributes: [NSAttributedString.Key(kCTFontAttributeName as String): font]))
     }
 
     /// Draws one emoji centered in a square whose bottom left corner is at
     /// `origin`. Centered by what's actually drawn, not by the font's line metrics.
-    private nonisolated static func draw(_ emoji: String, at origin: CGPoint, in context: CGContext) {
-        let line = line(emoji)
+    private nonisolated static func draw(_ emoji: String, size: CGFloat = fontSize, side: CGFloat = side, at origin: CGPoint, in context: CGContext) {
+        let line = line(emoji, size: size)
         context.textPosition = .zero
         let bounds = CTLineGetImageBounds(line, context)
         context.textPosition = CGPoint(x: origin.x + ((side - bounds.width) / 2 - bounds.minX).rounded(),
@@ -95,12 +108,12 @@ final class EmojiPictures {
 
     private nonisolated static let bitmapInfo = CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
 
-    private nonisolated static func renderOne(_ emoji: String, scale: CGFloat) -> CGImage? {
+    private nonisolated static func renderOne(_ emoji: String, size: CGFloat = fontSize, side: CGFloat = side, scale: CGFloat) -> CGImage? {
         let pixels = Int((side * scale).rounded())
         guard let context = CGContext(data: nil, width: pixels, height: pixels, bitsPerComponent: 8, bytesPerRow: 0,
                                       space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: bitmapInfo) else { return nil }
         context.scaleBy(x: scale, y: scale)
-        draw(emoji, at: .zero, in: context)
+        draw(emoji, size: size, side: side, at: .zero, in: context)
         return context.makeImage()
     }
 
