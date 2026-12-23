@@ -103,3 +103,94 @@ private func found(_ query: String, limit: Int = 8, boost: (String) -> Int = { _
         print("emoji search: \(elapsed / 200) each")
     }
 }
+
+private func look(_ query: String, afterColon: Bool = false, boost: (String) -> Int = { _ in 0 }) -> [String] {
+    bundled.lookUp(query, afterColon: afterColon, boost: boost).items.map { bundled.all[$0].character }
+}
+
+@Suite struct EmojiLookupTests {
+    @Test(arguments: [("uk", "🇬🇧"), ("usa", "🇺🇸"), ("birthdya", "🎂"), ("rokcet", "🚀"), ("thumbsup", "👍"), ("thumbsdown", "👎"),
+                      ("ship it", "🚀"), ("phew", "😮‍💨"), ("podcast", "🎙️"), ("<3", "❤️"), ("->", "➡️"), ("shrug", "🤷"), ("lgtm", "👍"),
+                      ("fcaepalm", "🤦"), ("ai", "🤖"), ("Thank You", "🙏")])
+    func findsWhatPeopleMean(query: String, first: String) {
+        #expect(look(query).first == first)
+    }
+
+    @Test func otherEndingsStillMatch() {
+        #expect(look("celebrating").contains("🎉"))
+    }
+
+    @Test func everyAliasAndFaceIsARealEmoji() {
+        let known = Set(bundled.all.map(\.character))
+        for (word, emoji) in EmojiWords.aliases { for one in emoji { #expect(known.contains(one), "\(word)") } }
+        for (word, emoji) in EmojiWords.typed { #expect(known.contains(emoji), "\(word)") }
+    }
+
+    @Test func aColonCanBeTheEyesOfAFace() {
+        #expect(look(")", afterColon: true) == ["🙂"])
+        #expect(look(")").isEmpty)
+        // Still on the way to ":dog".
+        #expect(look("d", afterColon: true).first == "😄")
+        #expect(look("d", afterColon: true).count > 10)
+        #expect(look("dog", afterColon: true).first == "🐕")
+    }
+
+    @Test func saysWhatItReallySearchedFor() {
+        #expect(bundled.lookUp("rokcet").showing == "rocket")
+        #expect(bundled.lookUp("thumbsup").showing == "thumbs up")
+        #expect(bundled.lookUp("rocket").showing == nil)
+        #expect(bundled.lookUp("uk").showing == nil)
+    }
+
+    @Test func nonsenseStillFindsNothing() {
+        #expect(look("qxqxqx").isEmpty)
+        #expect(look("qxv").isEmpty)
+        #expect(look("").isEmpty)
+        _ = look(String(repeating: "ab", count: 3_000))
+    }
+
+    @Test func aFamilyTakesOneCell() {
+        #expect(look("shrug") == ["🤷"])
+        // Unless one is asked for by name, or it's the one you pick.
+        #expect(look("woman shrugging") == ["🤷‍♀️"])
+        #expect(look("shrug") { $0 == "🤷‍♂️" ? 8 : 0 } == ["🤷‍♂️"])
+        let firefighter = bundled.lookUp("firefighter").items[0]
+        #expect(bundled.family(of: firefighter).map { bundled.all[$0].character } == ["🧑‍🚒", "👨‍🚒", "👩‍🚒"])
+    }
+
+    @Test func everyFamilyStaysTogetherAndNothingIsLost() {
+        let shown = bundled.browse { _ in 0 }.flatMap(\.items)
+        #expect(Set(shown).count == shown.count)
+        #expect(Set(shown.flatMap(bundled.family)) == Set(bundled.all.indices))
+        #expect(bundled.all.count - shown.count == 174)
+        #expect(shown.allSatisfy { bundled.family(of: $0).count <= 3 })
+    }
+
+    @Test func browsingStartsWithWhatYouPick() {
+        let picks = ["🌮": 30, "🤷‍♂️": 50]
+        let sections = bundled.browse { picks[$0] ?? 0 }
+        #expect(sections.map(\.kind) == EmojiSection.Kind.allCases)
+        #expect(sections[0].items.map { bundled.all[$0].character } == ["🤷‍♂️", "🌮"])
+        #expect(bundled.browse { _ in 0 }.first?.kind == .smileys)
+    }
+
+    @Test func pickingSomethingElseForAWordWins() {
+        #expect(look("ship") { $0 == "🛳️" ? 240 : 0 }.first == "🛳️")
+    }
+
+    @Test func showsTheWordsThatMatchedFirst() throws {
+        let popper = try #require(bundled.all.firstIndex { $0.character == "🎉" })
+        let words = bundled.keywords(of: popper, matching: "tad")
+        #expect(words.first?.word == "tada" && words.first?.isMatch == true)
+        #expect(words.dropFirst().allSatisfy { !$0.isMatch })
+        #expect(bundled.keywords(of: popper, matching: "").allSatisfy { !$0.isMatch })
+    }
+
+    @Test func spellingDistance() {
+        func distance(_ a: String, _ b: String) -> Int? { EmojiWords.distance(Array(a.utf8), Array(b.utf8), limit: 2) }
+        #expect(distance("rokcet", "rocket") == 1)
+        #expect(distance("hapy", "happy") == 1)
+        #expect(distance("birthdya", "birthday") == 1)
+        #expect(distance("cat", "elephant") == nil)
+    }
+}
