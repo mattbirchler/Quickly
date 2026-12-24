@@ -21,7 +21,9 @@ import QuicklyKit
     }
 
     @Test func defaultTypographyRespectsAnExplicitFont() throws {
-        let old = String(decoding: try JSONEncoder().encode(ThemeLibrary()), as: UTF8.self)
+        var legacy = ThemeLibrary()
+        legacy.apply(.monochrome)
+        let old = String(decoding: try JSONEncoder().encode(legacy), as: UTF8.self)
             .replacingOccurrences(of: "instrument", with: "system")
         var library = try JSONDecoder().decode(ThemeLibrary.self, from: Data(old.utf8))
         #expect(library.active.font == .system)

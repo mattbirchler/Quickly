@@ -96,7 +96,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
     private let results = ResultsView()
     private let scroller = NSScrollView()
     private let homeButton = NSButton()
-    private let actionsButton = NSButton()
+    private let actionsButton = LauncherActionsButton()
     private var showingHome = false
     private let footer = NSTextField(labelWithString: "")
     private var hideGeneration = 0
@@ -306,8 +306,6 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         homeButton.isHidden = true
         content.addSubview(homeButton)
         actionsButton.isBordered = false
-        actionsButton.wantsLayer = true
-        actionsButton.layer?.cornerRadius = 9
         actionsButton.title = "⌘K"
         actionsButton.toolTip = "Actions (⌘K)"
         actionsButton.setAccessibilityLabel("Actions")
@@ -603,7 +601,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         voiceButton.frame = NSRect(x: Self.width - width - 22, y: 21, width: width, height: 36)
         actionsButton.isHidden = voice.active
         actionsButton.frame = NSRect(x: voiceButton.frame.minX - 53, y: 21, width: 44, height: 36)
-        actionsButton.layer?.backgroundColor = QuicklyStyle.text.withAlphaComponent(0.065).cgColor
+        actionsButton.needsDisplay = true
         actionsButton.attributedTitle = NSAttributedString(string: "⌘K", attributes: [
             .font: NSFont.instrument(ofSize: 13, weight: .medium), .foregroundColor: QuicklyStyle.muted
         ])
@@ -2322,6 +2320,10 @@ final class FlippedView: NSView {
         // out of the contrast calculation, even with Reduce Transparency off.
         QuicklyStyle.surface.setFill()
         path.fill()
+        if let finish = ThemeStore.shared.style.finish(for: effectiveAppearance) {
+            finish.drawSurface(path)
+            return
+        }
         let ink = QuicklyStyle.text
         NSGradient(colors: [ink.withAlphaComponent(0.062), ink.withAlphaComponent(0.008),
                             ink.withAlphaComponent(0.032)])?.draw(in: path, angle: 32)

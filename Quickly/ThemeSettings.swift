@@ -54,9 +54,9 @@ struct ThemeSettings: View {
                         Button("Undo") { editor.choose(previous); editor.apply() }
                             .help("Switch back to " + previous.name)
                     }
-                    if library.active != .monochrome {
-                        Button("Reset") { editor.choose(.monochrome); editor.apply() }
-                            .help("Restore Monochrome")
+                    if library.active != .silver {
+                        Button("Reset") { editor.choose(.silver); editor.apply() }
+                            .help("Restore Silver")
                     }
                 }
             }
@@ -165,7 +165,11 @@ private struct ThemeSample: View {
     let dark: Bool
 
     var body: some View {
-        let palette = (dark ? theme.dark : theme.light).resolved(dark: dark)
+        let colors = dark ? theme.dark : theme.light
+        let palette = colors.resolved(dark: dark)
+        let finish = LauncherFinish(colors, dark: dark)
+        let accent = palette.accent.color
+        let edge = accent.opacity(finish == nil ? 0 : 0.24)
         let radius = theme.corners.radius * 0.7
         VStack(alignment: .leading, spacing: 7) {
             Text(dark ? "Dark" : "Light").font(.instrument(size: 12, weight: .medium))
@@ -183,8 +187,21 @@ private struct ThemeSample: View {
                     Image(systemName: "timer")
                     Text("Tea timer").font(Font(theme.font.face(size: 13, weight: .medium)))
                     Spacer()
-                    Image(systemName: "return").foregroundStyle(palette.accent.color)
-                }.padding(8).background(palette.selection.color, in: RoundedRectangle(cornerRadius: radius * 0.5)).padding(5)
+                    if let finish {
+                        Image(systemName: "return")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(finish.ice ? palette.background.color : accent)
+                            .frame(width: 22, height: 18)
+                            .background(accent.opacity(finish.ice ? 1 : 0.12), in: RoundedRectangle(cornerRadius: 5))
+                            .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(edge))
+                    } else {
+                        Image(systemName: "return").foregroundStyle(accent)
+                    }
+                }
+                .padding(8)
+                .background(palette.selection.color, in: RoundedRectangle(cornerRadius: radius * 0.5))
+                .overlay(RoundedRectangle(cornerRadius: radius * 0.5).strokeBorder(edge))
+                .padding(5)
                 HStack {
                     Image(systemName: "sparkles")
                     Text("Ask Claude").font(Font(theme.font.face(size: 12)))
@@ -194,7 +211,14 @@ private struct ThemeSample: View {
             }
             .foregroundStyle(palette.text.color)
             .background(palette.background.color, in: RoundedRectangle(cornerRadius: radius))
-            .overlay(RoundedRectangle(cornerRadius: radius).strokeBorder(QuicklyStyle.line))
+            .overlay {
+                let outline = RoundedRectangle(cornerRadius: radius)
+                if finish != nil {
+                    outline.strokeBorder(LinearGradient(colors: [accent, edge, edge], startPoint: .topLeading, endPoint: .bottomTrailing))
+                } else {
+                    outline.strokeBorder(QuicklyStyle.line)
+                }
+            }
             .lineLimit(1)
         }
         .accessibilityElement(children: .combine)

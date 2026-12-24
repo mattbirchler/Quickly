@@ -111,11 +111,17 @@ public struct QuicklyTheme: Codable, Equatable, Sendable {
     public var font: Typeface
     public var corners: Corners
 
+    public static let silver = Self(name: "Silver",
+        light: .init(background: 0xF7F8FA, text: 0x202226, accent: 0x2E3946),
+        dark: .init(background: 0x1C1E21, text: 0xF4F5F6, accent: 0xE4EAF1), font: .instrument, corners: .soft)
+    public static let ice = Self(name: "Ice",
+        light: .init(background: 0xF6FAFF, text: 0x162334, accent: 0x005C86),
+        dark: .init(background: 0x121A24, text: 0xEFF5FC, accent: 0x8BDCFF), font: .instrument, corners: .soft)
     public static let monochrome = Self(name: "Monochrome",
         light: .init(background: 0xFCFCFC, text: 0x202020, accent: 0x141414),
         dark: .init(background: 0x191919, text: 0xEDEDED, accent: 0xFAFAFA), font: .instrument, corners: .soft)
     public static let presets = [
-        monochrome,
+        silver, ice, monochrome,
         Self(name: "Pine", light: .init(background: 0xF4FAF6, text: 0x142F25, accent: 0x006446),
              dark: .init(background: 0x101E1B, text: 0xDEF4EA, accent: 0x7CF0C0), font: .rounded, corners: .round),
         Self(name: "Ink", light: .init(background: 0xFFF9ED, text: 0x38261F, accent: 0x8A3620),
@@ -133,7 +139,7 @@ public struct QuicklyTheme: Codable, Equatable, Sendable {
 /// Saved variations are independent snapshots. Editing a preset or refining a
 /// generated theme leaves the earlier version available.
 public struct ThemeLibrary: Codable, Equatable, Sendable {
-    public private(set) var active = QuicklyTheme.monochrome
+    public private(set) var active = QuicklyTheme.silver
     public private(set) var previous: QuicklyTheme?
     public private(set) var saved: [QuicklyTheme] = []
     public init() {}

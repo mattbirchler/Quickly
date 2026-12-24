@@ -46,7 +46,15 @@ struct ThemeStyle {
     let queryFont, titleFont, matchFont: NSFont
     let radius: CGFloat
 
+    private let lightFinish, darkFinish: LauncherFinish?
+
+    func finish(for appearance: NSAppearance) -> LauncherFinish? {
+        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? darkFinish : lightFinish
+    }
+
     init(_ theme: QuicklyTheme) {
+        lightFinish = LauncherFinish(theme.light, dark: false)
+        darkFinish = LauncherFinish(theme.dark, dark: true)
         let light = theme.light.resolved(dark: false)
         let dark = theme.dark.resolved(dark: true)
         func pair(_ a: ThemeColor, _ b: ThemeColor) -> NSColor {
