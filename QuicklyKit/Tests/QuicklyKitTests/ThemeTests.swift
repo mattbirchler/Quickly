@@ -21,9 +21,40 @@ import Testing
     @Test func presetsAreLocalAndMonochromeKeepsItsOriginalColors() {
         let library = ThemeLibrary()
         #expect(library.named("pine")?.name == "Pine")
-        #expect(library.named("Monochrome") == library.active)
-        #expect(library.active.light.resolved(dark: false).selection.hex == "#DDDDDD")
-        #expect(library.active.dark.resolved(dark: true).muted.hex == "#BFBFBF")
+        #expect(library.active == .silver)
+        #expect(library.named("silver") == .silver)
+        #expect(library.named("ICE") == .ice)
+        #expect(library.named("Monochrome") == .monochrome)
+        #expect(QuicklyTheme.monochrome.light.resolved(dark: false).selection.hex == "#DDDDDD")
+        #expect(QuicklyTheme.monochrome.dark.resolved(dark: true).muted.hex == "#BFBFBF")
+    }
+
+    @Test func selectionAndReturnStayReadableInBothAppearances() {
+        for theme in [QuicklyTheme.silver, .ice] {
+            for dark in [false, true] {
+                let palette = (dark ? theme.dark : theme.light).resolved(dark: dark)
+                // The strongest end of the row gradient and the key at its opposite end.
+                let row = palette.selection.mixed(toward: palette.accent, by: 0.09)
+                let key = theme == .ice ? palette.accent : palette.selection.mixed(toward: palette.accent, by: 0.12)
+                let arrow = theme == .ice ? palette.background : palette.accent
+                #expect(palette.text.contrast(with: row) >= 7)
+                #expect(palette.muted.contrast(with: row) >= 4.5)
+                #expect(arrow.contrast(with: key) >= 4.5)
+            }
+        }
+    }
+
+    @Test func savedChoicesOverrideTheDefault() throws {
+        var library = ThemeLibrary()
+        for theme in [QuicklyTheme.ice, .monochrome, .silver] {
+            let previous = library.active
+            library.apply(theme)
+            library = try JSONDecoder().decode(ThemeLibrary.self, from: JSONEncoder().encode(library))
+            library.updateBuiltInTypeface()
+            #expect(library.active == theme)
+            #expect(library.previous == previous)
+            #expect(library.saved.isEmpty)
+        }
     }
 
     @Test func designUsesADataOnlyRequest() throws {
@@ -74,8 +105,8 @@ import Testing
         var draft = library.active
         draft.font = .mono
         library.apply(draft)
-        #expect(library.active.name == "Monochrome 2")
-        #expect(library.previous == .monochrome)
+        #expect(library.active.name == "Silver 2")
+        #expect(library.previous == .silver)
         let custom = library.active
         library.remove(custom)
         #expect(library.active == custom)
@@ -83,7 +114,7 @@ import Testing
         library = try JSONDecoder().decode(ThemeLibrary.self, from: saved)
         #expect(library.active == custom)
         library.apply(try #require(library.previous))
-        #expect(library.active == .monochrome)
+        #expect(library.active == .silver)
         #expect(library.saved == [custom])
         library.remove(custom)
         #expect(library.previous == nil)

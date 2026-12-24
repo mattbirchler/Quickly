@@ -310,6 +310,7 @@ final class ResultsView: NSView, NSViewToolTipOwner {
             let right = ("↩  " + hint) as NSString
             right.draw(at: NSPoint(x: bounds.width - 23 - right.size(withAttributes: attributes).width, y: y + 9), withAttributes: attributes)
         }
+        let finish = ThemeStore.shared.style.finish(for: effectiveAppearance)
         for (i, row) in rows.enumerated() {
             let frame = rowFrame(i)
             guard frame.intersects(dirtyRect) else { continue }
@@ -320,7 +321,9 @@ final class ResultsView: NSView, NSViewToolTipOwner {
             if i == selection {
                 QuicklyStyle.selected.setFill()
                 let radius = (ThemeStore.shared.style.radius * 0.45).rounded()
-                NSBezierPath(roundedRect: frame.insetBy(dx: 10, dy: 1), xRadius: radius, yRadius: radius).fill()
+                let shape = NSBezierPath(roundedRect: frame.insetBy(dx: 10, dy: 1), xRadius: radius, yRadius: radius)
+                shape.fill()
+                finish?.drawSelection(shape)
             }
 
             let iconRect = NSRect(x: 22, y: frame.midY - 16, width: 32, height: 32)
@@ -328,7 +331,9 @@ final class ResultsView: NSView, NSViewToolTipOwner {
             if row.isRunning {
                 // Like the Dock: a small dot says it's open.
                 NSColor.labelColor.withAlphaComponent(0.55).setFill()
-                NSBezierPath(ovalIn: NSRect(x: 9.5, y: frame.midY - 2.5, width: 5, height: 5)).fill()
+                // Keep the dot inside the selection outline on Silver and Ice.
+                let x: CGFloat = finish == nil ? 9.5 : 13.5
+                NSBezierPath(ovalIn: NSRect(x: x, y: frame.midY - 2.5, width: 5, height: 5)).fill()
             }
 
             // The key that picks this row.
@@ -336,7 +341,11 @@ final class ResultsView: NSView, NSViewToolTipOwner {
             var right = bounds.width - 22
             if row.mentionHint == nil {
                 if i == selection {
-                    Self.returnHint.draw(in: context, rightEdge: right, midY: frame.midY, color: QuicklyStyle.highlight.cgColor)
+                    if let finish {
+                        finish.drawReturn(in: context, right: right, midY: frame.midY)
+                    } else {
+                        Self.returnHint.draw(in: context, rightEdge: right, midY: frame.midY, color: QuicklyStyle.highlight.cgColor)
+                    }
                 } else if i < 9 {
                     Self.quickPickHints[i].draw(in: context, rightEdge: right, midY: frame.midY, color: QuicklyStyle.muted.cgColor)
                 }

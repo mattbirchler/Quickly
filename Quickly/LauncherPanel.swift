@@ -176,6 +176,20 @@ final class QueryPrompt: NSView {
     }
 }
 
+final class LauncherActionsButton: NSButton {
+    override func draw(_ dirtyRect: NSRect) {
+        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 9, yRadius: 9)
+        let fill = QuicklyStyle.text.withAlphaComponent(0.065)
+        if let finish = ThemeStore.shared.style.finish(for: effectiveAppearance) {
+            finish.drawKey(path, fill: fill)
+        } else {
+            fill.setFill()
+            path.fill()
+        }
+        super.draw(dirtyRect)
+    }
+}
+
 /// A local shortcut that stays visible while typing. Clicking it should
 /// leave the insertion point and selected text in the field editor.
 final class VoiceButton: NSButton {
@@ -207,11 +221,16 @@ final class VoiceButton: NSButton {
 
     override func draw(_ dirtyRect: NSRect) {
         let opacity: CGFloat = listening ? (isHighlighted ? 0.87 : 1) : (isHighlighted ? 0.17 : 0.085)
-        QuicklyStyle.highlight.withAlphaComponent(opacity).setFill()
         let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 11, yRadius: 11)
-        path.fill()
-        QuicklyStyle.text.withAlphaComponent(0.15).setStroke()
-        path.stroke()
+        let fill = QuicklyStyle.highlight.withAlphaComponent(opacity)
+        if !listening, let finish = ThemeStore.shared.style.finish(for: effectiveAppearance) {
+            finish.drawKey(path, fill: fill)
+        } else {
+            fill.setFill()
+            path.fill()
+            QuicklyStyle.text.withAlphaComponent(0.15).setStroke()
+            path.stroke()
+        }
         super.draw(dirtyRect)
     }
 }
