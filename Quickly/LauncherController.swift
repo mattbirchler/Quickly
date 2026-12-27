@@ -2091,16 +2091,19 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         emoji.recordPick(picked, query: mode == .emoji ? typed : String(typed.dropFirst()))
         Usage.record(.emojiPicked, item: text)
         let place = grid.pickedFrame
-        // Asked before the paste, which moves it along. The answer comes after the lift starts.
+        // Asked before the paste, which moves it along. The answer comes after the picker is gone.
         if Paster.isAllowed, let app = TextSelection.source {
-            InsertionPoint.find(in: app) { if let caret = $0 { EmojiLift.fly(to: caret) } }
+            let picked = CACurrentMediaTime()
+            InsertionPoint.find(in: app) { caret in
+                guard let caret, CACurrentMediaTime() - picked < EmojiLift.patience else { return }
+                EmojiLift.fly(text, from: place, to: caret)
+            }
         }
         hideNow()
         if !Paster.paste(text) {
             ToastCenter.shared.show(Toast(title: "Copied \(text)", message: "Press ⌘V to paste it.", duration: 3))
             Paster.askOnce()
         }
-        EmojiLift.play(text, from: place)
     }
 
     // MARK: Menus
