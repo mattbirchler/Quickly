@@ -173,6 +173,21 @@ enum DebugCommands {
             AppearanceSweep.around(SettingsWindowController.window) { NSApp.appearance = NSAppearance(named: isDark ? .aqua : .darkAqua) }
         }
         #endif
+        // Where a picked emoji would fly to, and how long the app in front took to say.
+        listen("caret") {
+            guard let app = TextSelection.source else { return log("caret: no app") }
+            let start = CACurrentMediaTime()
+            InsertionPoint.find(in: app) { caret in
+                log(String(format: "caret: %@ %@, %.1f ms", app.localizedName ?? "?", caret.map(NSStringFromRect) ?? "none", (CACurrentMediaTime() - start) * 1000))
+            }
+        }
+        // The flight alone, from the middle of the main display, with nothing pasted.
+        listen("fly") {
+            guard let app = TextSelection.source, let screen = NSScreen.screens.first?.frame else { return }
+            InsertionPoint.find(in: app) { if let caret = $0 { EmojiLift.fly(to: caret) } }
+            let number = EmojiLift.play("🎉", from: NSRect(x: screen.midX - 26, y: screen.midY - 26, width: 52, height: 52))
+            try? String(number).write(to: folder.appendingPathComponent("window.txt"), atomically: true, encoding: .utf8)
+        }
         listen("pastetest") { Paster.paste("🎉", evenIfNotAllowed: true) }
         listen("clipboard") {
             log("clipboard: " + (NSPasteboard.general.string(forType: .string) ?? "(no text)"))
