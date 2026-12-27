@@ -23,7 +23,7 @@ enum InsertionPoint {
 
     private nonisolated static func find(_ pid: pid_t) -> CGRect? {
         let app = AXUIElementCreateApplication(pid)
-        // This is for an animation that has already started. A slow answer is no use.
+        // This is for an animation that follows a pick at once. A slow answer is no use.
         AXUIElementSetMessagingTimeout(app, 0.1)
         guard let field = element(app, kAXFocusedUIElementAttribute) else { return nil }
         AXUIElementSetMessagingTimeout(field, 0.1)

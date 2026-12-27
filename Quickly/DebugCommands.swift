@@ -184,9 +184,11 @@ enum DebugCommands {
         // The flight alone, from the middle of the main display, with nothing pasted.
         listen("fly") {
             guard let app = TextSelection.source, let screen = NSScreen.screens.first?.frame else { return }
-            InsertionPoint.find(in: app) { if let caret = $0 { EmojiLift.fly(to: caret) } }
-            let number = EmojiLift.play("🎉", from: NSRect(x: screen.midX - 26, y: screen.midY - 26, width: 52, height: 52))
-            try? String(number).write(to: folder.appendingPathComponent("window.txt"), atomically: true, encoding: .utf8)
+            InsertionPoint.find(in: app) { caret in
+                let place = NSRect(x: screen.midX - 26, y: screen.midY - 26, width: 52, height: 52)
+                let number = caret.map { EmojiLift.fly("🎉", from: place, to: $0) } ?? 0
+                try? String(number).write(to: folder.appendingPathComponent("window.txt"), atomically: true, encoding: .utf8)
+            }
         }
         listen("pastetest") { Paster.paste("🎉", evenIfNotAllowed: true) }
         listen("clipboard") {

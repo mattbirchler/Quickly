@@ -289,67 +289,50 @@ final class EmojiStrip: NSView {
     }
 }
 
-/// The picked emoji lifts off the grid as the picker closes and flies to
-/// where it's being pasted. When that isn't known, it fades where it is. It
-/// has a clear window of its own over the display, since the picker's is
-/// already gone.
+/// The picked emoji flies off the grid to where it's being pasted. It has a
+/// clear window of its own over the display, since the picker's is already
+/// gone. When the place isn't known nothing plays: an emoji fading where the
+/// picker was only draws the eye away from the text.
 enum EmojiLift {
     private static var window: NSPanel?
     private static var plays = 0
-    private static var started: CFTimeInterval = 0
-    /// Past this the lift is fading, and it's too late to go anywhere.
-    private static let patience: CFTimeInterval = 0.15
+    /// How long after a pick the flight can still start. Later than this the
+    /// emoji has long been pasted.
+    static let patience: CFTimeInterval = 0.15
 
     /// - Returns: the window's number, for taking pictures of it. 0 when nothing plays.
     @discardableResult
-    static func play(_ emoji: String, from place: NSRect) -> Int {
+    static func fly(_ emoji: String, from place: NSRect, to caret: NSRect) -> Int {
+        // The window shows on one display, so a flight to another would vanish at the edge.
         guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, !place.isEmpty,
+              let screen = NSScreen.screens.first(where: { $0.frame.contains(NSPoint(x: place.midX, y: place.midY)) })?.frame,
+              screen.contains(NSPoint(x: caret.minX, y: caret.midY)),
               let image = EmojiPictures.shared.large(emoji) else { return 0 }
-        let middle = NSPoint(x: place.midX, y: place.midY)
-        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(middle) }) else { return 0 }
         let window = window ?? makeWindow()
         self.window = window
-        window.setFrame(screen.frame, display: false)
+        window.setFrame(screen, display: false)
         guard let root = window.contentView?.layer else { return 0 }
-        started = CACurrentMediaTime()
-        let side = EmojiPictures.largeSide
+        let start = CGPoint(x: place.midX - screen.minX, y: place.midY - screen.minY)
+        let flight = EmojiFlight(from: start, to: caret.offsetBy(dx: -screen.minX, dy: -screen.minY))
+        plays += 1
+        let play = plays
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        CATransaction.setCompletionBlock {
+            MainActor.assumeIsolated {
+                guard plays == play else { return }
+                window.orderOut(nil)
+                root.sublayers = nil
+            }
+        }
+        root.sublayers = nil
         let layer = CALayer()
         layer.contents = image
-        layer.bounds = CGRect(x: 0, y: 0, width: side, height: side)
-        layer.position = CGPoint(x: middle.x - screen.frame.minX, y: middle.y - screen.frame.minY)
+        layer.bounds = CGRect(x: 0, y: 0, width: EmojiPictures.largeSide, height: EmojiPictures.largeSide)
+        layer.position = start
         layer.opacity = 0
-        // From the size it was in the grid.
-        let scale = CAKeyframeAnimation(keyPath: "transform.scale")
-        scale.values = [startScale, 1.3, 1.36]
-        let rise = CAKeyframeAnimation(keyPath: "transform.translation.y")
-        rise.values = [0, 15, 20]
-        let fade = CAKeyframeAnimation(keyPath: "opacity")
-        fade.values = [1, 1, 0]
-        for motion in [scale, rise, fade] {
-            motion.keyTimes = [0, 0.5, 1]
-            motion.timingFunctions = [CAMediaTimingFunction(controlPoints: 0.2, 0.8, 0.3, 1), CAMediaTimingFunction(name: .easeIn)]
-        }
-        run([scale, rise, fade], for: 0.34, on: layer) {
-            root.sublayers = nil
-            root.addSublayer(layer)
-            window.orderFrontRegardless()
-        }
-        return window.windowNumber
-    }
-
-    /// Sends the emoji that just lifted off to the insertion point, from
-    /// wherever it has got to.
-    static func fly(to caret: NSRect) {
-        // Its window shows on one display, so a flight to another would vanish at the edge.
-        guard CACurrentMediaTime() - started < patience, let window, window.isVisible,
-              window.frame.contains(NSPoint(x: caret.minX, y: caret.midY)),
-              let layer = window.contentView?.layer?.sublayers?.first else { return }
-        started = 0
-        let now = layer.presentation()?.transform
-        let isMoving = layer.presentation()?.animation(forKey: key) != nil
-        let scaleNow = isMoving ? now?.m11 ?? startScale : startScale
-        let start = CGPoint(x: layer.position.x, y: layer.position.y + (isMoving ? now?.m42 ?? 0 : 0))
-        let flight = EmojiFlight(from: start, to: caret.offsetBy(dx: -window.frame.minX, dy: -window.frame.minY))
+        root.addSublayer(layer)
 
         let path = CGMutablePath()
         path.move(to: start)
@@ -357,40 +340,22 @@ enum EmojiLift {
         let travel = CAKeyframeAnimation(keyPath: "position")
         travel.path = path
         travel.timingFunction = CAMediaTimingFunction(controlPoints: 0.45, 0, 0.2, 1)
-        // It still pops on the way out, then shrinks to the size of the text.
+        // From the size it was in the grid, it pops on the way out, then shrinks to the size of the text.
         let scale = CAKeyframeAnimation(keyPath: "transform.scale")
-        scale.values = [scaleNow, 1.25, flight.size / EmojiPictures.largeSize]
+        scale.values = [EmojiPictures.fontSize / EmojiPictures.largeSize, 1.25, flight.size / EmojiPictures.largeSize]
         scale.keyTimes = [0, 0.3, 1]
         scale.timingFunctions = [CAMediaTimingFunction(name: .easeOut), CAMediaTimingFunction(name: .easeInEaseOut)]
         // The pasted one is there by now, so this one melts into it.
         let fade = CAKeyframeAnimation(keyPath: "opacity")
         fade.values = [1, 1, 0]
         fade.keyTimes = [0, 0.8, 1]
-        run([travel, scale, fade], for: flight.duration, on: layer)
-    }
-
-    private static let key = "lift"
-    private static let startScale = EmojiPictures.fontSize / EmojiPictures.largeSize
-
-    /// Replaces what the emoji was doing, and puts the window away after.
-    private static func run(_ motions: [CAAnimation], for duration: CFTimeInterval, on layer: CALayer, setUp: () -> Void = {}) {
-        plays += 1
-        let play = plays
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        CATransaction.setCompletionBlock {
-            MainActor.assumeIsolated {
-                guard plays == play else { return }
-                window?.orderOut(nil)
-                window?.contentView?.layer?.sublayers = nil
-            }
-        }
-        setUp()
         let group = CAAnimationGroup()
-        group.animations = motions
-        group.duration = duration
-        layer.add(group, forKey: key)
+        group.animations = [travel, scale, fade]
+        group.duration = flight.duration
+        layer.add(group, forKey: "flight")
+        window.orderFrontRegardless()
         CATransaction.commit()
+        return window.windowNumber
     }
 
     private static func makeWindow() -> NSPanel {
