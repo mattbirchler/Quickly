@@ -39,6 +39,9 @@ extension ActionList {
                 menu.shortcut(app.id)
                 menu.alias(app.id)
                 menu.fileTools(app.url.path, hide: hide)
+            } else if app.kind == .folder {
+                menu.alias(app.id)
+                menu.fileTools(app.url.path, hide: hide)
             }
         case .skill(let id), .reviewChoice(let id):
             guard let skill = SkillCenter.shared.skills.first(where: { $0.id == id }) else { return .general(hide: hide) }

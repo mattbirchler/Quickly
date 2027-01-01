@@ -1,10 +1,11 @@
 import Foundation
 
-/// One thing the launcher can find: an app or a System Settings pane.
+/// One thing the launcher can find: an app, a System Settings pane or a well-known folder.
 public struct SearchItem: Sendable, Identifiable, Equatable {
     public enum Kind: String, Sendable, Codable {
         case app
         case settingsPane
+        case folder
     }
 
     /// Stable across launches, such as "app:com.apple.Safari". Frecency is

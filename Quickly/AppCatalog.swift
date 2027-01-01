@@ -78,11 +78,16 @@ final class AppCatalog {
                 configuration.createsNewApplicationInstance = true
             }
             NSWorkspace.shared.openApplication(at: item.url, configuration: configuration)
-        case .settingsPane:
+        case .settingsPane, .folder:
             NSWorkspace.shared.open(item.url)
         }
         frecency.recordPick(item.id, query: query)
-        if item.kind == .app { Usage.record(.appOpened, item: item.title) } else { Usage.record(.settingsPaneOpened, item: item.title) }
+        switch item.kind {
+        case .app: Usage.record(.appOpened, item: item.title)
+        case .settingsPane: Usage.record(.settingsPaneOpened, item: item.title)
+        // A folder is a file to Usage: the same count Search Files adds to.
+        case .folder: Usage.record(.fileOpened)
+        }
         frecencyFile.save(frecency)
         if item.kind == .app { HomeStore.shared.rank(history: frecency, dates: datesAdded) }
     }
@@ -126,7 +131,7 @@ final class AppCatalog {
                 self.sharedIDs = Set(shared.keys)
                 ItemShortcuts.shared.syncApps(apps)
                 HomeStore.shared.setApps(apps, history: self.frecency, dates: dates)
-                let items = apps + panes
+                let items = apps + panes + CommonFolders.scan()
                 if items != self.index.items { self.index.replace(with: items) }
                 IconCache.shared.warm(items.compactMap(\.iconPath))
             }

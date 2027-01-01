@@ -32,6 +32,10 @@ struct GuideSettings: View {
             ("Find things", [
                 Entry(symbol: "square.grid.2x2", title: "Open apps and System Settings",
                       detail: "Type the first few letters and press Return.", action: .type("saf")),
+                Entry(symbol: "folder.fill", title: "Open a folder",
+                      detail: "Downloads, Documents, Desktop and the other usual ones open by name.", action: .type("downloads")),
+                Entry(symbol: "link", title: "Go to a web address",
+                      detail: "Type or paste one and press Return.", action: .type("birchtree.me")),
                 Entry(symbol: "folder", title: "Find a file",
                       detail: "Start with / and type part of its name.", action: .type("/invoice")),
                 web,
