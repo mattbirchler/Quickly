@@ -7,10 +7,14 @@
 #    named "<version> build <number>".
 # 2. Builds, signs with Developer ID, and notarizes (scripts/notarize.sh).
 # 3. Signs the zip with Quickly's Sparkle key and puts it in a GitHub
-#    release on mattbirchler/Quickly-releases (public) with the notes.
-#    This repo, the code, is private.
-# 4. Adds the release to appcast.xml in Quickly-releases and pushes it.
-#    The push is the moment people see the update.
+#    release on this repo with the notes.
+# 4. Adds the release to appcast.xml, the feed every copy reads, and
+#    pushes it. The push is the moment people see the update.
+#
+# Quickly 0.1 build 2 reads its feed from mattbirchler/Quickly-releases,
+# where releases lived before the code was public. While that repo is
+# around and not archived, the release goes into its feed too, so that
+# copy updates and switches to the feed here.
 #
 # NOTES is a short Markdown file written for people: what changed and why
 # they'd care. It shows in Sparkle's update window and on the release page.
@@ -20,9 +24,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-REPO=mattbirchler/Quickly-releases
-RELEASES=build/releases-repo
-FEED=$RELEASES/appcast.xml
+REPO=mattbirchler/Quickly
+FEED=appcast.xml
+LEGACY_REPO=mattbirchler/Quickly-releases
+LEGACY=build/releases-repo
 WORK=build/publish
 DRY_RUN=${DRY_RUN:-0}
 
@@ -42,41 +47,41 @@ scripts/sparkle-tools.sh >/dev/null
 vendor/sparkle/bin/generate_keys --account quickly -p >/dev/null 2>&1 \
     || fail "This Mac's keychain has no Sparkle key for Quickly (account \"quickly\"). Updates have to be signed with the key whose public half is in project.yml."
 
-if [[ -d "$RELEASES/.git" ]]; then
-    git -C "$RELEASES" checkout -q main
-    git -C "$RELEASES" pull -q --ff-only
-elif gh repo view "$REPO" >/dev/null 2>&1; then
-    gh repo clone "$REPO" "$RELEASES" -- -q
-elif [[ "$DRY_RUN" == 1 ]]; then
-    # No releases repo yet: a dry run shows the feed it would start.
-    mkdir -p "$RELEASES" && git -C "$RELEASES" init -q -b main
-else
-    fail "There's no $REPO yet. Create it, public, with: gh repo create $REPO --public --description \"Downloads and updates for Quickly\""
+# The old feed, while its repo is still in use.
+LEGACY_FEED=""
+if [[ "$(gh repo view "$LEGACY_REPO" --json isArchived -q .isArchived 2>/dev/null)" == false ]]; then
+    if [[ -d "$LEGACY/.git" ]]; then
+        git -C "$LEGACY" checkout -q main
+        git -C "$LEGACY" pull -q --ff-only
+    else
+        rm -rf "$LEGACY"
+        gh repo clone "$LEGACY_REPO" "$LEGACY" -- -q
+    fi
+    [[ -z "$(git -C "$LEGACY" status --porcelain)" ]] || fail "$LEGACY has uncommitted changes."
+    [[ -f "$LEGACY/appcast.xml" ]] && LEGACY_FEED="$LEGACY/appcast.xml"
 fi
-[[ -z "$(git -C "$RELEASES" status --porcelain)" ]] || fail "$RELEASES has uncommitted changes."
-# The first release starts the feed.
-NEW_FEED=0
-[[ -f "$FEED" ]] || { cp scripts/appcast-template.xml "$FEED"; NEW_FEED=1; }
 
-# The next build number is one past both the project and the live feed, so
+# The next build number is one past both the project and the feed, so
 # Sparkle always sees it as newer.
 rm -rf "$WORK" && mkdir -p "$WORK"
 CURRENT=$(python3 scripts/version.py get)
 CURRENT_VERSION=${CURRENT% *}
 CURRENT_BUILD=${CURRENT#* }
-FEED_BUILD=$(grep -o '<sparkle:version>[0-9]*</sparkle:version>' "$FEED" | grep -o '[0-9]*' | sort -n | tail -1 || true)
+FEED_BUILD=$(cat "$FEED" $LEGACY_FEED | grep -o '<sparkle:version>[0-9]*</sparkle:version>' | grep -o '[0-9]*' | sort -n | tail -1 || true)
 BUILD=$(( (CURRENT_BUILD > ${FEED_BUILD:-0} ? CURRENT_BUILD : ${FEED_BUILD:-0}) + 1 ))
 VERSION=${VERSION:-$CURRENT_VERSION}
 TAG="v$VERSION-$BUILD"
 echo "Publishing Quickly $VERSION build $BUILD"
 
 cp project.yml "$WORK/project.yml.before"
+cp "$FEED" "$WORK/appcast.xml.before"
 python3 scripts/version.py set "$VERSION" "$BUILD"
-# A dry run puts the project and the feed back the way they were.
+# A dry run puts the project and the feeds back the way they were.
 restore() {
     if [[ "$DRY_RUN" == 1 ]]; then
         cp "$WORK/project.yml.before" project.yml
-        if [[ "$NEW_FEED" == 1 ]]; then rm -f "$FEED"; else git -C "$RELEASES" checkout -q -- appcast.xml; fi
+        cp "$WORK/appcast.xml.before" "$FEED"
+        [[ -n "$LEGACY_FEED" ]] && git -C "$LEGACY" checkout -q -- appcast.xml
     fi
 }
 trap restore EXIT
@@ -94,6 +99,7 @@ SIGNATURE=$(vendor/sparkle/bin/sign_update --account quickly "$ZIP")
 ZIP_URL="https://github.com/$REPO/releases/download/$TAG/$(basename "$ZIP")"
 
 python3 scripts/appcast.py "$FEED" "$VERSION" "$BUILD" "$ZIP_URL" "$SIGNATURE" "$NOTES"
+[[ -n "$LEGACY_FEED" ]] && python3 scripts/appcast.py "$LEGACY_FEED" "$VERSION" "$BUILD" "$ZIP_URL" "$SIGNATURE" "$NOTES"
 
 if [[ "$DRY_RUN" == 1 ]]; then
     cp "$FEED" "$WORK/appcast.xml"
@@ -101,18 +107,20 @@ if [[ "$DRY_RUN" == 1 ]]; then
     exit 0
 fi
 
-# The zip goes up before the feed points at it, so nothing ever points at
-# a missing download. A copy named plain Quickly.zip gives every release
-# the same download address:
+# The zip goes up before either feed points at it, so nothing ever points
+# at a missing download. The version commit and its tag are pushed first;
+# the feed's change isn't committed yet, so GitHub still has the old one. A copy named plain Quickly.zip
+# gives every release the same download address:
 # https://github.com/$REPO/releases/latest/download/Quickly.zip
 LATEST="$WORK/Quickly.zip"
 cp "$ZIP" "$LATEST"
 git tag "$TAG"
 git push -q origin main "$TAG"
-git -C "$RELEASES" add appcast.xml
-git -C "$RELEASES" commit -q -m "release: $VERSION build $BUILD"
-# A brand new repo needs its branch on GitHub before a release can be made in it.
-[[ "$NEW_FEED" == 1 ]] && git -C "$RELEASES" push -q -u origin main
 gh release create "$TAG" "$ZIP" "$LATEST" --repo "$REPO" --title "Quickly $VERSION (build $BUILD)" --notes-file "$NOTES"
-[[ "$NEW_FEED" == 1 ]] || git -C "$RELEASES" push -q origin main
+git commit -q -m "release: $VERSION build $BUILD" -- "$FEED"
+git push -q origin main
+if [[ -n "$LEGACY_FEED" ]]; then
+    git -C "$LEGACY" commit -q -am "release: $VERSION build $BUILD"
+    git -C "$LEGACY" push -q origin main
+fi
 echo "Published Quickly $VERSION build $BUILD. Macs pick it up within a day, or right away with Check for Updates."
