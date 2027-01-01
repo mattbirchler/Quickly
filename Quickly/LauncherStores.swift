@@ -94,6 +94,36 @@ final class SnippetStore {
     }
 }
 
+/// Answers copied from the launcher. Follows the launcher history switch: off means nothing is kept.
+@Observable
+final class CalculationStore {
+    static let shared = CalculationStore()
+    private let file = AppDelegate.supportFolder.appendingPathComponent("calculations.json")
+    private(set) var history: CalculationHistory
+
+    private init() {
+        history = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(CalculationHistory.self, from: $0) } ?? CalculationHistory()
+    }
+
+    func record(question: String, display: String, copyable: String) {
+        guard LauncherHistory.shared.enabled else { return }
+        let before = history
+        history.record(question: question, display: display, copyable: copyable)
+        if history != before { save() }
+    }
+
+    func clear() {
+        history.clear()
+        try? FileManager.default.removeItem(at: file)
+    }
+
+    private func save() {
+        guard let data = try? JSONEncoder().encode(history) else { return }
+        try? data.write(to: file, options: .atomic)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+    }
+}
+
 @Observable
 final class MissStore {
     static let shared = MissStore()
