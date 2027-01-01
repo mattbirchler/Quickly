@@ -10,6 +10,7 @@ What works today:
 - **Typos.** When nothing matches, one swapped, extra or missing letter still finds the app: "chrmoe" is Chrome. "prefs" and "preferences" find System Settings.
 - **Calculation history.** Every answer you copy is kept, up to 50. Type "calc history" to see them, add a word to narrow the list, and press Return to copy one again. It follows the launcher history switch in **Settings → General**, and the answers stay in `~/Library/Application Support/Quickly/calculations.json`.
 - **Bitcoin and Ethereum.** "1 btc", "100 usd in eth" and "2 bitcoin in eur" convert with a price from CoinGecko. Quickly asks for the prices only when you type a coin, and never sends the amount.
+- **Updates.** The notarized release checks for a new version once a day and asks before installing it. Type "check for updates" to look now. A copy you build yourself never updates itself.
 - **Move to another Mac.** **Settings → General → Export** writes one file with your snippets, quicklinks, web searches, aliases, shortcuts, themes, Home and switches. **Import** replaces those and restarts Quickly. History, usage, clipboard, connections and skill trust never go in the file.
 - **Switch windows.** Type "windows" to list every app's open windows, with the app you were in first. Words after it narrow the list by title or app: "windows invoice". Return brings that window forward, out of the Dock if it was minimized. It reads titles through Accessibility, so it needs that permission and not Screen Recording.
 - **Links to Quickly.** Other apps and scripts can open Quickly with a `quickly://` link: `quickly://search?q=5%20km%20in%20mi` opens the launcher with that typed in, and `quickly://emoji`, `quickly://clipboard`, `quickly://windows`, `quickly://settings`, `quickly://skills` and `quickly://usage` open those. A link only shows something. It never presses Return for you, since any web page can open a link.
@@ -59,6 +60,18 @@ Option-Space opens the launcher. Change it under Settings in the menu bar item.
 
 To sign with your own team, put `DEVELOPMENT_TEAM` and `QUICKLY_BUNDLE_PREFIX` in `Config/Local.xcconfig`.
 
+## Releasing
+
+    make notarize                              # Developer ID build, notarized and zipped in build/notarized/
+    make publish NOTES=notes.md [VERSION=0.2]  # ships it to everyone through Sparkle
+    make publish NOTES=notes.md DRY_RUN=1      # the same, but uploads and commits nothing
+
+- Notarizing needs a Developer ID Application certificate in the keychain and `fastlane/.env` (gitignored) with an App Store Connect API key: `ASC_KEY_ID`, `ASC_ISSUER_ID` and `ASC_KEY_PATH`.
+- `make publish` bumps the build number in a commit named like `0.2 build 7`, notarizes, signs the zip with Quickly's Sparkle key (keychain account `quickly`) and uploads it to a GitHub release on the public `Quickly-releases` repo. Then it adds the release to `appcast.xml` there, which is the feed every copy reads. Pushing the feed is the moment people see the update.
+- `NOTES` is a short Markdown file written for people. It shows in the update window and on the release page.
+- Only a copy signed with Developer ID updates itself (`Updates.swift`). A `make install` build is signed with Apple Development, and swapping one for the other makes macOS drop the Accessibility permission. Moving from a local build to the release means granting Accessibility once more.
+- The Sparkle private key lives only in the keychain of the Mac that made it. Back it up with `vendor/sparkle/bin/generate_keys --account quickly -x file`, because an update signed with any other key is refused.
+
 ## Actions
 
 Press **⌘K** or click the ⌘K button to see actions for the selected result. Type to filter, use ↑ and ↓ to select, and press Return. Escape or ⌘K takes you back to your original query.
@@ -67,7 +80,7 @@ Press **⌘K** or click the ⌘K button to see actions for the selected result. 
 - Skills can be run, reviewed, pinned, customized, assigned shortcuts, or opened in the library or editor. The same trust and input checks apply.
 - Files, web pages, events, emoji, answers, running panels, review cards, and Activity entries offer their own actions. With nothing selected, ⌘K shows Quickly commands.
 
-Type **quit** or **restart** and press Return on **Quit Quickly** or **Restart Quickly**. Both commands are local to the app. Quickly asks first if it would interrupt a running skill, panel, or build.
+Type **quit**, **restart** or **check for updates** and press Return on **Quit Quickly**, **Restart Quickly** or **Check for Updates**. They're local to the app. Quitting and restarting ask first if they would interrupt a running skill, panel, or build.
 
 ## Mac commands and windows
 
@@ -77,6 +90,7 @@ Type what you want: "lock", "volume 30", "turn off wifi", "keep my mac awake for
 - Restart, shut down and log out show the same dialog the Apple menu does, so there’s a minute to cancel. "restart" on its own is still **Restart Quickly**, with **Restart Mac** under it. "restart my mac" picks the Mac.
 - "quit all" asks every open app except Finder to quit, the way ⌘Q does, so an app with unsaved work still asks.
 - "force quit safari" or "kill safari" ends an app without asking it. Play, pause and next press the keyboard’s media keys, which needs Accessibility.
+- "mute mic" uses the microphone's own mute switch, or sets its input level to zero when it has none, so every app hears silence. Some USB microphones have neither, and Quickly says so. "hidden files" shows or hides dot files in Finder, which restarts Finder.
 - Emptying the Trash always asks first. Keeping the Mac awake shows on Home until it ends, and stops when Quickly quits.
 - Windows need Accessibility. Screenshots need Screen Recording and go where ⇧⌘3 saves them. Dark mode and the Trash ask for Automation the first time.
 - Commands live in `MacCommand` and window positions in `WindowMove`, both in QuicklyKit. A command's `id` is saved with its shortcut, so don't rename one.

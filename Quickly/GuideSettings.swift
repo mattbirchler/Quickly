@@ -106,7 +106,11 @@ struct GuideSettings: View {
                 Entry(symbol: "chart.bar", title: "See what you use",
                       detail: "Monthly and yearly counts, kept on this Mac.", action: .button("Open Usage") { UsageWindowController.shared.show() }),
                 Entry(symbol: "stethoscope", title: "Fix a problem",
-                      detail: "Check permissions, shortcuts and Claude Code.", action: .button("Check") { HealthWindowController.shared.show() })
+                      detail: "Check permissions, shortcuts and Claude Code.", action: .button("Check") { HealthWindowController.shared.show() }),
+                Entry(symbol: "arrow.down.circle", title: "Stay up to date",
+                      detail: Updates.isOn ? "Quickly checks for a new version once a day and asks before installing it."
+                                           : "A release copy updates itself. This one is a local build.",
+                      action: .type("check for updates"))
             ])
         ]
     }

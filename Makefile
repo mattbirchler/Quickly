@@ -3,7 +3,7 @@ SCHEME = Quickly
 DERIVED = build
 XCODEBUILD = xcodebuild -project $(PROJECT) -scheme $(SCHEME) -derivedDataPath $(DERIVED) CLANG_COVERAGE_MAPPING=NO ENABLE_CODE_COVERAGE=NO
 
-.PHONY: generate build test release bench run install clean
+.PHONY: generate build test release bench run install notarize publish clean
 
 generate:
 	xcodegen generate --quiet
@@ -51,6 +51,17 @@ install: generate
 	@rm -rf /Applications/Quickly.app
 	cp -R $(DERIVED)/Build/Products/Release/Quickly.app /Applications/Quickly.app
 	@echo "Installed /Applications/Quickly.app"
+
+# A Release build signed with Developer ID and notarized by Apple, zipped
+# in build/notarized/ so it opens on any Mac. Needs fastlane/.env.
+notarize:
+	@scripts/notarize.sh
+
+# Ship a new version to everyone through Sparkle. Needs release notes:
+#   make publish NOTES=notes.md [VERSION=0.2]
+# DRY_RUN=1 builds and notarizes but uploads nothing.
+publish:
+	@NOTES="$(NOTES)" VERSION="$(VERSION)" DRY_RUN="$(DRY_RUN)" scripts/publish.sh
 
 clean:
 	rm -rf $(DERIVED) QuicklyKit/.build
