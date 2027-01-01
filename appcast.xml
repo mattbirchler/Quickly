@@ -6,6 +6,18 @@
         <description>Updates for Quickly</description>
         <language>en</language>
         <item>
+            <title>Quickly 1.0</title>
+            <pubDate>Fri, 01 Jan 2027 22:14:16 GMT</pubDate>
+            <sparkle:version>3</sparkle:version>
+            <sparkle:shortVersionString>1.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <description><![CDATA[
+<p>Quickly 1.0, a keyboard-first launcher for the Mac. It&#x27;s free, open source, and needs macOS 26.</p>
+<ul><li>Open apps, files, folders and links, do math, convert units and money, and pick an emoji, all from one text field.</li><li>Clipboard history, snippets, quicklinks and a window switcher are built in.</li><li>Control your Mac by typing what you want: lock, sleep, volume, Wi-Fi, dark mode, window positions, muting the microphone and more.</li><li>When Quickly can&#x27;t do something yet, Claude Code can build a skill for it.</li><li>Quickly checks for a new version once a day and asks before installing it. Type <strong>check for updates</strong> to look right away.</li></ul>
+            ]]></description>
+            <enclosure url="https://github.com/mattbirchler/Quickly/releases/download/v1.0-3/Quickly-1.0-3.zip" type="application/octet-stream" sparkle:edSignature="UW7sq46DVa6p7ZlxIDNwApft3J6nY9lU3DPE6xi4wFXVa9+4PY2PH3PVF32n/pvblOp2LBUmIRpmGLgU/H29DQ==" length="29970575"/>
+        </item>
+        <item>
             <title>Quickly 0.1</title>
             <pubDate>Fri, 01 Jan 2027 21:09:36 GMT</pubDate>
             <sparkle:version>2</sparkle:version>
