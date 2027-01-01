@@ -29,6 +29,10 @@ public enum MacCommand: Hashable, Sendable {
     case switchWindows
     /// The name of a running app.
     case forceQuitApp(String)
+    /// Finder's dot files and the Library folder.
+    case showHiddenFiles, hideHiddenFiles, toggleHiddenFiles
+    /// The input level, not the speakers.
+    case muteMic, unmuteMic, toggleMic
 
     /// The ones with nothing to fill in, in the order they're offered.
     public static let fixed: [MacCommand] = [
@@ -37,6 +41,7 @@ public enum MacCommand: Hashable, Sendable {
         .screenshot(.screen), .screenshot(.window), .screenshot(.selection),
         .restart, .shutDown, .logOut, .sleepDisplay, .screenSaver, .showDesktop, .hideOthers, .ejectAll,
         .playPause, .nextTrack, .previousTrack, .quitAll, .switchWindows,
+        .muteMic, .unmuteMic, .toggleMic, .showHiddenFiles, .hideHiddenFiles, .toggleHiddenFiles,
     ] + WindowMove.allCases.map(MacCommand.window)
 
     public var title: String {
@@ -75,6 +80,12 @@ public enum MacCommand: Hashable, Sendable {
         case .quitAll: "Quit All Apps"
         case .switchWindows: "Switch Windows"
         case .forceQuitApp(let name): "Force Quit \(name)"
+        case .showHiddenFiles: "Show Hidden Files"
+        case .hideHiddenFiles: "Hide Hidden Files"
+        case .toggleHiddenFiles: "Show or Hide Hidden Files"
+        case .muteMic: "Mute Microphone"
+        case .unmuteMic: "Unmute Microphone"
+        case .toggleMic: "Mute or Unmute Microphone"
         }
     }
 
@@ -111,6 +122,12 @@ public enum MacCommand: Hashable, Sendable {
         case .quitAll: "xmark.rectangle.stack"
         case .switchWindows: "macwindow.on.rectangle"
         case .forceQuitApp: "xmark.octagon"
+        case .showHiddenFiles: "eye"
+        case .hideHiddenFiles: "eye.slash"
+        case .toggleHiddenFiles: "eye.circle"
+        case .muteMic: "mic.slash.fill"
+        case .unmuteMic: "mic.fill"
+        case .toggleMic: "mic.circle"
         }
     }
 
@@ -146,6 +163,12 @@ public enum MacCommand: Hashable, Sendable {
         case .previousTrack: "mac:previous-track"
         case .quitAll: "mac:quit-all"
         case .switchWindows: "mac:switch-windows"
+        case .showHiddenFiles: "mac:hidden-files-show"
+        case .hideHiddenFiles: "mac:hidden-files-hide"
+        case .toggleHiddenFiles: "mac:hidden-files"
+        case .muteMic: "mac:mic-mute"
+        case .unmuteMic: "mac:mic-unmute"
+        case .toggleMic: "mac:mic"
         case .volume, .keepAwake, .quitApp, .forceQuitApp: nil
         }
     }
@@ -196,6 +219,12 @@ public enum MacCommand: Hashable, Sendable {
         case .switchWindows: ["switch windows", "switch window", "window switcher", "open windows", "all windows", "list windows"]
         case .quitAll: ["quit all", "quit all apps", "quit everything", "close all apps", "quit all applications"]
         case .previousTrack: ["previous track", "previous song", "last track", "last song", "go back a song"]
+        case .showHiddenFiles: ["show hidden files", "show hidden", "show dot files", "show dotfiles", "show invisible files", "reveal hidden files"]
+        case .hideHiddenFiles: ["hide hidden files", "hide hidden", "hide dot files", "hide dotfiles", "hide invisible files"]
+        case .toggleHiddenFiles: ["toggle hidden files", "hidden files", "show or hide hidden files", "dot files", "dotfiles"]
+        case .muteMic: ["mute mic", "mute microphone", "mic off", "microphone off", "turn off mic", "turn mic off", "turn off microphone", "mute input"]
+        case .unmuteMic: ["unmute mic", "unmute microphone", "mic on", "microphone on", "turn on mic", "turn mic on", "turn on microphone", "unmute input"]
+        case .toggleMic: ["toggle mic", "toggle microphone", "toggle mic mute", "mute or unmute microphone", "mute or unmute mic"]
         case .volume, .quitApp, .forceQuitApp: []
         }
     }
@@ -211,6 +240,8 @@ public enum MacCommand: Hashable, Sendable {
         case .playPause, .nextTrack, .previousTrack: ["music", "media"]
         case .shutDown, .restart: ["power"]
         case .sleepDisplay: ["display"]
+        case .muteMic, .unmuteMic, .toggleMic: ["mic", "microphone"]
+        case .showHiddenFiles, .hideHiddenFiles, .toggleHiddenFiles: ["hidden", "finder"]
         default: []
         }
     }
