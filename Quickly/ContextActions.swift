@@ -34,9 +34,23 @@ extension ActionList {
                         hide()
                         if !process.isTerminated && !process.terminate() { notify("Couldn’t quit " + app.title) }
                     }
+                    if !process.isHidden {
+                        menu.add("Hide " + app.title, "eye.slash") {
+                            hide()
+                            // The same count as "hide others": one more Mac command.
+                            if process.hide() { Usage.record(.macCommand, item: "Hide an App") } else { notify("Couldn’t hide " + app.title) }
+                        }
+                    }
+                    menu.add("Force Quit " + app.title, "xmark.octagon") {
+                        hide()
+                        MacControl.shared.perform(.forceQuitApp(process.localizedName ?? app.title))
+                    }
                 }
                 menu.pin(app.id, active: true)
                 menu.shortcut(app.id)
+                menu.alias(app.id)
+                menu.fileTools(app.url.path, hide: hide)
+            } else if app.kind == .folder {
                 menu.alias(app.id)
                 menu.fileTools(app.url.path, hide: hide)
             }

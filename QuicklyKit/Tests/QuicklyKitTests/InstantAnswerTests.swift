@@ -24,6 +24,25 @@ struct InstantAnswerTests {
         #expect(ask("9am tokyo") == "6:00 PM yesterday here, when it’s 9:00 AM in Tokyo")
     }
 
+    @Test func rightNow() {
+        #expect(ask("what time is it?") == "9:00 AM, Tuesday, December 22, 2026")
+        #expect(ask("today's date") == "Tuesday, December 22, 2026")
+        #expect(ask("week number") == "Week 52 of 2026")
+        #expect(ask("unix time") == "1797951600")
+        #expect(ask("1735689600") == "Tuesday, December 31, 2024 at 6:00 PM")
+        #expect(ask("1735689600000") == "Tuesday, December 31, 2024 at 6:00 PM")
+        #expect(ask("time in sf") == "7:00 AM in SF")
+        #expect(ask("5551234567") == nil)
+        #expect(ask("12345") == nil)
+    }
+
+    @Test func dateSums() {
+        #expect(ask("march 1 + 90 days") == "Sunday, May 30, 2027")
+        #expect(ask("today plus 3 weeks") == "Tuesday, January 12, 2027")
+        #expect(ask("christmas - 10 days") == "Tuesday, December 15, 2026")
+        #expect(ask("safari + 3 days") == nil)
+    }
+
     @Test func dates() {
         #expect(ask("days until march 1") == "69 days")
         #expect(ask("how many days until christmas") == "3 days")

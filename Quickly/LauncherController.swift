@@ -1378,15 +1378,21 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
                 aliasRow = rows.count
                 rows.append(LauncherRow(icon: .symbol("globe"), title: fallback.title + ": " + rest, detail: "Web", action: .website(url)))
             }
+            // An address says where it wants to go.
+            if aliasRow == nil, command == nil, !isAnswered, let address = WebAddress(trimmed) {
+                aliasRow = rows.count
+                rows.append(LauncherRow(icon: .symbol("globe"), title: "Open " + address.display, detail: "Web", action: .website(address.url)))
+            }
             let saved = skills.matches(for: trimmed, limit: 2).filter { "skill:" + $0.skill.id != aliased }
             // A skill made for selected text, asked for by name, beats a one-off edit: "translate" may be yours.
             if asksForEdit, let skill = saved.first?.skill.manifest, skill.selectionField != nil, skill.directArguments(for: trimmed, selected: true) != nil {
                 asksForEdit = false
             }
             // Your own skill comes before the built-in way when it understood the words, not when it only shares one.
-            let builtIn = command == nil && !isAnswered && aliasRow == nil
+            // "restart" on its own is still Quickly's. The Mac's is the next row down.
+            let builtIn = !isAnswered && aliasRow == nil
                 ? MacCommand.matches(trimmed, running: trimmed.contains(" ") ? catalog.runningNames : []) : []
-            let macIsPick = builtIn.first?.isExact == true && saved.allSatisfy { $0.inline == nil }
+            let macIsPick = command == nil && builtIn.first?.isExact == true && saved.allSatisfy { $0.inline == nil }
             func addBuiltIn() {
                 for match in builtIn {
                     rows.append(LauncherRow(icon: .symbol(match.command.symbol), title: match.command.title, detail: "Mac", action: .mac(match.command)))
@@ -1409,7 +1415,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             for hit in hits {
                 rows.append(LauncherRow(icon: hit.item.iconPath.map { .file($0) } ?? .symbol("app.dashed"),
                                         title: hit.item.title, matches: hit.titleMatches,
-                                        detail: hit.item.kind == .settingsPane ? "Settings" : "",
+                                        detail: hit.item.kind == .settingsPane ? "Settings" : hit.item.kind == .folder ? "Folder" : "",
                                         isRunning: catalog.isRunning(hit.item), action: .open(hit.item)))
             }
             let firstSkill = rows.count

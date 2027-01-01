@@ -7,11 +7,12 @@ Press a global hotkey, type a few letters, and switch to an app. Build a panel v
 What works today:
 
 - **What It Does.** The first page of Settings lists every feature in plain words. Click an example to open Quickly with it typed. Nothing runs until you press Return. When you add a feature, add it to `GuideSettings.swift`.
-- **Launcher.** Apps, System Settings panes, math, unit conversion, and files by name. Option-Space opens it. Veil uses an opaque surface in light and dark mode. A new prompt appears each time the launcher opens, with all 12 phrases shown before any repeat.
+- **Typos.** When nothing matches, one swapped, extra or missing letter still finds the app: "chrmoe" is Chrome. "prefs" and "preferences" find System Settings.
+- **Launcher.** Apps, System Settings panes, folders like Downloads and Documents, web addresses, math, unit conversion, and files by name. Option-Space opens it. Veil uses an opaque surface in light and dark mode. A new prompt appears each time the launcher opens, with all 12 phrases shown before any repeat.
 - **Welcome.** A new install opens with the shortcut to try, Accessibility, opening at login and three examples. See it again with **Show Welcome** on the first page of Settings.
 - **Xcode's own tools.** Icon Composer, Instruments, FileMerge and the other apps inside Xcode open by name. With more than one Xcode installed, each Xcode is listed and the extra copies of its tools are labeled, such as "Icon Composer (Xcode-beta)".
-- **Mac commands.** Lock, sleep, empty the Trash, volume, Wi-Fi, dark mode, keep awake, screenshots and quitting an app, with no skill or Claude involved.
-- **Windows.** Move the front window to a half of the screen, maximize it, center it, or send it to the next display.
+- **Mac commands.** Lock, sleep, restart, shut down, log out, empty the Trash, eject disks, volume, play and pause, Wi-Fi, dark mode, keep awake, screenshots, show the desktop, hide other apps, and quitting or force quitting an app, with no skill or Claude involved.
+- **Windows.** Move the front window to a half, third, two thirds or quarter of the screen, maximize it, center it, send it to the next or previous display, make it full screen or minimize it.
 - **Quick answers.** Math, units, time zones, dates and currency.
 - **Your day.** Type `today`, `tomorrow`, `this week` or `next meeting`. Return joins a call that's about to start.
 - **Launcher history.** Press ↑ on the first result or an empty launcher to recall an earlier entry. Keep pressing ↑ for older entries, or ↓ for newer ones and your original draft. Edit the text or press Return to use it. Quickly keeps the last 50 distinct submissions on this Mac. Clear history or turn it off in **Settings → General → Launcher history**.
@@ -54,7 +55,7 @@ To sign with your own team, put `DEVELOPMENT_TEAM` and `QUICKLY_BUNDLE_PREFIX` i
 
 Press **⌘K** or click the ⌘K button to see actions for the selected result. Type to filter, use ↑ and ↓ to select, and press Return. Escape or ⌘K takes you back to your original query.
 
-- Apps can be opened, quit when running, pinned, assigned a global shortcut, or revealed in Finder. Quit sends the app its normal quit request.
+- Apps can be opened, quit, hidden or force quit when running, pinned, assigned a global shortcut, or revealed in Finder. Quit sends the app its normal quit request. Force Quit doesn’t ask the app, so unsaved work is lost.
 - Skills can be run, reviewed, pinned, customized, assigned shortcuts, or opened in the library or editor. The same trust and input checks apply.
 - Files, web pages, events, emoji, answers, running panels, review cards, and Activity entries offer their own actions. With nothing selected, ⌘K shows Quickly commands.
 
@@ -65,6 +66,8 @@ Type **quit** or **restart** and press Return on **Quit Quickly** or **Restart Q
 Type what you want: "lock", "volume 30", "turn off wifi", "keep my mac awake for 2 hours", "take a screenshot", "quit slack", "left half", "next display". Press **⌘K** on a command and choose **Set Keyboard Shortcut** to run it from anywhere. Commands that depend on what you typed, like a volume level, can't have one.
 
 - Quickly only claims a request when a command does all of it. "Sleep in 20 minutes" still goes to a skill, and your own skill comes first when it understands the words.
+- Restart, shut down and log out show the same dialog the Apple menu does, so there’s a minute to cancel. "restart" on its own is still **Restart Quickly**, with **Restart Mac** under it. "restart my mac" picks the Mac.
+- "force quit safari" or "kill safari" ends an app without asking it. Play, pause and next press the keyboard’s media keys, which needs Accessibility.
 - Emptying the Trash always asks first. Keeping the Mac awake shows on Home until it ends, and stops when Quickly quits.
 - Windows need Accessibility. Screenshots need Screen Recording and go where ⇧⌘3 saves them. Dark mode and the Trash ask for Automation the first time.
 - Commands live in `MacCommand` and window positions in `WindowMove`, both in QuicklyKit. A command's `id` is saved with its shortcut, so don't rename one.
@@ -96,8 +99,11 @@ Matching is in `MenuCommand` in QuicklyKit. `MenuReader` reads and presses.
 
 ## Quick answers
 
+- **Math.** The usual operators, percentages ("200 + 15%", "20% off 80"), "half of 90", factorials ("10!"), remainders ("17 % 5"), scientific notation ("1e6"), and hex and binary ("0xff", "255 in hex", "10 to binary").
+- **Units.** "5 km in mi", "72 f in c", and amounts in two units at once: "5 feet 10 inches in cm", "5'10\" in cm", "2 hours 30 minutes in minutes".
 - **Time zones.** "time in tokyo", "3pm est to pst". "3pm London" is 3 PM there. "3pm in London" converts 3 PM here.
-- **Dates.** "days until march 1", "weeks since june 3", "45 days from today", "what day is july 4".
+- **Dates.** "days until march 1", "weeks since june 3", "45 days from today", "what day is july 4". "march 1 + 90 days" counts from a date. "what time is it", "today's date" and "week number" answer for right now.
+- **Unix time.** "unix time" gives the seconds since 1970. Paste one, in seconds or milliseconds, to read it as a date.
 - **Currency.** "20 usd in eur", "$20 in yen", or "20 eur" for your own currency. Rates are the European Central Bank's daily ones, from [frankfurter.dev](https://frankfurter.dev). Quickly fetches the whole table the first time you type a conversion, then at most twice a day, so the amounts and currencies you type never leave this Mac.
 
 ## Clipboard history
@@ -139,7 +145,8 @@ Type `today`, `tomorrow`, `this week` or `next meeting`. The first time, Quickly
 - **The field answers back.** As you type, Quickly shows what it would add in grey: the rest of an app's name ("saf" shows "ari"), the answer to a sum, or a value a skill is still missing ("sleep my mac" offers "in 10 minutes", or whatever you used last time). → takes it, and ⇥ takes an offered value. Values Quickly has read from your words are shaded. ⇥ steps through them so you can type over one, and ⌥↑ and ⌥↓ change the one the caret is in: a number goes up or down (⇧ for tens) and a choice moves to the next one. A skill that acts after a delay shows the time it will happen.
 - **Mentions.** Type `@` to list your skills, and Return or Tab to put one in the field. What you type after it goes to that skill and no other: "@Power action after a delay sleep in 20 minutes". Quickly only reads the values, so it never picks a different skill or builds a new one. ⌘↩ asks Claude to change the mentioned skill instead: "@Tea timer add a chime at the end".
 - **Completing a skill.** After you mention a skill, type a few letters or use ↑ and ↓ to browse its choices. Click a row or press Tab or → to fill it in. For example, if a Birchcast panel has reported its shows, pick **Comfort Zone**, then **7 days**. Use ⌥↑ or ⌥↓ to adjust a value. Return submits only what you’ve entered, leaving the grey suggestion out. The usual trust and review rules apply. Suggestions come from the skill and locally saved panel options, so browsing them makes no network requests.
-- **Files.** Files stay out of the main results. Choose **Search Files** at the bottom of any search, or start with `/` ("/invoice"), to search file and folder names in your home folder. Return opens a file and ⌘↩ shows it in Finder.
+- **Folders and addresses.** Downloads, Documents, Desktop, Applications, Pictures, Movies, Music, iCloud Drive, your home folder and Library open by name. Type or paste an address ("birchtree.me", "localhost:3000", any link starting with https://) and Return opens it in your browser. Without https:// in front, only common endings count, so "notes.md" is still a search.
+- **Files.** Other files stay out of the main results. Choose **Search Files** at the bottom of any search, or start with `/` ("/invoice"), to search file and folder names in your home folder. Return opens a file and ⌘↩ shows it in Finder.
 - **Aliases.** Press ⌘K on an app or skill and choose **Set Alias**. Typing the alias puts that result first, and values can follow it ("tt 7"). An alias is one word of up to 16 letters or digits.
 - **Skill cards.** A pinned skill's card on Home shows a picture of what it asks for: a dial for a length of time, bars for a number with limits, discs for a few choices, a switch, lines for words, a button when there's nothing to ask. While a skill counts down, its dial drains and the card shows the time left.
 - **Terminal commands.** Start with `!` to run a command in your own shell, from your home folder: "!git -C ~/Apps/Quickly status". Short results appear in a notification and longer ones in a window. Commands that need you at the keyboard, such as `ssh`, `vim`, `sudo` or `cd`, open in your terminal app instead. Quickly guesses which is which and selects that row; ⌘↩ always opens the terminal. Choose Rex, iTerm or Terminal in **Settings → General**. Commands still running stop when Quickly quits.

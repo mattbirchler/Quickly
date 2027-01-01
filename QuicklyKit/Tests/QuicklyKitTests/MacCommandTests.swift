@@ -16,6 +16,10 @@ struct MacCommandTests {
             ("keep awake", .keepAwake(minutes: nil)), ("keep my mac awake for 2 hours", .keepAwake(minutes: 120)),
             ("don't sleep for 30 minutes", .keepAwake(minutes: 30)), ("keep the mac awake for an hour and a half", .keepAwake(minutes: 90)),
             ("take a screenshot", .screenshot(.screen)), ("screenshot a window", .screenshot(.window)),
+            ("restart my mac", .restart), ("shut down", .shutDown), ("shutdown the computer", .shutDown), ("log out", .logOut),
+            ("turn off the display", .sleepDisplay), ("screensaver", .screenSaver), ("show desktop", .showDesktop),
+            ("hide others", .hideOthers), ("eject all", .ejectAll), ("eject", .ejectAll), ("pause", .playPause),
+            ("next track", .nextTrack), ("previous song", .previousTrack),
         ]
         for (query, command) in cases { #expect(exact(query) == command, "\(query)") }
     }
@@ -23,7 +27,7 @@ struct MacCommandTests {
     /// A request that says more than a command can do goes to a skill.
     @Test func anythingMoreIsLeftAlone() {
         for query in ["sleep in 20 minutes", "switch to dark mode at sunset", "take a screenshot in 5 seconds", "volume 300", "volume",
-                      "lock the door", "turn off wifi for an hour", "keep awake until friday", "mac", "the", "my mac"] {
+                      "lock the door", "restart in an hour", "shut down at 11 pm", "eject backup drive", "play jazz", "turn off wifi for an hour", "keep awake until friday", "mac", "the", "my mac"] {
             #expect(exact(query) == nil, "\(query)")
         }
     }
@@ -43,6 +47,10 @@ struct MacCommandTests {
         #expect(exact("quit m", running: running) == nil)
         #expect(exact("quit xcode", running: running) == nil)
         #expect(exact("quit", running: running) == nil)
+        #expect(exact("force quit safari", running: running) == .forceQuitApp("Safari"))
+        #expect(exact("kill slack", running: running) == .forceQuitApp("Slack"))
+        #expect(exact("kill xcode", running: running) == nil)
+        #expect(MacCommand.forceQuitApp("Secret Project").usageName == "Force Quit an App")
     }
 
     @Test func idsAndTitlesAreUnique() {

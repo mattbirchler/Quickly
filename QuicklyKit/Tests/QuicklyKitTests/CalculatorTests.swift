@@ -18,6 +18,43 @@ import Testing
         #expect(value("10 mod 3") == "1")
     }
 
+    @Test func programmerNumbers() {
+        #expect(value("0xff") == "255")
+        #expect(value("0xFF + 1") == "256")
+        #expect(value("0b1010") == "10")
+        #expect(value("255 in hex") == "0xFF")
+        #expect(value("10 to binary") == "0b1010")
+        #expect(value("0x10 in decimal") == "16")
+        #expect(value("8 in octal") == "0o10")
+        #expect(value("1.5 in hex") == nil)
+        #expect(value("1e6") == "1000000")
+        #expect(value("2.5e-3 * 2") == "0.005")
+        #expect(value("17 % 5") == "2")
+        #expect(value("10!") == "3628800")
+        #expect(value("3! + 1") == "7")
+        #expect(value("0!") == "1")
+        #expect(value("2.5!") == nil)
+        #expect(value("171!") == nil)
+    }
+
+    @Test func everydayWording() {
+        #expect(value("20% off 80") == "64")
+        #expect(value("half of 90") == "45")
+        #expect(value("a third of 90") == "30")
+        #expect(value("double 21") == "42")
+        #expect(value("$20 + 15%") == "23")
+        #expect(value("half") == nil)
+        #expect(value("$20") == nil)
+    }
+
+    @Test func amountsInMoreThanOneUnit() {
+        #expect(shown("5 feet 10 inches in cm") == "177.8 cm")
+        #expect(shown("5'10\" in cm") == "177.8 cm")
+        #expect(shown("2 hours 30 minutes in minutes") == "150 min")
+        #expect(shown("1 hour and 15 minutes in seconds") == "4,500 s")
+        #expect(shown("5 feet 10 kg in cm") == nil)
+    }
+
     @Test func percentages() {
         #expect(value("(1200/12)+15%") == "115")
         #expect(value("200 - 10%") == "180")

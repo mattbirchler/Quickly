@@ -1,10 +1,11 @@
 import Foundation
 
-/// One thing the launcher can find: an app or a System Settings pane.
+/// One thing the launcher can find: an app, a System Settings pane or a well-known folder.
 public struct SearchItem: Sendable, Identifiable, Equatable {
     public enum Kind: String, Sendable, Codable {
         case app
         case settingsPane
+        case folder
     }
 
     /// Stable across launches, such as "app:com.apple.Safari". Frecency is
@@ -84,6 +85,13 @@ public final class SearchIndex {
             folded.removeAll { $0 == 0x20 }
             rank(folded)
         }
+        var isTypo = false
+        if scored.isEmpty {
+            // Nothing has these letters in this order. Maybe two were swapped, or one is extra or missing.
+            folded = FuzzyMatcher.fold(trimmed)
+            rankTypos(folded)
+            isTypo = true
+        }
         guard !scored.isEmpty else { return [] }
 
         for i in scored.indices {
@@ -95,7 +103,7 @@ public final class SearchIndex {
         }
         return scored.prefix(limit).map { candidate in
             let entry = entries[candidate.index]
-            let matches = candidate.onTitle ? (matcher.positions(folded, in: entry.title) ?? []) : []
+            let matches = candidate.onTitle && !isTypo ? (matcher.positions(folded, in: entry.title) ?? []) : []
             return SearchHit(item: entry.item, score: candidate.score, titleMatches: matches)
         }
     }
@@ -121,6 +129,59 @@ public final class SearchIndex {
             }
             if best >= floor { scored.append((index, best, onTitle)) }
         }
+    }
+
+    /// One slip for a short word, two for a long one. Names are compared from
+    /// the start of each of their words, and the first letter has to be right.
+    private func rankTypos(_ query: [UInt16]) {
+        scored.removeAll(keepingCapacity: true)
+        let m = query.count
+        guard m >= 4, m <= 24 else { return }
+        let allowed = m >= 8 ? 2 : 1
+        for (index, entry) in entries.enumerated() {
+            var best = allowed + 1
+            func look(_ units: [UInt16]) {
+                guard units.count >= m - 1 else { return }
+                for start in units.indices where units[start] == query[0] && (start == 0 || units[start - 1] == 0x20) {
+                    for length in (m - 1)...(m + 1) where start + length <= units.count {
+                        best = min(best, Self.slips(query, units, from: start, count: length, atMost: allowed, rows: &typoRows))
+                    }
+                }
+            }
+            look(entry.title.units)
+            for alias in entry.aliases where best > 0 { look(alias.units) }
+            if best <= allowed { scored.append((index, 8 * m - 20 * best, false)) }
+        }
+    }
+
+    /// Working memory for `slips`, kept so a search that finds nothing allocates nothing.
+    private var typoRows: [Int] = []
+
+    /// How many letters are wrong, extra, missing or swapped with a
+    /// neighbor, between `a` and `count` units of `b`. Anything over
+    /// `atMost` comes back as `atMost + 1`.
+    static func slips(_ a: [UInt16], _ b: [UInt16], from start: Int, count n: Int, atMost: Int, rows: inout [Int]) -> Int {
+        let m = a.count, width = n + 1
+        if abs(m - n) > atMost || m == 0 || n == 0 { return atMost + 1 }
+        if rows.count < width * 3 { rows = [Int](repeating: 0, count: width * 3) }
+        // Three rows of the table, used in turn: two back, the one before, and this one.
+        var twoBack = 0, previous = width, row = width * 2
+        for j in 0...n { rows[previous + j] = j }
+        for i in 1...m {
+            rows[row] = i
+            var lowest = i
+            for j in 1...n {
+                let same = a[i - 1] == b[start + j - 1]
+                var cost = min(rows[previous + j] + 1, rows[row + j - 1] + 1, rows[previous + j - 1] + (same ? 0 : 1))
+                if i > 1, j > 1, a[i - 1] == b[start + j - 2], a[i - 2] == b[start + j - 1] { cost = min(cost, rows[twoBack + j - 2] + 1) }
+                rows[row + j] = cost
+                lowest = min(lowest, cost)
+            }
+            // Every way through this row is already too far off.
+            if lowest > atMost { return atMost + 1 }
+            (twoBack, previous, row) = (previous, row, twoBack)
+        }
+        return min(rows[previous + n], atMost + 1)
     }
 
     /// Favors matches that cover more of the name: "notes" should pick Notes

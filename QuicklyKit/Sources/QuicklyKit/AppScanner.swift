@@ -95,6 +95,7 @@ public enum AppScanner {
         alias(info?["CFBundleDisplayName"] as? String)
         alias(info?["CFBundleName"] as? String)
         alias(acronym(of: title))
+        for name in formerNames[bundleID ?? ""] ?? [] { alias(name) }
 
         return SearchItem(id: "app:" + (bundleID ?? url.path), kind: .app, title: title, url: url,
                           bundleID: bundleID, iconPath: url.path, aliases: aliases)
@@ -110,6 +111,14 @@ public enum AppScanner {
         }
         return nil
     }
+
+    /// What people still call an app Apple renamed.
+    static let formerNames: [String: [String]] = [
+        "com.apple.systempreferences": ["System Preferences", "Preferences", "Prefs"],
+        "com.apple.apps.launcher": ["Launchpad"],
+        "com.apple.Music": ["iTunes"],
+        "com.apple.iBooksX": ["iBooks"],
+    ]
 
     /// "Visual Studio Code" gives "vsc". Nil for one-word names.
     static func acronym(of name: String) -> String? {

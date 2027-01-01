@@ -8,7 +8,48 @@ public enum TimeAnswer {
         let text = input.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: " ?."))
             .replacingOccurrences(of: "’", with: "").replacingOccurrences(of: "'", with: "")
         guard text.count >= 5, text.count <= 80, text.contains(" ") || text.first?.isNumber == true else { return nil }
-        return clock(text, now: now, home: home, locale: locale) ?? date(text, now: now, home: home, locale: locale)
+        return moment(text, now: now, home: home, locale: locale) ?? clock(text, now: now, home: home, locale: locale)
+            ?? date(text, now: now, home: home, locale: locale)
+    }
+
+    // MARK: Right now
+
+    /// "what time is it", "todays date", "week number", "unix time", and a Unix time read back as a date.
+    /// Always more than one word, so "time" still finds Time Machine.
+    private static func moment(_ text: String, now: Date, home: TimeZone, locale: Locale) -> Calculator.Answer? {
+        func show(_ date: Date, day: DateFormatter.Style, time: DateFormatter.Style) -> String {
+            let formatter = DateFormatter()
+            formatter.locale = locale
+            formatter.timeZone = home
+            formatter.dateStyle = day
+            formatter.timeStyle = time
+            return formatter.string(from: date)
+        }
+        switch text {
+        case "what time is it", "what time is it now", "what time is it right now", "whats the time", "what is the time", "current time", "time now",
+             "the time", "time right now":
+            let time = show(now, day: .none, time: .short)
+            return .init(display: time + ", " + show(now, day: .full, time: .none), copyable: time)
+        case "whats the date", "what is the date", "todays date", "the date", "current date", "what day is it", "what day is it today",
+             "whats today", "what is today", "whats todays date", "what is todays date", "date today":
+            let day = show(now, day: .full, time: .none)
+            return .init(display: day, copyable: day)
+        case "week number", "what week is it", "current week", "week of the year", "what week number is it", "whats the week number", "iso week":
+            var calendar = Calendar(identifier: .iso8601)
+            calendar.timeZone = home
+            let week = calendar.component(.weekOfYear, from: now)
+            return .init(display: "Week \(week) of \(calendar.component(.yearForWeekOfYear, from: now))", copyable: String(week))
+        case "unix time", "unix timestamp", "epoch time", "current timestamp", "timestamp now", "unix time now", "current unix time", "unix epoch":
+            let seconds = String(Int(now.timeIntervalSince1970))
+            return .init(display: seconds, copyable: seconds)
+        default: break
+        }
+        // Seconds or milliseconds since 1970, for any time from 2001 to 2100.
+        if let match = text.wholeMatch(of: /(\d{10})(\d{3})?/), let seconds = Double(match.1), (1_000_000_000...4_102_444_800).contains(seconds) {
+            let shown = show(Date(timeIntervalSince1970: seconds), day: .full, time: .short)
+            return .init(display: shown, copyable: shown)
+        }
+        return nil
     }
 
     // MARK: Time zones
@@ -27,8 +68,8 @@ public enum TimeAnswer {
             found[name.lowercased()] = (zone, name)
         }
         let more: [(String, [String])] = [
-            ("America/Los_Angeles", ["San Francisco", "Seattle", "San Diego", "Portland", "Las Vegas", "Cupertino", "California"]),
-            ("America/New_York", ["New York City", "NYC", "Boston", "Washington", "DC", "Miami", "Atlanta", "Philadelphia", "Orlando"]),
+            ("America/Los_Angeles", ["San Francisco", "SF", "LA", "Bay Area", "Vegas", "Seattle", "San Diego", "Portland", "Las Vegas", "Cupertino", "California"]),
+            ("America/New_York", ["New York City", "NYC", "Philly", "Boston", "Washington", "DC", "Miami", "Atlanta", "Philadelphia", "Orlando"]),
             ("America/Chicago", ["Austin", "Dallas", "Houston", "Minneapolis", "Nashville", "New Orleans", "Milwaukee", "Texas"]),
             ("America/Denver", ["Salt Lake City", "Boulder", "Colorado"]), ("America/Toronto", ["Ottawa", "Montreal"]),
             ("America/Edmonton", ["Calgary"]), ("Pacific/Honolulu", ["Hawaii"]), ("America/Sao_Paulo", ["Rio de Janeiro", "Brazil"]),
@@ -136,6 +177,7 @@ public enum TimeAnswer {
 
     nonisolated(unsafe) private static let spanPattern = /^(?:how many )?(day|week|month|year)s? (?:are there |is it |has it been )?(until|till|til|to|since|between) (.+)$/
     nonisolated(unsafe) private static let shiftPattern = /^(?:(in) )?(\d{1,5}|a|an|one) (day|week|month|year)s?(?: (ago)| (from|after|before) (.+))?$/
+    nonisolated(unsafe) private static let sumPattern = /^(.+?) ?(\+|-|plus|minus) ?(\d{1,5}) (day|week|month|year)s?$/
     nonisolated(unsafe) private static let dayPattern = /^(?:when is|whens|what day is|what day was) (.+)$/
 
     private static func date(_ text: String, now: Date, home: TimeZone, locale: Locale) -> Calculator.Answer? {
@@ -187,6 +229,10 @@ public enum TimeAnswer {
                 if match.5 == "before" { count = -count }
             }
             return calendar.date(byAdding: unit(match.3), value: count, to: start).map(show)
+        }
+        // "march 1 + 90 days", "today plus 3 weeks", "christmas - 10 days".
+        if let match = text.wholeMatch(of: sumPattern), let start = day(String(match.1), from: today, .ahead, calendar), let count = Int(match.3) {
+            return calendar.date(byAdding: unit(match.4), value: ["-", "minus"].contains(match.2) ? -count : count, to: start).map(show)
         }
         if let match = text.wholeMatch(of: dayPattern) { return day(String(match.1), from: today, .ahead, calendar).map(show) }
         return nil
