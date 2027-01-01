@@ -120,8 +120,23 @@ public struct QuicklyTheme: Codable, Equatable, Sendable {
     public static let monochrome = Self(name: "Monochrome",
         light: .init(background: 0xFCFCFC, text: 0x202020, accent: 0x141414),
         dark: .init(background: 0x191919, text: 0xEDEDED, accent: 0xFAFAFA), font: .instrument, corners: .soft)
+    /// Dict's five schemes: a near-black panel lit in one color.
+    public static let ember = Self(name: "Ember",
+        light: .init(background: 0xFEF9F5, text: 0x2E170D, accent: 0xCC4D0F),
+        dark: .init(background: 0x1A1417, text: 0xFFF2E6, accent: 0xFFB066), font: .instrument, corners: .soft)
+    public static let glowing = [
+        ember,
+        Self(name: "Phosphor", light: .init(background: 0xF6FCF7, text: 0x0D2617, accent: 0x12803D),
+             dark: .init(background: 0x121A14, text: 0xEBFFF0, accent: 0x8CF2A6), font: .instrument, corners: .soft),
+        Self(name: "Glacier", light: .init(background: 0xF6FAFF, text: 0x0D1A33, accent: 0x0D66CC),
+             dark: .init(background: 0x12171F, text: 0xEBF7FF, accent: 0x8CD9FF), font: .instrument, corners: .soft),
+        Self(name: "Ultraviolet", light: .init(background: 0xFAF7FF, text: 0x211238, accent: 0x7338D6),
+             dark: .init(background: 0x17121F, text: 0xF5EDFF, accent: 0xD9A6FF), font: .instrument, corners: .soft),
+        Self(name: "Graphite", light: .init(background: 0xF9F9F9, text: 0x1A1A1A, accent: 0x4D4D4D),
+             dark: .init(background: 0x171717, text: 0xF5F5F5, accent: 0xD9D9D9), font: .instrument, corners: .soft),
+    ]
     public static let presets = [
-        silver, ice, monochrome,
+        silver, ice, monochrome] + glowing + [
         Self(name: "Pine", light: .init(background: 0xF4FAF6, text: 0x142F25, accent: 0x006446),
              dark: .init(background: 0x101E1B, text: 0xDEF4EA, accent: 0x7CF0C0), font: .rounded, corners: .round),
         Self(name: "Ink", light: .init(background: 0xFFF9ED, text: 0x38261F, accent: 0x8A3620),

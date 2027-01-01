@@ -2340,6 +2340,8 @@ final class FlippedView: NSView {
         return SettingsTransition.snapshot(self)
     }
 
+    private static let falloff = NSGradient(starting: .clear, ending: NSColor.black.withAlphaComponent(0.34))!
+
     override func draw(_ dirtyRect: NSRect) {
         guard !capturingForeground else { return }
         let radius = QuicklyStyle.launcherRadius - 0.5
@@ -2348,6 +2350,10 @@ final class FlippedView: NSView {
         // out of the contrast calculation, even with Reduce Transparency off.
         QuicklyStyle.surface.setFill()
         path.fill()
+        // Like Dict's panel: the dark surface falls away toward its bottom edge.
+        if effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua {
+            Self.falloff.draw(in: path, angle: 90)
+        }
         if let finish = ThemeStore.shared.style.finish(for: effectiveAppearance) {
             finish.drawSurface(path)
             return

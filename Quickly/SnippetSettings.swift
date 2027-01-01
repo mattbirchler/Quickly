@@ -8,7 +8,7 @@ struct SnippetSettings: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
-            Text("Snippets").font(.instrument(size: 13, weight: .semibold)).padding(.leading, 2)
+            SectionTitle("Snippets")
             VStack(alignment: .leading, spacing: 11) {
                 ForEach($store.list) { $snippet in
                     row($snippet)

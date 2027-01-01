@@ -129,7 +129,7 @@ struct GuideSettings: View {
         .groupPanel()
         ForEach(groups, id: \.title) { group in
             VStack(alignment: .leading, spacing: 9) {
-                Text(group.title).font(.instrument(size: 13, weight: .semibold)).padding(.leading, 2)
+                SectionTitle(group.title)
                     .accessibilityAddTraits(.isHeader)
                 VStack(alignment: .leading, spacing: 11) {
                     ForEach(group.entries) { entry in

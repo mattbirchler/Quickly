@@ -270,8 +270,9 @@ struct SettingsView: View {
             .padding(.leading, 10).padding(.bottom, 12)
             ForEach(Page.groups, id: \.pages) { group in
                 if let title = group.title {
-                    Text(title).font(.instrument(size: 11, weight: .semibold)).foregroundStyle(QuicklyStyle.secondary)
-                        .padding(.leading, 10).padding(.top, 9).padding(.bottom, 1).accessibilityAddTraits(.isHeader)
+                    Text(title.uppercased()).font(.instrument(size: 10, weight: .semibold)).tracking(1.5).foregroundStyle(QuicklyStyle.secondary)
+                        .padding(.leading, 10).padding(.top, 11).padding(.bottom, 2)
+                        .accessibilityLabel(title).accessibilityAddTraits(.isHeader)
                 }
                 ForEach(group.pages, id: \.self) { sidebarRow($0) }
             }
@@ -288,7 +289,7 @@ struct SettingsView: View {
     private func sidebarRow(_ item: Page) -> some View {
         Button { page = item } label: {
             HStack(spacing: 9) {
-                Image(systemName: item.symbol).frame(width: 18)
+                Image(systemName: item.symbol).foregroundStyle(QuicklyStyle.accent).frame(width: 18)
                 Text(item.rawValue)
                 Spacer()
             }
@@ -296,7 +297,14 @@ struct SettingsView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(ActionStyle(kind: .row))
-        .background(QuicklyStyle.selection.opacity(item == page ? 1 : 0), in: RoundedRectangle(cornerRadius: 9))
+        .background {
+            // Dict's selected row: a small lit panel.
+            if item == page {
+                RoundedRectangle(cornerRadius: 9).fill(QuicklyStyle.selection)
+                    .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(QuicklyStyle.accent.opacity(0.42)))
+                    .shadow(color: QuicklyStyle.accent.opacity(0.18), radius: 6)
+            }
+        }
         .accessibilityAddTraits(item == page ? .isSelected : [])
     }
 
@@ -330,7 +338,7 @@ struct SettingsView: View {
 
     private func section<Content: View>(_ title: String, @ViewBuilder _ content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 9) {
-            Text(title).font(.instrument(size: 13, weight: .semibold)).padding(.leading, 2)
+            SectionTitle(title)
             VStack(alignment: .leading, spacing: 11, content: content).groupPanel()
         }
     }
