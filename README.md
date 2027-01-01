@@ -7,6 +7,7 @@ Press a global hotkey, type a few letters, and switch to an app. Build a panel v
 What works today:
 
 - **What It Does.** The first page of Settings lists every feature in plain words. Click an example to open Quickly with it typed. Nothing runs until you press Return. When you add a feature, add it to `GuideSettings.swift`.
+- **Typos.** When nothing matches, one swapped, extra or missing letter still finds the app: "chrmoe" is Chrome. "prefs" and "preferences" find System Settings.
 - **Launcher.** Apps, System Settings panes, folders like Downloads and Documents, web addresses, math, unit conversion, and files by name. Option-Space opens it. Veil uses an opaque surface in light and dark mode. A new prompt appears each time the launcher opens, with all 12 phrases shown before any repeat.
 - **Welcome.** A new install opens with the shortcut to try, Accessibility, opening at login and three examples. See it again with **Show Welcome** on the first page of Settings.
 - **Xcode's own tools.** Icon Composer, Instruments, FileMerge and the other apps inside Xcode open by name. With more than one Xcode installed, each Xcode is listed and the extra copies of its tools are labeled, such as "Icon Composer (Xcode-beta)".
@@ -54,7 +55,7 @@ To sign with your own team, put `DEVELOPMENT_TEAM` and `QUICKLY_BUNDLE_PREFIX` i
 
 Press **⌘K** or click the ⌘K button to see actions for the selected result. Type to filter, use ↑ and ↓ to select, and press Return. Escape or ⌘K takes you back to your original query.
 
-- Apps can be opened, quit when running, pinned, assigned a global shortcut, or revealed in Finder. Quit sends the app its normal quit request.
+- Apps can be opened, quit, hidden or force quit when running, pinned, assigned a global shortcut, or revealed in Finder. Quit sends the app its normal quit request. Force Quit doesn’t ask the app, so unsaved work is lost.
 - Skills can be run, reviewed, pinned, customized, assigned shortcuts, or opened in the library or editor. The same trust and input checks apply.
 - Files, web pages, events, emoji, answers, running panels, review cards, and Activity entries offer their own actions. With nothing selected, ⌘K shows Quickly commands.
 
