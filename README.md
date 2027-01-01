@@ -4,9 +4,9 @@
 
 # Quickly
 
-**Type what you want. Your Mac does it.**
+**The Mac launcher that does anything you can imagine**
 
-A fast, free launcher for the Mac. And when it can't do something yet, Claude Code can teach it.
+It's fast, it's free, and when it can't do something yet, Claude Code can teach it.
 
 <a href="https://github.com/mattbirchler/Quickly/releases/latest/download/Quickly.dmg"><img src="docs/images/download.png" alt="Download Quickly for Mac" width="300"></a>
 
