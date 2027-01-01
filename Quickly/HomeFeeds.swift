@@ -73,6 +73,7 @@ actor HomeFeeds {
             guard let path = section.browserFile else { return [] }
             return try HomeWebsite.recent(in: URL(fileURLWithPath: path)).map(Item.website)
         case .events:
+            if DebugCommands.forScreenshots { return Self.sampleEvents() }
             guard EKEventStore.authorizationStatus(for: .event) == .fullAccess else { throw CocoaError(.fileReadNoPermission) }
             let store = calendar ?? EKEventStore()
             calendar = store
@@ -85,6 +86,23 @@ actor HomeFeeds {
                     .event("\(event.calendarItemIdentifier)-\(event.startDate.timeIntervalSince1970)", Self.detail(event))
                 }
         default: return []
+        }
+    }
+
+    /// Made-up events for screenshots, so nobody's calendar ends up in one.
+    private static func sampleEvents() -> [Item] {
+        // Tomorrow from 9 in the morning, so the times always read like a workday.
+        let morning = Calendar.current.startOfDay(for: Date()).addingTimeInterval(33 * 3600)
+        let hour = morning
+        let plans: [(String, Double, Double, String)] = [
+            ("Design review", 0, 0.5, "Work"), ("Lunch with Sam", 3, 1, "Personal"), ("Record the podcast", 5, 1.5, "Work"),
+            ("Dentist", 7.5, 1, "Personal"), ("Team standup", 24, 0.25, "Work"), ("Flight to Chicago", 30, 2.5, "Travel"),
+        ]
+        return plans.enumerated().map { index, plan in
+            let start = hour.addingTimeInterval(plan.1 * 3600), end = start.addingTimeInterval(plan.2 * 3600)
+            let time = start.formatted(date: .abbreviated, time: .shortened)
+            return .event("sample-\(index)", HomeEvent(title: plan.0, time: time, calendar: plan.3, location: "", link: nil,
+                                                       start: start, end: end, isAllDay: false, meeting: nil))
         }
     }
 

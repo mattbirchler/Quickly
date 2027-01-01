@@ -16,6 +16,12 @@ enum DebugCommands {
 
     private(set) static var isInstalled = false
 
+    /// For screenshots to share: Home's Upcoming events shows made-up ones
+    /// and the timing line stays empty. Only a development build started
+    /// with both arguments does this.
+    nonisolated static let forScreenshots = CommandLine.arguments.contains("--debug-commands")
+        && CommandLine.arguments.contains("--screenshots")
+
     static func install(launcher: LauncherController) {
         isInstalled = true
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
