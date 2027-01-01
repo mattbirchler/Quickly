@@ -230,7 +230,8 @@ private let library = [
     }
 
     @Test func countsSlips() {
-        func slips(_ a: String, _ b: String) -> Int { SearchIndex.slips(Array(a.utf16), Array(b.utf16)[...], atMost: 3) }
+        var rows: [Int] = []
+        func slips(_ a: String, _ b: String) -> Int { SearchIndex.slips(Array(a.utf16), Array(b.utf16), from: 0, count: b.utf16.count, atMost: 3, rows: &rows) }
         #expect(slips("chrome", "chrome") == 0)
         #expect(slips("chrmoe", "chrome") == 1)
         #expect(slips("chrom", "chrome") == 1)

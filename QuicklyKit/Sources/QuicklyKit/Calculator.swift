@@ -30,12 +30,20 @@ public enum Calculator {
 
     // MARK: Everyday wording
 
+    nonisolated(unsafe) private static let moneySign = /[$£€](?=\d)/
+    nonisolated(unsafe) private static let offPattern = /(.+?)%\s+off\s+(?:of\s+)?(.+)/.ignoresCase()
+    nonisolated(unsafe) private static let basePattern = /(.+?)\s+(?:in|to|as)\s+(hex|hexadecimal|binary|bin|octal|oct|decimal|dec)/.ignoresCase()
+    nonisolated(unsafe) private static let amountPattern = /\s*(?:and\s+|,\s*)?(\d+(?:\.\d+)?)\s*('|"|[a-z]+)\s*/
+    nonisolated(unsafe) private static let wordPattern = /([a-z]+)\s*/
+
     /// "20% off 80", "half of 90" and "$20 + 15%", put the way the parser reads them.
     private static func everyday(_ text: String) -> String {
-        var text = text.replacing(/[$£€](?=\d)/, with: "")
-        if let match = text.wholeMatch(of: /(.+?)%\s+off\s+(?:of\s+)?(.+)/.ignoresCase()) {
+        var text = text
+        if text.contains(where: { "$£€".contains($0) }) { text = text.replacing(moneySign, with: "") }
+        if text.contains("%"), let match = text.wholeMatch(of: offPattern) {
             text = "(\(match.2)) - (\(match.1))%"
         }
+        guard text.first?.isLetter == true else { return text }
         for (words, factor) in [("half", "0.5"), ("a half", "0.5"), ("one half", "0.5"), ("a third", "(1/3)"), ("one third", "(1/3)"),
                                 ("two thirds", "(2/3)"), ("a quarter", "0.25"), ("one quarter", "0.25"), ("three quarters", "0.75"),
                                 ("double", "2"), ("twice", "2"), ("triple", "3")] {
@@ -51,7 +59,7 @@ public enum Calculator {
 
     /// "255 in hex", "0xff in binary", "0b1010 to decimal".
     private static func inBase(_ text: String) -> Answer? {
-        guard let match = text.wholeMatch(of: /(.+?)\s+(?:in|to|as)\s+(hex|hexadecimal|binary|bin|octal|oct|decimal|dec)/.ignoresCase()) else { return nil }
+        guard text.last?.isLetter == true, let match = text.wholeMatch(of: basePattern) else { return nil }
         var parser = Parser(String(match.1))
         guard let value = parser.parseAll(), value == value.rounded(), abs(value) <= 9_007_199_254_740_992 else { return nil }
         let whole = Int(value), sign = whole < 0 ? "-" : ""
@@ -72,11 +80,11 @@ public enum Calculator {
         var total = 0.0, parts = 0
         var rest = Substring(text)
         while !rest.isEmpty {
-            guard let match = rest.prefixMatch(of: /\s*(?:and\s+|,\s*)?(\d+(?:\.\d+)?)\s*('|"|[a-z]+)\s*/), let amount = Double(match.1) else { return nil }
+            guard let match = rest.prefixMatch(of: amountPattern), let amount = Double(match.1) else { return nil }
             rest = rest[match.range.upperBound...]
             var unit = Units.named(String(match.2))
             // "fl oz" and "sq ft" are two words.
-            if let second = rest.prefixMatch(of: /([a-z]+)\s*/), second.1 != "and", let longer = Units.named(match.2 + " " + second.1) {
+            if let second = rest.prefixMatch(of: wordPattern), second.1 != "and", let longer = Units.named(match.2 + " " + second.1) {
                 unit = longer
                 rest = rest[second.range.upperBound...]
             }
