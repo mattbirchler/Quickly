@@ -154,7 +154,8 @@ public struct QuicklyTheme: Codable, Equatable, Sendable {
 /// Saved variations are independent snapshots. Editing a preset or refining a
 /// generated theme leaves the earlier version available.
 public struct ThemeLibrary: Codable, Equatable, Sendable {
-    public private(set) var active = QuicklyTheme.silver
+    /// Ember for a new install. Anyone who has applied a theme keeps theirs.
+    public private(set) var active = QuicklyTheme.ember
     public private(set) var previous: QuicklyTheme?
     public private(set) var saved: [QuicklyTheme] = []
     public init() {}

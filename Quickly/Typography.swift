@@ -8,7 +8,7 @@ enum InstrumentSans {
     static let faces = ["InstrumentSans", "InstrumentSans-Italic"]
 
     static func register() {
-        for face in faces {
+        for face in faces + ["ChakraPetch-SemiBold"] {
             guard let url = Bundle.main.url(forResource: face, withExtension: "ttf") else { continue }
             CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
         }
@@ -34,6 +34,11 @@ extension NSFont {
 }
 
 extension Font {
+    /// Dict's label face, for small capitals: section titles and sidebar headings.
+    static func label(size: CGFloat) -> Font {
+        Font(NSFont(name: "ChakraPetch-SemiBold", size: size) ?? .instrument(ofSize: size, weight: .semibold))
+    }
+
     static func instrument(size: CGFloat, weight: NSFont.Weight = .regular) -> Font {
         Font(NSFont.instrument(ofSize: size, weight: weight))
     }

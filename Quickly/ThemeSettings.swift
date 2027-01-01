@@ -54,9 +54,9 @@ struct ThemeSettings: View {
                         Button("Undo") { editor.choose(previous); editor.apply() }
                             .help("Switch back to " + previous.name)
                     }
-                    if library.active != .silver {
-                        Button("Reset") { editor.choose(.silver); editor.apply() }
-                            .help("Restore Silver")
+                    if library.active != .ember {
+                        Button("Reset") { editor.choose(.ember); editor.apply() }
+                            .help("Restore Ember")
                     }
                 }
             }

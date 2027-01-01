@@ -21,7 +21,7 @@ import Testing
     @Test func presetsAreLocalAndMonochromeKeepsItsOriginalColors() {
         let library = ThemeLibrary()
         #expect(library.named("pine")?.name == "Pine")
-        #expect(library.active == .silver)
+        #expect(library.active == .ember)
         #expect(library.named("silver") == .silver)
         #expect(library.named("ICE") == .ice)
         #expect(library.named("Monochrome") == .monochrome)
@@ -122,8 +122,8 @@ import Testing
         var draft = library.active
         draft.font = .mono
         library.apply(draft)
-        #expect(library.active.name == "Silver 2")
-        #expect(library.previous == .silver)
+        #expect(library.active.name == "Ember 2")
+        #expect(library.previous == .ember)
         let custom = library.active
         library.remove(custom)
         #expect(library.active == custom)
@@ -131,7 +131,7 @@ import Testing
         library = try JSONDecoder().decode(ThemeLibrary.self, from: saved)
         #expect(library.active == custom)
         library.apply(try #require(library.previous))
-        #expect(library.active == .silver)
+        #expect(library.active == .ember)
         #expect(library.saved == [custom])
         library.remove(custom)
         #expect(library.previous == nil)
