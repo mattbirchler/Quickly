@@ -77,6 +77,8 @@ struct GuideSettings: View {
                 Entry(symbol: "switch.2", title: "Control your Mac",
                       detail: "Lock, sleep, restart, volume, music, Wi-Fi, dark mode, screenshots and more. Select one and press ⌘K to give it a shortcut.",
                       action: .type("volume 30")),
+                Entry(symbol: "macwindow.on.rectangle", title: "Switch to any window",
+                      detail: "Lists every app’s open windows. Add a word to narrow it down.", action: .type("windows")),
                 Entry(symbol: "square.stack.3d.up", title: "Run an Apple Shortcut",
                       detail: "Type a shortcut’s name and press Return. It runs in the background.",
                       action: .button("Open Shortcuts") { NSWorkspace.shared.open(URL(fileURLWithPath: AppleShortcuts.appPath)) }),

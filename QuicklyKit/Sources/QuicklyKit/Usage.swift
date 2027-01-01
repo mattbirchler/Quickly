@@ -18,6 +18,8 @@ public enum Metric: String, CaseIterable, Codable, Sendable {
     case fileOpened
     case websiteOpened
     case quicklinkOpened
+    case windowSwitched
+    case linkFollowed
     case spotlightSearch
     case eventOpened
     case meetingJoined
@@ -50,8 +52,8 @@ public enum Metric: String, CaseIterable, Codable, Sendable {
 
     public var group: Group {
         switch self {
-        case .launcherOpened, .emojiPickerOpened, .clipboardOpened, .actionMenuOpened, .searchMiss, .exampleTried: .launcher
-        case .appOpened, .settingsPaneOpened, .fileOpened, .websiteOpened, .quicklinkOpened, .spotlightSearch, .eventOpened, .meetingJoined: .opened
+        case .launcherOpened, .emojiPickerOpened, .clipboardOpened, .actionMenuOpened, .searchMiss, .exampleTried, .linkFollowed: .launcher
+        case .appOpened, .settingsPaneOpened, .fileOpened, .websiteOpened, .quicklinkOpened, .windowSwitched, .spotlightSearch, .eventOpened, .meetingJoined: .opened
         case .calculation, .emojiPicked, .clipPasted, .textEdited, .dictation, .terminalCommand, .themeApplied, .macCommand, .windowMoved, .menuCommand, .shortcutRun, .snippetPasted: .tools
         case .skillRun, .skillRequested, .skillSaved, .claudeAsked, .apiQuestion: .skills
         }
@@ -71,6 +73,8 @@ public enum Metric: String, CaseIterable, Codable, Sendable {
         case .fileOpened: "Files opened"
         case .websiteOpened: "Web pages and searches"
         case .quicklinkOpened: "Quicklinks opened"
+        case .windowSwitched: "Windows switched to"
+        case .linkFollowed: "quickly:// links followed"
         case .shortcutRun: "Shortcuts run"
         case .snippetPasted: "Snippets pasted"
         case .spotlightSearch: "Spotlight searches"
@@ -119,7 +123,7 @@ public enum Metric: String, CaseIterable, Codable, Sendable {
 
     public var isAction: Bool {
         switch self {
-        case .launcherOpened, .emojiPickerOpened, .clipboardOpened, .actionMenuOpened, .searchMiss, .exampleTried: false
+        case .launcherOpened, .emojiPickerOpened, .clipboardOpened, .actionMenuOpened, .searchMiss, .exampleTried, .linkFollowed: false
         default: true
         }
     }

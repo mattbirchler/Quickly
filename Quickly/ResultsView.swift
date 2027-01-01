@@ -47,6 +47,8 @@ struct LauncherRow {
         case editText(String)
         /// Choose a command from the menus of the app in front.
         case menu(MenuCommand)
+        /// Bring another app's window forward: its place in the window list.
+        case window(Int)
         /// Open the clipboard history.
         case clipboard
         /// Open the usage reports.

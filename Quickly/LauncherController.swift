@@ -53,6 +53,9 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
     private var selection: TextSelection?
     private var showsEdit = false
     private let menus = MenuReader()
+    private let windows = WindowList()
+    /// True while the list of open windows is what's showing.
+    private var usesWindows = false
     /// True while what's typed is also being looked for in the front app's menus.
     private var usesMenus = false
     private let editor = TextEditView()
@@ -330,6 +333,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         editor.isHidden = true
         content.addSubview(editor)
         menus.onRead = { [weak self] in self?.menusArrived() }
+        windows.onRead = { [weak self] in self?.windowsArrived() }
         content.addSubview(footer)
         layoutContent(listHeight: 0)
     }
@@ -427,6 +431,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         endEdit()
         selection = nil
         menus.reset()
+        windows.reset()
         if mode == .launcher {
             readSelection()
             AgendaStore.shared.reset()
@@ -1179,6 +1184,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         prompt.isHidden = !query.isEmpty
         senses = false
         usesMenus = false
+        usesWindows = false
         mentionLength = 0
         defer { refreshField() }
         // While an edit is showing, what's typed is the next change to make.
@@ -1216,6 +1222,9 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         if case .named(_, _, let length) = mention { mentionLength = length }
         if mode == .launcher, terminal == nil, mention == nil, trimmed.hasPrefix("/") {
             rows = fileRows(String(trimmed.dropFirst()).trimmingCharacters(in: .whitespaces))
+        } else if mode == .launcher, terminal == nil, mention == nil, let wanted = OpenWindow.query(trimmed) {
+            files.stop()
+            rows = windowRows(wanted)
         } else if mode == .launcher, terminal == nil, mention == nil, trimmed.hasPrefix(">") {
             files.stop()
             rows = menuRows(String(trimmed.dropFirst()).trimmingCharacters(in: .whitespaces))
@@ -1837,6 +1846,14 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             editedFrom = query
             edit(request)
             return
+        case .window(let id):
+            hideNow()
+            if windows.show(id) {
+                Usage.record(.windowSwitched)
+            } else {
+                ToastCenter.shared.show(Toast(symbol: "macwindow", title: "That window is gone", duration: 3))
+            }
+            return
         case .menu(let command):
             guard let app = menus.app else { return }
             hideNow()
@@ -2152,6 +2169,37 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
     /// command never slides under a Return that was meant for something else.
     private func menusArrived() {
         guard isVisible, usesMenus, !showsEdit, !voice.active, mode == .launcher, watching == nil else { return }
+        keptSelection = results.selectedRow
+        update(query: field.stringValue)
+        keptSelection = nil
+    }
+
+    // MARK: Windows
+
+    /// "windows" lists every app's open windows. Words after it narrow the list.
+    private func windowRows(_ text: String) -> [LauncherRow] {
+        func note(_ title: String) -> [LauncherRow] { [LauncherRow(icon: .symbol("macwindow.on.rectangle"), title: title, action: .note)] }
+        guard Paster.isAllowed else {
+            return [LauncherRow(icon: .symbol("macwindow.on.rectangle"), title: "Allow Accessibility to list windows", detail: "Health Check", action: .health)]
+        }
+        usesWindows = true
+        windows.prepare()
+        let found = OpenWindow.search(text, in: windows.windows, limit: Self.maxRows)
+        if found.isEmpty {
+            return note(!windows.isDone ? "Looking for windows…" : text.isEmpty ? "No windows are open" : "No window matches")
+        }
+        return found.map { window in
+            LauncherRow(icon: windows.iconPath(for: window.id).map { .file($0) } ?? .symbol("macwindow"),
+                        title: window.title.shortened(to: 70),
+                        detail: window.isMinimized ? window.app + ", minimized" : window.title == window.app ? "Window" : window.app,
+                        action: .window(window.id))
+        }
+    }
+
+    /// More apps have answered. The selection stays on the row it was on.
+    private func windowsArrived() {
+        guard isVisible, usesWindows, !showsEdit, !voice.active, mode == .launcher, watching == nil,
+              OpenWindow.query(field.stringValue.trimmingCharacters(in: .whitespaces)) != nil else { return }
         keptSelection = results.selectedRow
         update(query: field.stringValue)
         keptSelection = nil

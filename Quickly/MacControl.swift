@@ -44,6 +44,7 @@ final class MacControl {
         case .hideOthers: hideOthers()
         case .ejectAll: ejectAll()
         case .quitAll: quitAll()
+        case .switchWindows: (NSApp.delegate as? AppDelegate)?.follow(.windows(""), counted: false)
         case .playPause: mediaKey(16)
         case .nextTrack: mediaKey(17)
         case .previousTrack: mediaKey(18)
