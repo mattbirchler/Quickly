@@ -209,3 +209,33 @@ private let library = [
         #expect(panes.contains { $0.title == "Displays" })
     }
 }
+
+@Suite struct TypoTests {
+    @Test func oneSlipStillFindsTheApp() {
+        let apps = index(library + ["Google Chrome"])
+        for (typed, title) in [("chrmoe", "Google Chrome"), ("xocde", "Xcode"), ("notse", "Notes"), ("safarii", "Safari"), ("sfaari", "Safari"),
+                               ("termnal", "Terminal"), ("calculater", "Calculator"), ("mesages", "Messages")] {
+            #expect(apps.search(typed).first?.item.title == title, "\(typed)")
+        }
+    }
+
+    @Test func nonsenseStillFindsNothing() {
+        let apps = index(library)
+        for typed in ["zzzz", "qwerty", "saxxxx", "xyz", "nots!", "terminator 2"] { #expect(apps.search(typed).isEmpty, "\(typed)") }
+    }
+
+    @Test func typosNeverOutrankARealMatch() {
+        #expect(index(library).search("note").first?.item.title == "Notes")
+        #expect(index(["Notes", "Noets"]).search("noets").first?.item.title == "Noets")
+    }
+
+    @Test func countsSlips() {
+        func slips(_ a: String, _ b: String) -> Int { SearchIndex.slips(Array(a.utf16), Array(b.utf16)[...], atMost: 3) }
+        #expect(slips("chrome", "chrome") == 0)
+        #expect(slips("chrmoe", "chrome") == 1)
+        #expect(slips("chrom", "chrome") == 1)
+        #expect(slips("chroome", "chrome") == 1)
+        #expect(slips("crhmoe", "chrome") == 2)
+        #expect(slips("abcdef", "uvwxyz") == 4)
+    }
+}

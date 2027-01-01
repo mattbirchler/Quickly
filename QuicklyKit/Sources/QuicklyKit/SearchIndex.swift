@@ -85,6 +85,13 @@ public final class SearchIndex {
             folded.removeAll { $0 == 0x20 }
             rank(folded)
         }
+        var isTypo = false
+        if scored.isEmpty {
+            // Nothing has these letters in this order. Maybe two were swapped, or one is extra or missing.
+            folded = FuzzyMatcher.fold(trimmed)
+            rankTypos(folded)
+            isTypo = true
+        }
         guard !scored.isEmpty else { return [] }
 
         for i in scored.indices {
@@ -96,7 +103,7 @@ public final class SearchIndex {
         }
         return scored.prefix(limit).map { candidate in
             let entry = entries[candidate.index]
-            let matches = candidate.onTitle ? (matcher.positions(folded, in: entry.title) ?? []) : []
+            let matches = candidate.onTitle && !isTypo ? (matcher.positions(folded, in: entry.title) ?? []) : []
             return SearchHit(item: entry.item, score: candidate.score, titleMatches: matches)
         }
     }
@@ -122,6 +129,47 @@ public final class SearchIndex {
             }
             if best >= floor { scored.append((index, best, onTitle)) }
         }
+    }
+
+    /// One slip for a short word, two for a long one. Names are compared from
+    /// the start of each of their words, and the first letter has to be right.
+    private func rankTypos(_ query: [UInt16]) {
+        scored.removeAll(keepingCapacity: true)
+        let m = query.count
+        guard m >= 4, m <= 24 else { return }
+        let allowed = m >= 8 ? 2 : 1
+        for (index, entry) in entries.enumerated() {
+            var best = Int.max
+            for key in [entry.title] + entry.aliases {
+                let units = key.units
+                for start in units.indices where units[start] == query[0] && (start == 0 || units[start - 1] == 0x20) {
+                    for length in (m - 1)...(m + 1) where start + length <= units.count {
+                        best = min(best, Self.slips(query, units[start..<(start + length)], atMost: allowed))
+                    }
+                }
+            }
+            if best <= allowed { scored.append((index, 8 * m - 20 * best, false)) }
+        }
+    }
+
+    /// How many letters are wrong, extra, missing or swapped with a
+    /// neighbor. Anything over `atMost` comes back as `atMost + 1`.
+    static func slips(_ a: [UInt16], _ b: ArraySlice<UInt16>, atMost: Int) -> Int {
+        let b = Array(b)
+        if abs(a.count - b.count) > atMost { return atMost + 1 }
+        var twoBack = [Int](repeating: 0, count: b.count + 1)
+        var previous = Array(0...b.count)
+        var row = twoBack
+        for i in 1...max(1, a.count) where !a.isEmpty {
+            row[0] = i
+            for j in 1...max(1, b.count) where !b.isEmpty {
+                let cost = a[i - 1] == b[j - 1] ? 0 : 1
+                row[j] = min(previous[j] + 1, row[j - 1] + 1, previous[j - 1] + cost)
+                if i > 1, j > 1, a[i - 1] == b[j - 2], a[i - 2] == b[j - 1] { row[j] = min(row[j], twoBack[j - 2] + 1) }
+            }
+            (twoBack, previous, row) = (previous, row, twoBack)
+        }
+        return min(previous[b.count], atMost + 1)
     }
 
     /// Favors matches that cover more of the name: "notes" should pick Notes
