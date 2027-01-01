@@ -19,15 +19,73 @@ public enum Calculator {
         // Cheap rejection first: almost everything typed is an app name.
         guard text.count <= 200, text.unicodeScalars.contains(where: { digits.contains($0) || $0 == "π" })
                 || text.lowercased().contains("pi") else { return nil }
+        if let based = inBase(text) { return based }
         if let conversion = convert(text) { return conversion }
-        var parser = Parser(text)
+        var parser = Parser(everyday(text))
         guard let value = parser.parseAll(), parser.sawOperation, value.isFinite else { return nil }
         return Answer(display: format(value, grouping: true), copyable: format(value, grouping: false))
     }
 
     private static let digits = CharacterSet(charactersIn: "0123456789")
 
+    // MARK: Everyday wording
+
+    /// "20% off 80", "half of 90" and "$20 + 15%", put the way the parser reads them.
+    private static func everyday(_ text: String) -> String {
+        var text = text.replacing(/[$£€](?=\d)/, with: "")
+        if let match = text.wholeMatch(of: /(.+?)%\s+off\s+(?:of\s+)?(.+)/.ignoresCase()) {
+            text = "(\(match.2)) - (\(match.1))%"
+        }
+        for (words, factor) in [("half", "0.5"), ("a half", "0.5"), ("one half", "0.5"), ("a third", "(1/3)"), ("one third", "(1/3)"),
+                                ("two thirds", "(2/3)"), ("a quarter", "0.25"), ("one quarter", "0.25"), ("three quarters", "0.75"),
+                                ("double", "2"), ("twice", "2"), ("triple", "3")] {
+            let lower = text.lowercased()
+            for start in [words + " of ", words + " "] where lower.hasPrefix(start) && (start.hasSuffix("of ") || ["double", "twice", "triple"].contains(words)) {
+                return factor + " * (" + text.dropFirst(start.count) + ")"
+            }
+        }
+        return text
+    }
+
+    // MARK: Other bases
+
+    /// "255 in hex", "0xff in binary", "0b1010 to decimal".
+    private static func inBase(_ text: String) -> Answer? {
+        guard let match = text.wholeMatch(of: /(.+?)\s+(?:in|to|as)\s+(hex|hexadecimal|binary|bin|octal|oct|decimal|dec)/.ignoresCase()) else { return nil }
+        var parser = Parser(String(match.1))
+        guard let value = parser.parseAll(), value == value.rounded(), abs(value) <= 9_007_199_254_740_992 else { return nil }
+        let whole = Int(value), sign = whole < 0 ? "-" : ""
+        let result: String
+        switch match.2.lowercased().prefix(3) {
+        case "hex": result = sign + "0x" + String(whole.magnitude, radix: 16, uppercase: true)
+        case "bin": result = sign + "0b" + String(whole.magnitude, radix: 2)
+        case "oct": result = sign + "0o" + String(whole.magnitude, radix: 8)
+        default: return Answer(display: format(value, grouping: true), copyable: format(value, grouping: false))
+        }
+        return Answer(display: result, copyable: result)
+    }
+
     // MARK: Units
+
+    /// "5 feet 10 inches", "5'10\"", "2 hours 30 minutes": amounts of one kind, added up in its base unit.
+    private static func compound(_ text: String, kind: UnitDefinition.Kind) -> Double? {
+        var total = 0.0, parts = 0
+        var rest = Substring(text)
+        while !rest.isEmpty {
+            guard let match = rest.prefixMatch(of: /\s*(?:and\s+|,\s*)?(\d+(?:\.\d+)?)\s*('|"|[a-z]+)\s*/), let amount = Double(match.1) else { return nil }
+            rest = rest[match.range.upperBound...]
+            var unit = Units.named(String(match.2))
+            // "fl oz" and "sq ft" are two words.
+            if let second = rest.prefixMatch(of: /([a-z]+)\s*/), second.1 != "and", let longer = Units.named(match.2 + " " + second.1) {
+                unit = longer
+                rest = rest[second.range.upperBound...]
+            }
+            guard let unit, unit.kind == kind, unit.offset == 0 else { return nil }
+            total += unit.toBase(amount)
+            parts += 1
+        }
+        return parts >= 2 ? total : nil
+    }
 
     private static func convert(_ text: String) -> Answer? {
         let lower = text.lowercased()
@@ -43,6 +101,11 @@ public enum Calculator {
         guard let target = Units.named(targetName) else { return nil }
         let left = String(lower[..<split.lowerBound]).trimmingCharacters(in: .whitespaces)
 
+        if let base = compound(left, kind: target.kind) {
+            let value = target.fromBase(base)
+            return Answer(display: format(value, grouping: true, significant: 6) + " " + target.symbol,
+                          copyable: format(value, grouping: false, significant: 6))
+        }
         // The left side is a number (or math) followed by a unit: try the
         // longest unit name the text ends with first.
         var index = left.startIndex
@@ -128,6 +191,21 @@ private struct Parser {
             let c = characters[i]
             if c == " " || c == "\u{a0}" {
                 i += 1
+            } else if c == "0", i + 2 < characters.count, "xXbB".contains(characters[i + 1]), characters[i + 2].isHexDigit {
+                // 0xFF and 0b1010. Worth an answer on their own: the point is to see the number.
+                let radix = "xX".contains(characters[i + 1]) ? 16 : 2
+                var literal = ""
+                i += 2
+                while i < characters.count, characters[i].isLetter || characters[i].isNumber {
+                    literal.append(characters[i])
+                    i += 1
+                }
+                guard literal.count <= 13, let number = Int(literal, radix: radix) else {
+                    valid = false
+                    return
+                }
+                tokens.append(.number(Double(number)))
+                sawOperation = true
             } else if c.isASCII, c.isNumber || (c == "." && i + 1 < characters.count && characters[i + 1].isNumber) {
                 var literal = ""
                 while i < characters.count {
@@ -143,6 +221,18 @@ private struct Parser {
                     }
                     i += 1
                 }
+                // 1e6 and 2.5e-3, when nothing but the exponent follows the e.
+                if i + 1 < characters.count, "eE".contains(characters[i]) {
+                    var j = i + 1
+                    if j < characters.count, "+-".contains(characters[j]) { j += 1 }
+                    let start = j
+                    while j < characters.count, characters[j].isASCII, characters[j].isNumber { j += 1 }
+                    if j > start, j - start <= 3, j == characters.count || !characters[j].isLetter {
+                        literal += String(characters[i..<j])
+                        i = j
+                        sawOperation = true
+                    }
+                }
                 guard let number = Double(literal) else {
                     valid = false
                     return
@@ -155,7 +245,7 @@ private struct Parser {
                     i += 1
                 }
                 tokens.append(.word(word.lowercased()))
-            } else if "+-*/^%()×÷−".contains(c) {
+            } else if "+-*/^%()×÷−!".contains(c) {
                 tokens.append(.symbol(c == "×" ? "*" : c == "÷" ? "/" : c == "−" ? "-" : c))
                 i += 1
             } else {
@@ -202,7 +292,8 @@ private struct Parser {
                 op = "*"
             } else if take("/") {
                 op = "/"
-            } else if take(word: "mod") {
+            } else if take(word: "mod") || take("%") {
+                // A percent sign with a number after it is a remainder: postfix() left it here.
                 op = "m"
             } else {
                 break
@@ -246,12 +337,28 @@ private struct Parser {
 
     private mutating func postfix() -> Operand? {
         guard var operand = primary() else { return nil }
-        if take("%") {
+        while take("!") {
+            // Past 170 the answer doesn't fit in a Double.
+            guard !operand.isPercent, operand.value >= 0, operand.value <= 170, operand.value == operand.value.rounded() else { return nil }
+            sawOperation = true
+            operand.value = (1...max(1, Int(operand.value))).reduce(1.0) { $0 * Double($1) }
+        }
+        if current == .symbol("%"), !nextStartsAnOperand {
+            position += 1
             guard !operand.isPercent else { return nil }
             sawOperation = true
             operand.isPercent = true
         }
         return operand
+    }
+
+    /// True in "17 % 5", where the sign is between two numbers.
+    private var nextStartsAnOperand: Bool {
+        guard position + 1 < tokens.count else { return false }
+        switch tokens[position + 1] {
+        case .number, .symbol("("): return true
+        default: return false
+        }
     }
 
     private static let functions: [String: @Sendable (Double) -> Double] = [

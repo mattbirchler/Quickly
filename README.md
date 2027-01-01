@@ -98,6 +98,8 @@ Matching is in `MenuCommand` in QuicklyKit. `MenuReader` reads and presses.
 
 ## Quick answers
 
+- **Math.** The usual operators, percentages ("200 + 15%", "20% off 80"), "half of 90", factorials ("10!"), remainders ("17 % 5"), scientific notation ("1e6"), and hex and binary ("0xff", "255 in hex", "10 to binary").
+- **Units.** "5 km in mi", "72 f in c", and amounts in two units at once: "5 feet 10 inches in cm", "5'10\" in cm", "2 hours 30 minutes in minutes".
 - **Time zones.** "time in tokyo", "3pm est to pst". "3pm London" is 3 PM there. "3pm in London" converts 3 PM here.
 - **Dates.** "days until march 1", "weeks since june 3", "45 days from today", "what day is july 4".
 - **Currency.** "20 usd in eur", "$20 in yen", or "20 eur" for your own currency. Rates are the European Central Bank's daily ones, from [frankfurter.dev](https://frankfurter.dev). Quickly fetches the whole table the first time you type a conversion, then at most twice a day, so the amounts and currencies you type never leave this Mac.
