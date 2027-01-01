@@ -43,6 +43,7 @@ final class MacControl {
         case .showDesktop: showDesktop()
         case .hideOthers: hideOthers()
         case .ejectAll: ejectAll()
+        case .quitAll: quitAll()
         case .playPause: mediaKey(16)
         case .nextTrack: mediaKey(17)
         case .previousTrack: mediaKey(18)
@@ -164,6 +165,16 @@ final class MacControl {
         process.executableURL = URL(fileURLWithPath: "/System/Applications/Mission Control.app/Contents/MacOS/Mission Control")
         process.arguments = ["1"]
         do { try process.run() } catch { say("Couldn’t show the desktop", symbol: "exclamationmark.triangle") }
+    }
+
+    private func quitAll() {
+        let apps = NSWorkspace.shared.runningApplications.filter {
+            $0.activationPolicy == .regular && $0.processIdentifier != getpid() && $0.bundleIdentifier != "com.apple.finder"
+        }
+        guard !apps.isEmpty else { return say("Nothing else is open", symbol: "xmark.rectangle.stack") }
+        // The same request ⌘Q sends, so an app with unsaved work still asks.
+        let asked = apps.filter { $0.terminate() }.count
+        say(asked == 1 ? "Asked 1 app to quit" : "Asked \(asked) apps to quit", symbol: "xmark.rectangle.stack")
     }
 
     private func hideOthers() {

@@ -14,7 +14,7 @@ What works today:
 - **Welcome.** A new install opens with the shortcut to try, Accessibility, opening at login and three examples. See it again with **Show Welcome** on the first page of Settings.
 - **Xcode's own tools.** Icon Composer, Instruments, FileMerge and the other apps inside Xcode open by name. With more than one Xcode installed, each Xcode is listed and the extra copies of its tools are labeled, such as "Icon Composer (Xcode-beta)".
 - **Mac commands.** Lock, sleep, restart, shut down, log out, empty the Trash, eject disks, volume, play and pause, Wi-Fi, dark mode, keep awake, screenshots, show the desktop, hide other apps, and quitting or force quitting an app, with no skill or Claude involved.
-- **Windows.** Move the front window to a half, third, two thirds or quarter of the screen, maximize it, center it, send it to the next or previous display, make it full screen or minimize it.
+- **Windows.** Move the front window to a half, third, two thirds or quarter of the screen, maximize it, center it, send it to the next or previous display, make it full screen or minimize it. "restore window" puts it back where it was before Quickly moved it.
 - **Quick answers.** Math, units, time zones, dates and currency.
 - **Your day.** Type `today`, `tomorrow`, `this week` or `next meeting`. Return joins a call that's about to start.
 - **Launcher history.** Press ↑ on the first result or an empty launcher to recall an earlier entry. Keep pressing ↑ for older entries, or ↓ for newer ones and your original draft. Edit the text or press Return to use it. Quickly keeps the last 50 distinct submissions on this Mac. Clear history or turn it off in **Settings → General → Launcher history**.
@@ -69,6 +69,7 @@ Type what you want: "lock", "volume 30", "turn off wifi", "keep my mac awake for
 
 - Quickly only claims a request when a command does all of it. "Sleep in 20 minutes" still goes to a skill, and your own skill comes first when it understands the words.
 - Restart, shut down and log out show the same dialog the Apple menu does, so there’s a minute to cancel. "restart" on its own is still **Restart Quickly**, with **Restart Mac** under it. "restart my mac" picks the Mac.
+- "quit all" asks every open app except Finder to quit, the way ⌘Q does, so an app with unsaved work still asks.
 - "force quit safari" or "kill safari" ends an app without asking it. Play, pause and next press the keyboard’s media keys, which needs Accessibility.
 - Emptying the Trash always asks first. Keeping the Mac awake shows on Home until it ends, and stops when Quickly quits.
 - Windows need Accessibility. Screenshots need Screen Recording and go where ⇧⌘3 saves them. Dark mode and the Trash ask for Automation the first time.

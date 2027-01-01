@@ -13,6 +13,8 @@ public enum WindowMove: String, CaseIterable, Sendable {
     case topLeft = "top-left", topRight = "top-right", bottomLeft = "bottom-left", bottomRight = "bottom-right"
     case previousDisplay = "previous-display"
     case fullScreen = "full-screen", minimize
+    /// Back to where the window was before Quickly first moved it.
+    case restore
 
     public var title: String {
         switch self {
@@ -35,6 +37,7 @@ public enum WindowMove: String, CaseIterable, Sendable {
         case .previousDisplay: "Window to Previous Display"
         case .fullScreen: "Full Screen On or Off"
         case .minimize: "Minimize Window"
+        case .restore: "Restore Window"
         }
     }
 
@@ -58,6 +61,7 @@ public enum WindowMove: String, CaseIterable, Sendable {
         case .bottomRight: "rectangle.inset.bottomright.filled"
         case .fullScreen: "arrow.up.left.and.arrow.down.right"
         case .minimize: "minus.rectangle"
+        case .restore: "arrow.uturn.backward"
         }
     }
 
@@ -83,6 +87,7 @@ public enum WindowMove: String, CaseIterable, Sendable {
         case .bottomRight: Self.part("bottom right", also: ["bottom right quarter", "bottom right corner"])
         case .fullScreen: ["full screen", "fullscreen", "toggle full screen", "enter full screen", "exit full screen", "leave full screen"]
         case .minimize: ["minimize", "minimize window", "minimise", "minimise window"]
+        case .restore: ["restore window", "restore", "put window back", "undo window move", "window back", "original size"]
         }
     }
 
@@ -129,7 +134,7 @@ public enum WindowMove: String, CaseIterable, Sendable {
         case .bottomLeft: return CGRect(x: area.minX, y: area.minY + half.height, width: half.width, height: area.height - half.height)
         case .bottomRight:
             return CGRect(x: area.minX + half.width, y: area.minY + half.height, width: area.width - half.width, height: area.height - half.height)
-        case .fullScreen, .minimize: return nil
+        case .fullScreen, .minimize, .restore: return nil
         case .nextDisplay, .previousDisplay:
             guard screens.count > 1 else { return nil }
             // The same share of the next display, so a left half stays a left half.

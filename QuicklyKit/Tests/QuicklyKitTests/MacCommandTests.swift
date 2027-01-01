@@ -19,7 +19,7 @@ struct MacCommandTests {
             ("restart my mac", .restart), ("shut down", .shutDown), ("shutdown the computer", .shutDown), ("log out", .logOut),
             ("turn off the display", .sleepDisplay), ("screensaver", .screenSaver), ("show desktop", .showDesktop),
             ("hide others", .hideOthers), ("eject all", .ejectAll), ("eject", .ejectAll), ("pause", .playPause),
-            ("next track", .nextTrack), ("previous song", .previousTrack),
+            ("quit all", .quitAll), ("quit all apps", .quitAll), ("restore window", .window(.restore)), ("next track", .nextTrack), ("previous song", .previousTrack),
         ]
         for (query, command) in cases { #expect(exact(query) == command, "\(query)") }
     }
