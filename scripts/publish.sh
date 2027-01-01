@@ -109,14 +109,19 @@ fi
 
 # The zip goes up before either feed points at it, so nothing ever points
 # at a missing download. The version commit and its tag are pushed first;
-# the feed's change isn't committed yet, so GitHub still has the old one. A copy named plain Quickly.zip
-# gives every release the same download address:
-# https://github.com/$REPO/releases/latest/download/Quickly.zip
+# the feed's change isn't committed yet, so GitHub still has the old one.
+# Copies named plain Quickly.dmg and Quickly.zip give every release the
+# same download address:
+# https://github.com/$REPO/releases/latest/download/Quickly.dmg
+DMG="${ZIP%.zip}.dmg"
+[[ -f "$DMG" ]] || fail "No disk image next to the zip."
 LATEST="$WORK/Quickly.zip"
+LATEST_DMG="$WORK/Quickly.dmg"
 cp "$ZIP" "$LATEST"
+cp "$DMG" "$LATEST_DMG"
 git tag "$TAG"
 git push -q origin main "$TAG"
-gh release create "$TAG" "$ZIP" "$LATEST" --repo "$REPO" --title "Quickly $VERSION (build $BUILD)" --notes-file "$NOTES"
+gh release create "$TAG" "$DMG" "$LATEST_DMG" "$ZIP" "$LATEST" --repo "$REPO" --title "Quickly $VERSION (build $BUILD)" --notes-file "$NOTES"
 git commit -q -m "release: $VERSION build $BUILD" -- "$FEED"
 git push -q origin main
 if [[ -n "$LEGACY_FEED" ]]; then

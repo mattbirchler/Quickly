@@ -13,3 +13,4 @@ Config/Local.xcconfig
 Quickly/Info.plist
 vendor/
 fastlane/.env
+scripts/dmg/background.png
