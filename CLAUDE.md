@@ -1,6 +1,6 @@
 # Quickly
 
-A keyboard-first Mac launcher. See README.md for what it does and how it's laid out.
+A keyboard-first Mac launcher. See docs/guide.md for what it does and docs/development.md for how it's built and laid out. README.md is the public front page: it's for people deciding whether to download it, so keep developer notes out of it.
 
 - `make build` builds the app, `make test` runs QuicklyKit's unit tests, `make bench` checks the speed budget.
 - `make run` and `make bench` quit any running Quickly first, including the installed one. To try a build beside it, use `open -n build/Build/Products/Debug/Quickly.app --args --debug-commands`.
