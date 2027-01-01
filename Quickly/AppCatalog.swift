@@ -19,6 +19,10 @@ final class AppCatalog {
     private var datesAdded: [String: Date] = [:]
     private var panes: [SearchItem] = []
     private var activationObserver: NSObjectProtocol?
+    /// Apps, panes and folders, as last scanned. Shortcuts and quicklinks are added to these.
+    private var scanned: [SearchItem] = []
+    private var shortcuts: [SearchItem] = []
+    private var shortcutsRead: TimeInterval = 0
 
     init(supportFolder: URL) {
         frecencyFile = FrecencyFile(url: supportFolder.appendingPathComponent("frecency.json"))
@@ -26,6 +30,8 @@ final class AppCatalog {
         observeRunningApps()
         reload(includingPanes: true)
         watchAppFolders()
+        FallbackStore.shared.onChange = { [weak self] in self?.rebuildIndex() }
+        refreshShortcuts()
     }
 
     // MARK: Searching
@@ -33,8 +39,8 @@ final class AppCatalog {
     func search(_ query: String, limit: Int) -> [SearchHit] {
         let boost = frecency.booster(query: query)
         return index.search(query, limit: limit) { [self] item in
-            // Switching to something already open is the common case.
-            boost(item.id) + (isRunning(item) ? 6 : 0)
+            // Switching to something already open is the common case. A shortcut that shares an app's name comes after it.
+            boost(item.id) + (isRunning(item) ? 6 : 0) - (item.kind == .shortcut ? 6 : 0)
         }
     }
 
@@ -78,8 +84,10 @@ final class AppCatalog {
                 configuration.createsNewApplicationInstance = true
             }
             NSWorkspace.shared.openApplication(at: item.url, configuration: configuration)
-        case .settingsPane, .folder:
+        case .settingsPane, .folder, .link:
             NSWorkspace.shared.open(item.url)
+        case .shortcut:
+            run(shortcut: item.title)
         }
         frecency.recordPick(item.id, query: query)
         switch item.kind {
@@ -87,6 +95,8 @@ final class AppCatalog {
         case .settingsPane: Usage.record(.settingsPaneOpened, item: item.title)
         // A folder is a file to Usage: the same count Search Files adds to.
         case .folder: Usage.record(.fileOpened)
+        case .link: Usage.record(.quicklinkOpened)
+        case .shortcut: Usage.record(.shortcutRun, item: item.title)
         }
         frecencyFile.save(frecency)
         if item.kind == .app { HomeStore.shared.rank(history: frecency, dates: datesAdded) }
@@ -131,9 +141,63 @@ final class AppCatalog {
                 self.sharedIDs = Set(shared.keys)
                 ItemShortcuts.shared.syncApps(apps)
                 HomeStore.shared.setApps(apps, history: self.frecency, dates: dates)
-                let items = apps + panes + CommonFolders.scan()
-                if items != self.index.items { self.index.replace(with: items) }
-                IconCache.shared.warm(items.compactMap(\.iconPath))
+                self.scanned = apps + panes + CommonFolders.scan()
+                self.rebuildIndex()
+            }
+        }
+    }
+
+    private func rebuildIndex() {
+        let items = scanned + shortcuts + FallbackStore.shared.quicklinks
+        if items != index.items { index.replace(with: items) }
+        IconCache.shared.warm(Array(Set(items.compactMap(\.iconPath))))
+    }
+
+    // MARK: Apple Shortcuts
+
+    /// Reads the list again, in the background, when it's a few minutes old. Called as the launcher opens.
+    func refreshShortcuts() {
+        let now = CACurrentMediaTime()
+        guard shortcutsRead == 0 || now - shortcutsRead > 300 else { return }
+        shortcutsRead = now
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let process = Process(), output = Pipe()
+            process.executableURL = URL(fileURLWithPath: AppleShortcuts.tool)
+            process.arguments = ["list"]
+            process.standardOutput = output
+            process.standardError = FileHandle.nullDevice
+            guard (try? process.run()) != nil else { return }
+            let printed = output.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
+            guard process.terminationStatus == 0 else { return }
+            let found = AppleShortcuts.items(from: String(decoding: printed, as: UTF8.self))
+            DispatchQueue.main.async { [weak self] in
+                guard let self, found != shortcuts else { return }
+                shortcuts = found
+                rebuildIndex()
+            }
+        }
+    }
+
+    /// Runs it without bringing the Shortcuts app forward. A shortcut that shows something still can.
+    private func run(shortcut name: String) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            let process = Process(), complaint = Pipe()
+            process.executableURL = URL(fileURLWithPath: AppleShortcuts.tool)
+            process.arguments = ["run", name]
+            process.standardOutput = FileHandle.nullDevice
+            process.standardError = complaint
+            let failure: String?
+            do {
+                try process.run()
+                let said = String(decoding: complaint.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+                process.waitUntilExit()
+                failure = process.terminationStatus == 0 ? nil : said.trimmingCharacters(in: .whitespacesAndNewlines)
+            } catch { failure = error.localizedDescription }
+            guard let failure else { return }
+            DispatchQueue.main.async {
+                ToastCenter.shared.show(Toast(symbol: "exclamationmark.triangle", title: "“\(name)” didn’t finish",
+                                              message: failure.isEmpty ? nil : String(failure.prefix(200))))
             }
         }
     }
@@ -189,6 +253,25 @@ final class AppCatalog {
                 self.running[id] = self.runningByPath.values.first { $0.bundleIdentifier == id && $0.activationPolicy == .regular }
                 HomeStore.shared.onChange?()
             }
+        }
+    }
+}
+
+extension SearchItem {
+    /// The picture for a row: the item's own file, or a symbol for its kind.
+    var rowIcon: LauncherRow.Icon {
+        if let iconPath { return .file(iconPath) }
+        return .symbol(kind == .link ? "link" : kind == .shortcut ? "square.stack.3d.up" : "app.dashed")
+    }
+
+    /// The word at the end of a row. Apps don't need one.
+    var rowDetail: String {
+        switch kind {
+        case .app: ""
+        case .settingsPane: "Settings"
+        case .folder: "Folder"
+        case .shortcut: "Shortcut"
+        case .link: url.isFileURL ? "Quicklink" : (url.host() ?? "Quicklink")
         }
     }
 }

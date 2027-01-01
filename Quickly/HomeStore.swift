@@ -323,7 +323,7 @@ final class HomeStore {
                         }
                     default: break
                     }
-                    row = LauncherRow(icon: app.iconPath.map { .file($0) } ?? .symbol("app.dashed"),
+                    row = LauncherRow(icon: app.rowIcon,
                                       title: app.title, detail: detail, isRunning: catalog.isRunning(app), action: .open(app))
                 } else if let skill = skills[id] {
                     let count = usage[id] ?? 0
