@@ -1,104 +1,104 @@
 {
-  "fill" : {
-    "linear-gradient" : [
-      "extended-srgb:1.00000,1.00000,1.00000,1.00000",
-      "extended-srgb:0.87843,0.87843,0.87843,1.00000"
+  "fill": {
+    "linear-gradient": [
+      "extended-srgb:0.16471,0.12157,0.13725,1.00000",
+      "extended-srgb:0.07059,0.05490,0.06275,1.00000"
     ]
   },
-  "groups" : [
+  "groups": [
     {
-      "layers" : [
+      "layers": [
         {
-          "fill-specializations" : [
+          "fill-specializations": [
             {
-              "value" : {
-                "linear-gradient" : [
-                  "extended-srgb:0.13333,0.13333,0.13333,1.00000",
-                  "extended-srgb:0.00000,0.00000,0.00000,1.00000"
-                ]
-              }
-            },
-            {
-              "appearance" : "dark",
-              "value" : {
-                "linear-gradient" : [
+              "value": {
+                "linear-gradient": [
                   "extended-srgb:1.00000,1.00000,1.00000,1.00000",
-                  "extended-srgb:0.96078,0.96078,0.96078,1.00000"
+                  "extended-srgb:1.00000,0.91373,0.82353,1.00000"
                 ]
               }
             },
             {
-              "appearance" : "tinted",
-              "value" : {
-                "solid" : "extended-srgb:1.00000,1.00000,1.00000,1.00000"
+              "appearance": "dark",
+              "value": {
+                "linear-gradient": [
+                  "extended-srgb:1.00000,1.00000,1.00000,1.00000",
+                  "extended-srgb:1.00000,0.91373,0.82353,1.00000"
+                ]
+              }
+            },
+            {
+              "appearance": "tinted",
+              "value": {
+                "solid": "extended-srgb:1.00000,1.00000,1.00000,1.00000"
               }
             }
           ],
-          "glass" : true,
-          "image-name" : "Launch.svg",
-          "name" : "Launch",
-          "opacity" : 1
+          "glass": true,
+          "image-name": "Launch.svg",
+          "name": "Launch",
+          "opacity": 1
         }
       ],
-      "name" : "Launch",
-      "shadow" : {
-        "kind" : "neutral",
-        "opacity" : 0.55
+      "name": "Launch",
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.55
       },
-      "specular" : true,
-      "translucency" : {
-        "enabled" : true,
-        "value" : 0.18
+      "specular": true,
+      "translucency": {
+        "enabled": true,
+        "value": 0.18
       }
     },
     {
-      "layers" : [
+      "layers": [
         {
-          "fill-specializations" : [
+          "fill-specializations": [
             {
-              "value" : {
-                "linear-gradient" : [
-                  "extended-srgb:0.46667,0.46667,0.46667,1.00000",
-                  "extended-srgb:0.29020,0.29020,0.29020,1.00000"
+              "value": {
+                "linear-gradient": [
+                  "extended-srgb:1.00000,0.79608,0.55686,1.00000",
+                  "extended-srgb:1.00000,0.54118,0.23922,1.00000"
                 ]
               }
             },
             {
-              "appearance" : "dark",
-              "value" : {
-                "linear-gradient" : [
-                  "extended-srgb:0.72941,0.72941,0.72941,1.00000",
-                  "extended-srgb:0.45098,0.45098,0.45098,1.00000"
+              "appearance": "dark",
+              "value": {
+                "linear-gradient": [
+                  "extended-srgb:1.00000,0.79608,0.55686,1.00000",
+                  "extended-srgb:1.00000,0.54118,0.23922,1.00000"
                 ]
               }
             },
             {
-              "appearance" : "tinted",
-              "value" : {
-                "solid" : "extended-srgb:0.65000,0.65000,0.65000,1.00000"
+              "appearance": "tinted",
+              "value": {
+                "solid": "extended-srgb:0.65000,0.65000,0.65000,1.00000"
               }
             }
           ],
-          "glass" : true,
-          "image-name" : "Search.svg",
-          "name" : "Search",
-          "opacity" : 1
+          "glass": true,
+          "image-name": "Search.svg",
+          "name": "Search",
+          "opacity": 1
         }
       ],
-      "name" : "Search",
-      "shadow" : {
-        "kind" : "neutral",
-        "opacity" : 0.55
+      "name": "Search",
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.55
       },
-      "specular" : true,
-      "translucency" : {
-        "enabled" : true,
-        "value" : 0.18
+      "specular": true,
+      "translucency": {
+        "enabled": true,
+        "value": 0.18
       }
     }
   ],
-  "supported-platforms" : {
-    "squares" : [
+  "supported-platforms": {
+    "squares": [
       "macOS"
     ]
   }
