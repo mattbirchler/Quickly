@@ -1719,6 +1719,11 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             return
         case .open(let item):
             catalog.open(item, query: query)
+            if let snippet = SnippetStore.shared.snippet(for: item.id) {
+                hideNow()
+                paste(snippet)
+                return
+            }
         case .copy(let text):
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(text, forType: .string)
@@ -2109,6 +2114,15 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         hideNow()
         if !Paster.paste(text) {
             ToastCenter.shared.show(Toast(title: "Copied \(text)", message: "Press ⌘V to paste it.", duration: 3))
+            Paster.askOnce()
+        }
+    }
+
+    /// Puts a snippet's text into the app in front, or on the clipboard when Quickly isn't allowed to paste.
+    func paste(_ snippet: Snippet) {
+        let text = snippet.filled(clipboard: NSPasteboard.general.string(forType: .string))
+        if !Paster.paste(text) {
+            ToastCenter.shared.show(Toast(symbol: "text.quote", title: "Copied “\(snippet.name)”", message: "Press ⌘V to paste it.", duration: 3))
             Paster.askOnce()
         }
     }

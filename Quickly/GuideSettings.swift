@@ -36,6 +36,8 @@ struct GuideSettings: View {
                       detail: "Downloads, Documents, Desktop and the other usual ones open by name.", action: .type("downloads")),
                 Entry(symbol: "link", title: "Go to a web address",
                       detail: "Type or paste one and press Return.", action: .type("birchtree.me")),
+                Entry(symbol: "text.quote", title: "Paste text you type often",
+                      detail: "Save an address, a reply or a signature as a snippet, then paste it by name.", action: .button("Set Up") { goTo(.search) }),
                 Entry(symbol: "bookmark", title: "Keep links a few letters away",
                       detail: "Save a page, a folder or an app link as a quicklink and open it by name.", action: .button("Set Up") { goTo(.search) }),
                 Entry(symbol: "folder", title: "Find a file",

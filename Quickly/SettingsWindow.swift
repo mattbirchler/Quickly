@@ -399,6 +399,7 @@ struct SettingsView: View {
 
     @ViewBuilder private var search: some View {
         FallbackSettings()
+        SnippetSettings()
         section("Things you looked for") {
             SettingRow("Remember searches that found nothing") {
                 Toggle(isOn: Binding(get: { MissStore.shared.enabled }, set: { MissStore.shared.enabled = $0 })) { EmptyView() }
