@@ -39,7 +39,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// A .quicklyskill file was double-clicked, or dropped on the app.
     func application(_ application: NSApplication, open urls: [URL]) {
-        if let url = urls.first { ReviewWindowController.shared.show(importing: url) }
+        guard let url = urls.first else { return }
+        if url.scheme?.lowercased() == QuicklyLink.scheme {
+            if let link = QuicklyLink(url) { follow(link) }
+            return
+        }
+        ReviewWindowController.shared.show(importing: url)
+    }
+
+    /// Shows what a quickly:// link asks for. A link only ever shows something. It never picks a row.
+    func follow(_ link: QuicklyLink, counted: Bool = true) {
+        guard launcher != nil else { return }
+        if counted { Usage.record(.linkFollowed) }
+        switch link {
+        case .launcher(let text): text.isEmpty ? launcher.show() : launcher.open(typed: text)
+        case .windows(let text): launcher.open(typed: text.isEmpty ? "windows " : "windows " + text)
+        case .emoji: launcher.show(.emoji)
+        case .clipboard: launcher.show(.clipboard)
+        case .settings: showPreferences(home: false)
+        case .skills: SkillsBrowserController.shared.show()
+        case .usage: UsageWindowController.shared.show()
+        }
     }
 
     @objc private func closePanel(_ sender: NSMenuItem) {

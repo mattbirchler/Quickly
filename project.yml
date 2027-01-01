@@ -34,6 +34,10 @@ targets:
       properties:
         # A menu bar agent: no Dock icon, no main menu.
         LSUIElement: true
+        # quickly://search?q=… opens the launcher with that typed in.
+        CFBundleURLTypes:
+          - CFBundleURLName: me.birchtree.Quickly.link
+            CFBundleURLSchemes: [quickly]
         NSCalendarsFullAccessUsageDescription: Quickly reads upcoming events only when you add a calendar section to Home.
         NSMicrophoneUsageDescription: Quickly uses the microphone to dictate search text on this Mac.
         # Skills run AppleScript through osascript, which macOS attributes to
