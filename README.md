@@ -2,7 +2,7 @@
 
 A keyboard-first Mac launcher that opens apps and runs errands. Quickly is a working name.
 
-**[Download Quickly](https://github.com/mattbirchler/Quickly/releases/latest/download/Quickly.zip)** (macOS 26 or later), unzip it and move it to Applications. It updates itself from there.
+**[Download Quickly](https://github.com/mattbirchler/Quickly/releases/latest/download/Quickly.dmg)** (macOS 26 or later), open it and drag Quickly to Applications. It updates itself from there.
 
 Press a global hotkey, type a few letters, and switch to an app. Build a panel visually or describe a custom skill to Claude Code.
 
@@ -64,7 +64,7 @@ To sign with your own team, put `DEVELOPMENT_TEAM` and `QUICKLY_BUNDLE_PREFIX` i
 
 ## Releasing
 
-    make notarize                              # Developer ID build, notarized and zipped in build/notarized/
+    make notarize                              # Developer ID build, notarized, as a zip and a disk image in build/notarized/
     make publish NOTES=notes.md [VERSION=0.2]  # ships it to everyone through Sparkle
     make publish NOTES=notes.md DRY_RUN=1      # the same, but uploads and commits nothing
 
