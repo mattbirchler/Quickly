@@ -9,7 +9,7 @@ struct FallbackSettings: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
-            Text("When nothing matches").font(.instrument(size: 13, weight: .semibold)).padding(.leading, 2)
+            Text("Web searches and quicklinks").font(.instrument(size: 13, weight: .semibold)).padding(.leading, 2)
             VStack(alignment: .leading, spacing: 11) {
                 ForEach($store.list) { $fallback in
                     row($fallback)
@@ -21,10 +21,15 @@ struct FallbackSettings: View {
                         store.list.append(new)
                         editing = new.id
                     }
+                    Button("Add Quicklink") {
+                        let new = Fallback(title: "New link", template: "https://")
+                        store.list.append(new)
+                        editing = new.id
+                    }
                     Button("Restore Defaults") { store.reset(); editing = nil }
                     Spacer()
                 }
-                Text("These appear in this order when no app, skill or file matches, followed by Ask Claude. Type a keyword first to go straight there: “g mechanical keyboards”.")
+                Text("Searches appear in this order when no app, skill or file matches, followed by Ask Claude. Type a keyword first to go straight there: “g mechanical keyboards”. A quicklink has no {query} in its address. It can be a page, a folder or an app’s own link, and you find it by its name or keyword like an app.")
                     .font(.instrument(size: 12)).foregroundStyle(QuicklyStyle.secondary)
                     .lineSpacing(2).fixedSize(horizontal: false, vertical: true)
             }.groupPanel()
@@ -35,7 +40,7 @@ struct FallbackSettings: View {
         let item = fallback.wrappedValue
         let index = store.list.firstIndex { $0.id == item.id } ?? 0
         HStack(spacing: 9) {
-            Image(systemName: item.kind == .spotlight ? "magnifyingglass" : "globe").frame(width: 18)
+            Image(systemName: item.kind == .spotlight ? "magnifyingglass" : item.isQuicklink ? "link" : "globe").frame(width: 18)
             Text(item.title).lineLimit(1)
             if !item.keyword.isEmpty {
                 Text(item.keyword).font(.system(size: 11, weight: .medium, design: .monospaced)).padding(.horizontal, 6).padding(.vertical, 2).plate(radius: 5)
@@ -54,7 +59,7 @@ struct FallbackSettings: View {
         if editing == item.id, item.kind == .web {
             VStack(alignment: .leading, spacing: 7) {
                 TextField("Name", text: fallback.title).inputStyle()
-                TextField("Address", text: fallback.template, prompt: Text("https://example.com/search?q={query}")).inputStyle()
+                TextField("Address", text: fallback.template, prompt: Text(item.isQuicklink ? "https://example.com, ~/Projects or things:///add" : "https://example.com/search?q={query}")).inputStyle()
                     .font(.system(size: 12, design: .monospaced))
                 HStack {
                     TextField("Keyword", text: fallback.keyword, prompt: Text("Keyword (optional)")).inputStyle().frame(width: 170)

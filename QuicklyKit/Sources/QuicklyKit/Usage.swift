@@ -17,6 +17,7 @@ public enum Metric: String, CaseIterable, Codable, Sendable {
     case settingsPaneOpened
     case fileOpened
     case websiteOpened
+    case quicklinkOpened
     case spotlightSearch
     case eventOpened
     case meetingJoined
@@ -31,6 +32,7 @@ public enum Metric: String, CaseIterable, Codable, Sendable {
     case macCommand
     case windowMoved
     case menuCommand
+    case shortcutRun
 
     case skillRun
     case skillRequested
@@ -48,8 +50,8 @@ public enum Metric: String, CaseIterable, Codable, Sendable {
     public var group: Group {
         switch self {
         case .launcherOpened, .emojiPickerOpened, .clipboardOpened, .actionMenuOpened, .searchMiss, .exampleTried: .launcher
-        case .appOpened, .settingsPaneOpened, .fileOpened, .websiteOpened, .spotlightSearch, .eventOpened, .meetingJoined: .opened
-        case .calculation, .emojiPicked, .clipPasted, .textEdited, .dictation, .terminalCommand, .themeApplied, .macCommand, .windowMoved, .menuCommand: .tools
+        case .appOpened, .settingsPaneOpened, .fileOpened, .websiteOpened, .quicklinkOpened, .spotlightSearch, .eventOpened, .meetingJoined: .opened
+        case .calculation, .emojiPicked, .clipPasted, .textEdited, .dictation, .terminalCommand, .themeApplied, .macCommand, .windowMoved, .menuCommand, .shortcutRun: .tools
         case .skillRun, .skillRequested, .skillSaved, .claudeAsked, .apiQuestion: .skills
         }
     }
@@ -67,6 +69,8 @@ public enum Metric: String, CaseIterable, Codable, Sendable {
         case .settingsPaneOpened: "System Settings panes opened"
         case .fileOpened: "Files opened"
         case .websiteOpened: "Web pages and searches"
+        case .quicklinkOpened: "Quicklinks opened"
+        case .shortcutRun: "Shortcuts run"
         case .spotlightSearch: "Spotlight searches"
         case .eventOpened: "Calendar events opened"
         case .meetingJoined: "Meetings joined"
@@ -98,6 +102,7 @@ public enum Metric: String, CaseIterable, Codable, Sendable {
         case .emojiPicked: "Top emoji"
         case .settingsPaneOpened: "Top settings panes"
         case .macCommand: "Top Mac commands"
+        case .shortcutRun: "Top shortcuts"
         default: nil
         }
     }

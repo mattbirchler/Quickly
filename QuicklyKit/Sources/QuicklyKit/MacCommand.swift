@@ -23,6 +23,8 @@ public enum MacCommand: Hashable, Sendable {
     case restart, shutDown, logOut
     case sleepDisplay, screenSaver, showDesktop, hideOthers, ejectAll
     case playPause, nextTrack, previousTrack
+    /// Asks every open app but Finder to quit, the way ⌘Q does.
+    case quitAll
     /// The name of a running app.
     case forceQuitApp(String)
 
@@ -32,7 +34,7 @@ public enum MacCommand: Hashable, Sendable {
         .wifi(true), .wifi(false), .keepAwake(minutes: nil), .allowSleep,
         .screenshot(.screen), .screenshot(.window), .screenshot(.selection),
         .restart, .shutDown, .logOut, .sleepDisplay, .screenSaver, .showDesktop, .hideOthers, .ejectAll,
-        .playPause, .nextTrack, .previousTrack,
+        .playPause, .nextTrack, .previousTrack, .quitAll,
     ] + WindowMove.allCases.map(MacCommand.window)
 
     public var title: String {
@@ -68,6 +70,7 @@ public enum MacCommand: Hashable, Sendable {
         case .playPause: "Play or Pause"
         case .nextTrack: "Next Track"
         case .previousTrack: "Previous Track"
+        case .quitAll: "Quit All Apps"
         case .forceQuitApp(let name): "Force Quit \(name)"
         }
     }
@@ -102,6 +105,7 @@ public enum MacCommand: Hashable, Sendable {
         case .playPause: "playpause.fill"
         case .nextTrack: "forward.end.fill"
         case .previousTrack: "backward.end.fill"
+        case .quitAll: "xmark.rectangle.stack"
         case .forceQuitApp: "xmark.octagon"
         }
     }
@@ -136,6 +140,7 @@ public enum MacCommand: Hashable, Sendable {
         case .playPause: "mac:play-pause"
         case .nextTrack: "mac:next-track"
         case .previousTrack: "mac:previous-track"
+        case .quitAll: "mac:quit-all"
         case .volume, .keepAwake, .quitApp, .forceQuitApp: nil
         }
     }
@@ -183,6 +188,7 @@ public enum MacCommand: Hashable, Sendable {
         case .ejectAll: ["eject", "eject all", "eject all disks", "eject disks", "eject all drives", "eject drives", "eject everything"]
         case .playPause: ["play", "pause", "play pause", "play music", "pause music", "resume music", "toggle music"]
         case .nextTrack: ["next track", "next song", "skip track", "skip song", "skip"]
+        case .quitAll: ["quit all", "quit all apps", "quit everything", "close all apps", "quit all applications"]
         case .previousTrack: ["previous track", "previous song", "last track", "last song", "go back a song"]
         case .volume, .quitApp, .forceQuitApp: []
         }

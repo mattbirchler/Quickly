@@ -41,11 +41,18 @@ final class FallbackStore {
         list = saved ?? Fallback.defaults
     }
 
-    /// The ones that can be shown: switched on and well formed.
-    var active: [Fallback] { list.filter { $0.enabled && $0.problem == nil } }
+    /// Called when the list changes, so saved links can be found by name.
+    var onChange: (() -> Void)?
+
+    /// The searches that can be shown: switched on and well formed.
+    var active: [Fallback] { list.filter { $0.enabled && $0.problem == nil && !$0.isQuicklink } }
+
+    /// Saved links, as things the launcher can find.
+    var quicklinks: [SearchItem] { list.compactMap(\.searchItem) }
 
     private func save() {
         UserDefaults.standard.set(try? JSONEncoder().encode(list), forKey: Self.key)
+        onChange?()
     }
 
     func reset() { list = Fallback.defaults }

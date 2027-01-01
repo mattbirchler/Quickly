@@ -6,6 +6,10 @@ public struct SearchItem: Sendable, Identifiable, Equatable {
         case app
         case settingsPane
         case folder
+        /// One of the user's Apple Shortcuts. Its title is its name.
+        case shortcut
+        /// A saved link, folder or app link.
+        case link
     }
 
     /// Stable across launches, such as "app:com.apple.Safari". Frecency is

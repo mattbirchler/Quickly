@@ -66,14 +66,17 @@ public struct Aliases: Codable, Equatable, Sendable {
     }
 }
 
-/// Somewhere to send a query when nothing on this Mac matches it.
+/// Somewhere to send a query when nothing on this Mac matches it, or,
+/// without {query} in its address, a quicklink: a page, a folder or an app
+/// link found by name like anything else.
 public struct Fallback: Codable, Equatable, Identifiable, Sendable {
     public enum Kind: String, Codable, Sendable { case spotlight, web }
 
     public var id: UUID
     public var kind: Kind
     public var title: String
-    /// For a web fallback: an https address with {query} where the words go.
+    /// An address, with {query} where the words go. A quicklink has no {query},
+    /// and can also be a folder ("~/Projects") or an app's own link ("things:///add").
     public var template: String
     /// Typed first to use this fallback directly: "gh quickly".
     public var keyword: String
@@ -96,20 +99,46 @@ public struct Fallback: Codable, Equatable, Identifiable, Sendable {
         Fallback(title: "Search Maps", template: "https://maps.apple.com/?q={query}", keyword: "maps"),
     ]
 
-    /// Nil when the template isn't a usable https address.
+    /// Found by name and opened as it is, with nothing to fill in.
+    public var isQuicklink: Bool { kind == .web && !template.contains("{query}") }
+
+    /// Nil when the address can't be opened.
     public func url(for query: String) -> URL? {
-        guard kind == .web, template.hasPrefix("https://"), template.contains("{query}") else { return nil }
+        guard kind == .web else { return nil }
         var allowed = CharacterSet.urlQueryAllowed
         allowed.remove(charactersIn: "&+=?#/")
         guard let encoded = query.addingPercentEncoding(withAllowedCharacters: allowed) else { return nil }
-        return URL(string: template.replacingOccurrences(of: "{query}", with: encoded))
+        return Self.target(template.replacingOccurrences(of: "{query}", with: encoded))
+    }
+
+    /// A web page, an app's own link, or a folder or file by its path.
+    /// Never script: "javascript:" and "data:" run in whatever opens them.
+    static func target(_ text: String) -> URL? {
+        let text = text.trimmingCharacters(in: .whitespaces)
+        if text.hasPrefix("/") || text.hasPrefix("~/") || text == "~" {
+            return URL(fileURLWithPath: (text as NSString).expandingTildeInPath)
+        }
+        guard !text.contains(where: \.isWhitespace), let url = URL(string: text), let scheme = url.scheme?.lowercased(),
+              !["javascript", "data", "vbscript", "file", "blob"].contains(scheme) else { return nil }
+        if ["http", "https"].contains(scheme) { return url.host()?.isEmpty == false ? url : nil }
+        return text.count > scheme.count + 1 ? url : nil
     }
 
     public var problem: String? {
         if title.trimmingCharacters(in: .whitespaces).isEmpty { return "Give it a name." }
-        if kind == .web, url(for: "test") == nil { return "The address must start with https:// and include {query}." }
+        if kind == .web, url(for: "test") == nil {
+            return isQuicklink ? "Use a web address, a folder’s path, or an app’s link like things:///add."
+                : "The address needs to start with https:// or an app’s own scheme."
+        }
         if keyword.contains(" ") { return "A keyword is one word." }
         return nil
+    }
+
+    /// The quicklink as something the launcher can find. Its keyword is another name for it.
+    public var searchItem: SearchItem? {
+        guard isQuicklink, enabled, problem == nil, let url = url(for: "") else { return nil }
+        return SearchItem(id: "link:" + id.uuidString, kind: .link, title: title.trimmingCharacters(in: .whitespaces), url: url,
+                          iconPath: url.isFileURL ? url.path : nil, aliases: keyword.isEmpty ? [] : [keyword])
     }
 
     /// The fallback whose keyword starts the query, and the words after it.
@@ -117,7 +146,7 @@ public struct Fallback: Codable, Equatable, Identifiable, Sendable {
         let parts = query.trimmingCharacters(in: .whitespaces).split(separator: " ", maxSplits: 1, omittingEmptySubsequences: true)
         guard parts.count == 2 else { return nil }
         let word = parts[0].lowercased()
-        guard let match = list.first(where: { $0.enabled && $0.kind == .web && !$0.keyword.isEmpty && $0.keyword.lowercased() == word }) else { return nil }
+        guard let match = list.first(where: { $0.enabled && $0.kind == .web && !$0.isQuicklink && !$0.keyword.isEmpty && $0.keyword.lowercased() == word }) else { return nil }
         return (match, String(parts[1]).trimmingCharacters(in: .whitespaces))
     }
 }

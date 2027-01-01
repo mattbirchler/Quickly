@@ -27,7 +27,7 @@ extension ActionList {
         switch row.action {
         case .open(let app):
             if app.bundleID == Bundle.main.bundleIdentifier { return .general(hide: hide) }
-            menu.add("Open", "arrow.up.right.square") { pick(false) }
+            menu.add(app.kind == .shortcut ? "Run Shortcut" : "Open", app.kind == .shortcut ? "play" : "arrow.up.right.square") { pick(false) }
             if app.kind == .app {
                 if let process = catalog.runningApp(app) {
                     menu.add("Quit " + app.title, "power") {
@@ -50,6 +50,14 @@ extension ActionList {
                 menu.shortcut(app.id)
                 menu.alias(app.id)
                 menu.fileTools(app.url.path, hide: hide)
+            } else if app.kind == .shortcut {
+                menu.alias(app.id)
+                menu.add("Edit in Shortcuts", "square.and.pencil") { hide(); NSWorkspace.shared.open(app.url) }
+                menu.add("Copy Name", "doc.on.doc") { copy(app.title); hide() }
+            } else if app.kind == .link {
+                menu.alias(app.id)
+                if app.url.isFileURL { menu.fileTools(app.url.path, hide: hide) } else { menu.add("Copy Link", "link") { copy(app.url.absoluteString); hide() } }
+                menu.add("Edit Quicklinks", "slider.horizontal.3") { hide(); (NSApp.delegate as? AppDelegate)?.showPreferences(home: false) }
             } else if app.kind == .folder {
                 menu.alias(app.id)
                 menu.fileTools(app.url.path, hide: hide)

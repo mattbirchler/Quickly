@@ -430,6 +430,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         if mode == .launcher {
             readSelection()
             AgendaStore.shared.reset()
+            catalog.refreshShortcuts()
             HomeStore.shared.beginSession()
             prompts.advance()
         }
@@ -1267,7 +1268,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             }
             rows.append(LauncherRow(icon: .symbol("clock"), title: "Activity", detail: "Builds and runs", action: .activity(nil)))
             for hit in catalog.search(trimmed, limit: Self.maxRows - rows.count - 1) {
-                rows.append(LauncherRow(icon: hit.item.iconPath.map { .file($0) } ?? .symbol("app.dashed"),
+                rows.append(LauncherRow(icon: hit.item.rowIcon,
                                         title: hit.item.title, matches: hit.titleMatches, isRunning: catalog.isRunning(hit.item), action: .open(hit.item)))
             }
             rows.append(LauncherRow(icon: .symbol("magnifyingglass"), title: "Search with Spotlight",
@@ -1279,7 +1280,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
                 rows.append(LauncherRow(icon: .symbol("bolt.fill"), title: skill.manifest.title, detail: "Skill", action: .skill(skill.id)))
             }
             for hit in catalog.search(trimmed, limit: Self.maxRows - rows.count - 1) {
-                rows.append(LauncherRow(icon: hit.item.iconPath.map { .file($0) } ?? .symbol("app.dashed"),
+                rows.append(LauncherRow(icon: hit.item.rowIcon,
                                         title: hit.item.title, matches: hit.titleMatches, isRunning: catalog.isRunning(hit.item), action: .open(hit.item)))
             }
             rows.append(LauncherRow(icon: .symbol("magnifyingglass"), title: "Search with Spotlight",
@@ -1288,7 +1289,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             files.stop()
             rows.append(LauncherRow(icon: .symbol("stethoscope"), title: "Health Check", detail: "Permissions and Claude Code", action: .health))
             for hit in catalog.search(trimmed, limit: 4) {
-                rows.append(LauncherRow(icon: hit.item.iconPath.map { .file($0) } ?? .symbol("app.dashed"),
+                rows.append(LauncherRow(icon: hit.item.rowIcon,
                                         title: hit.item.title, matches: hit.titleMatches, isRunning: catalog.isRunning(hit.item), action: .open(hit.item)))
             }
             rows.append(LauncherRow(icon: .symbol("magnifyingglass"), title: "Search with Spotlight",
@@ -1297,7 +1298,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             files.stop()
             rows.append(LauncherRow(icon: .symbol("chart.bar"), title: "Usage", detail: "Monthly and yearly reports", action: .usage))
             for hit in catalog.search(trimmed, limit: 4) {
-                rows.append(LauncherRow(icon: hit.item.iconPath.map { .file($0) } ?? .symbol("app.dashed"),
+                rows.append(LauncherRow(icon: hit.item.rowIcon,
                                         title: hit.item.title, matches: hit.titleMatches, isRunning: catalog.isRunning(hit.item), action: .open(hit.item)))
             }
             rows.append(LauncherRow(icon: .symbol("magnifyingglass"), title: "Search with Spotlight",
@@ -1369,7 +1370,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
                 } else if rest.isEmpty, let item = catalog.index.item(id: target) {
                     aliased = target
                     aliasRow = rows.count
-                    rows.append(LauncherRow(icon: item.iconPath.map { .file($0) } ?? .symbol("app.dashed"), title: item.title,
+                    rows.append(LauncherRow(icon: item.rowIcon, title: item.title,
                                             detail: "Alias", isRunning: catalog.isRunning(item), action: .open(item)))
                 }
             }
@@ -1413,9 +1414,9 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             let macRow = rows.count
             if macIsPick { addBuiltIn() }
             for hit in hits {
-                rows.append(LauncherRow(icon: hit.item.iconPath.map { .file($0) } ?? .symbol("app.dashed"),
+                rows.append(LauncherRow(icon: hit.item.rowIcon,
                                         title: hit.item.title, matches: hit.titleMatches,
-                                        detail: hit.item.kind == .settingsPane ? "Settings" : hit.item.kind == .folder ? "Folder" : "",
+                                        detail: hit.item.rowDetail,
                                         isRunning: catalog.isRunning(hit.item), action: .open(hit.item)))
             }
             let firstSkill = rows.count
