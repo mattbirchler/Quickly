@@ -16,6 +16,12 @@ enum DebugCommands {
 
     private(set) static var isInstalled = false
 
+    /// For screenshots to share: Home's Upcoming events shows made-up ones
+    /// and the timing line stays empty. Only a development build started
+    /// with both arguments does this.
+    nonisolated static let forScreenshots = CommandLine.arguments.contains("--debug-commands")
+        && CommandLine.arguments.contains("--screenshots")
+
     static func install(launcher: LauncherController) {
         isInstalled = true
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -478,6 +484,33 @@ enum Benchmark {
 enum Stage {
     private static var window: NSWindow?
 
+    /// A picture to stand in for the whole desktop: its path is the one
+    /// line in debug/backdrop.txt.
+    private static func backdrop() -> NSImage? {
+        guard let path = try? String(contentsOf: DebugCommands.folder.appendingPathComponent("backdrop.txt"), encoding: .utf8) else { return nil }
+        return NSImage(contentsOfFile: path.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    /// Fills the screen with the picture, over the menu bar, the Dock and
+    /// every window, and just under the launcher, which is raised to match.
+    private static func cover(_ screen: NSScreen, with picture: NSImage) {
+        let stage = NSWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        stage.level = .screenSaver
+        for panel in NSApp.windows where panel.level == .popUpMenu { panel.level = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 1) }
+        stage.isReleasedWhenClosed = false
+        stage.ignoresMouseEvents = true
+        let view = NSView(frame: NSRect(origin: .zero, size: screen.frame.size))
+        view.wantsLayer = true
+        view.layer?.contents = picture
+        view.layer?.contentsGravity = .resizeAspectFill
+        stage.contentView = view
+        stage.orderFrontRegardless()
+        window = stage
+        let scale = screen.backingScaleFactor
+        let text = [0, 0, screen.frame.width, screen.frame.height].map { String(Int($0 * scale)) }.joined(separator: " ")
+        try? text.write(to: DebugCommands.folder.appendingPathComponent("stage.txt"), atomically: true, encoding: .utf8)
+    }
+
     /// - Parameter atTop: under the menu bar, where toasts appear, instead
     ///   of behind the launcher.
     static func toggle(atTop: Bool = false) {
@@ -487,6 +520,7 @@ enum Stage {
             return
         }
         guard let screen = NSScreen.main else { return }
+        if !atTop, let picture = backdrop() { return cover(screen, with: picture) }
         let size = atTop ? NSSize(width: 920, height: 260) : NSSize(width: 920, height: 600)
         let top = atTop ? screen.visibleFrame.maxY : LauncherController.fieldTop(on: screen) + 111
         let frame = NSRect(x: (screen.frame.midX - size.width / 2).rounded(), y: (top - size.height).rounded(),

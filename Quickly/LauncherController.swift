@@ -182,7 +182,7 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             results.needsDisplay = true
         }
         #if DEBUG
-        Perf.shared.onChange = { [weak self] in self?.footer.stringValue = Perf.shared.summary }
+        Perf.shared.onChange = { [weak self] in self?.footer.stringValue = DebugCommands.forScreenshots ? "" : Perf.shared.summary }
         #endif
         prewarm()
         // Once more when the apps and their icons are in: the first pass
