@@ -1719,6 +1719,11 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             return
         case .open(let item):
             catalog.open(item, query: query)
+            if let snippet = SnippetStore.shared.snippet(for: item.id) {
+                hideNow()
+                paste(snippet)
+                return
+            }
         case .copy(let text):
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(text, forType: .string)
@@ -2113,6 +2118,15 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         }
     }
 
+    /// Puts a snippet's text into the app in front, or on the clipboard when Quickly isn't allowed to paste.
+    func paste(_ snippet: Snippet) {
+        let text = snippet.filled(clipboard: NSPasteboard.general.string(forType: .string))
+        if !Paster.paste(text) {
+            ToastCenter.shared.show(Toast(symbol: "text.quote", title: "Copied “\(snippet.name)”", message: "Press ⌘V to paste it.", duration: 3))
+            Paster.askOnce()
+        }
+    }
+
     // MARK: Menus
 
     private func row(for command: MenuCommand) -> LauncherRow {
@@ -2326,6 +2340,8 @@ final class FlippedView: NSView {
         return SettingsTransition.snapshot(self)
     }
 
+    private static let falloff = NSGradient(starting: .clear, ending: NSColor.black.withAlphaComponent(0.34))!
+
     override func draw(_ dirtyRect: NSRect) {
         guard !capturingForeground else { return }
         let radius = QuicklyStyle.launcherRadius - 0.5
@@ -2334,6 +2350,10 @@ final class FlippedView: NSView {
         // out of the contrast calculation, even with Reduce Transparency off.
         QuicklyStyle.surface.setFill()
         path.fill()
+        // Like Dict's panel: the dark surface falls away toward its bottom edge.
+        if effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua {
+            Self.falloff.draw(in: path, angle: 90)
+        }
         if let finish = ThemeStore.shared.style.finish(for: effectiveAppearance) {
             finish.drawSurface(path)
             return

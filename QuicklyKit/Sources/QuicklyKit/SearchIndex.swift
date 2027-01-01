@@ -10,6 +10,8 @@ public struct SearchItem: Sendable, Identifiable, Equatable {
         case shortcut
         /// A saved link, folder or app link.
         case link
+        /// Saved text that's pasted into the app in front.
+        case snippet
     }
 
     /// Stable across launches, such as "app:com.apple.Safari". Frecency is

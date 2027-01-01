@@ -127,7 +127,7 @@ private struct WelcomeView: View {
                 }
             }
             .groupPanel()
-            Text("Try these").font(.instrument(size: 13, weight: .semibold)).padding(.leading, 2).accessibilityAddTraits(.isHeader)
+            SectionTitle("Try these").accessibilityAddTraits(.isHeader)
             VStack(alignment: .leading, spacing: 11) {
                 ForEach(Self.examples, id: \.text) { example in
                     if example.text != Self.examples.first?.text { Divider() }

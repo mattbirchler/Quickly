@@ -86,7 +86,7 @@ struct ClipboardSettings: View {
 
     private func section<Content: View>(_ title: String, @ViewBuilder _ content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 9) {
-            Text(title).font(.instrument(size: 13, weight: .semibold)).padding(.leading, 2)
+            SectionTitle(title)
             VStack(alignment: .leading, spacing: 11, content: content).groupPanel()
         }
     }

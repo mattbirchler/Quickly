@@ -156,7 +156,7 @@ struct UsageView: View {
         let rows = report.top(metric)
         let most = max(1, rows.first?.count ?? 1)
         return VStack(alignment: .leading, spacing: 9) {
-            Text(metric.topTitle ?? "").font(.instrument(size: 13, weight: .semibold)).padding(.leading, 2)
+            SectionTitle(metric.topTitle ?? "")
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(rows) { row in
                     VStack(spacing: 4) {
@@ -181,7 +181,7 @@ struct UsageView: View {
 
     private func counts(_ group: Metric.Group, in report: UsageReport) -> some View {
         VStack(alignment: .leading, spacing: 9) {
-            Text(group.rawValue).font(.instrument(size: 13, weight: .semibold)).padding(.leading, 2)
+            SectionTitle(group.rawValue)
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(Metric.allCases.filter { $0.group == group }, id: \.self) { metric in
                     let count = report.total(metric)

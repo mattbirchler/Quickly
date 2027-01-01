@@ -105,6 +105,39 @@ struct SwitchStyle: ToggleStyle {
     }
 }
 
+/// A window's background, after Dict's: the theme's color falling away toward
+/// the bottom, with a faint glow of the accent at the top like light on a rim.
+struct QuicklyBackdrop: View {
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            QuicklyStyle.canvas
+            LinearGradient(colors: [.clear, .black.opacity(scheme == .dark ? 0.34 : 0.035)], startPoint: .top, endPoint: .bottom)
+            RadialGradient(colors: [QuicklyStyle.accent.opacity(scheme == .dark ? 0.10 : 0.07), .clear], center: .top, startRadius: 0, endRadius: 420)
+                .frame(height: 320)
+        }
+        .ignoresSafeArea()
+        .accessibilityHidden(true)
+    }
+}
+
+/// The title over a group of settings: uppercase, tracked, in the accent.
+struct SectionTitle: View {
+    let title: String
+    init(_ title: String) { self.title = title }
+
+    var body: some View {
+        Text(title.uppercased())
+            .font(.instrument(size: 11, weight: .semibold))
+            .tracking(1.5)
+            .foregroundStyle(QuicklyStyle.accent.opacity(0.92))
+            .padding(.leading, 2)
+            .accessibilityLabel(title)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
 struct PageHeading: View {
     let symbol: String
     let title: String
@@ -158,7 +191,7 @@ extension View {
             .toggleStyle(SwitchStyle())
             .foregroundStyle(QuicklyStyle.ink)
             .tint(QuicklyStyle.accent)
-            .background(QuicklyStyle.canvas.ignoresSafeArea())
+            .background { QuicklyBackdrop() }
     }
 }
 

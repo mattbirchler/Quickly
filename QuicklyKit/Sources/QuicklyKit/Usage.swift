@@ -32,6 +32,7 @@ public enum Metric: String, CaseIterable, Codable, Sendable {
     case macCommand
     case windowMoved
     case menuCommand
+    case snippetPasted
     case shortcutRun
 
     case skillRun
@@ -51,7 +52,7 @@ public enum Metric: String, CaseIterable, Codable, Sendable {
         switch self {
         case .launcherOpened, .emojiPickerOpened, .clipboardOpened, .actionMenuOpened, .searchMiss, .exampleTried: .launcher
         case .appOpened, .settingsPaneOpened, .fileOpened, .websiteOpened, .quicklinkOpened, .spotlightSearch, .eventOpened, .meetingJoined: .opened
-        case .calculation, .emojiPicked, .clipPasted, .textEdited, .dictation, .terminalCommand, .themeApplied, .macCommand, .windowMoved, .menuCommand, .shortcutRun: .tools
+        case .calculation, .emojiPicked, .clipPasted, .textEdited, .dictation, .terminalCommand, .themeApplied, .macCommand, .windowMoved, .menuCommand, .shortcutRun, .snippetPasted: .tools
         case .skillRun, .skillRequested, .skillSaved, .claudeAsked, .apiQuestion: .skills
         }
     }
@@ -71,6 +72,7 @@ public enum Metric: String, CaseIterable, Codable, Sendable {
         case .websiteOpened: "Web pages and searches"
         case .quicklinkOpened: "Quicklinks opened"
         case .shortcutRun: "Shortcuts run"
+        case .snippetPasted: "Snippets pasted"
         case .spotlightSearch: "Spotlight searches"
         case .eventOpened: "Calendar events opened"
         case .meetingJoined: "Meetings joined"

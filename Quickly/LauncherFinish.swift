@@ -1,7 +1,7 @@
 import AppKit
 import QuicklyKit
 
-/// Extra light on Silver and Ice. Match the palette, so changing the type or
+/// Extra light on Silver, Ice and the glowing themes. Match the palette, so changing the type or
 /// corners keeps the finish, and custom colors keep their own contrast.
 struct LauncherFinish {
     let ice: Bool
@@ -11,7 +11,8 @@ struct LauncherFinish {
 
     init?(_ palette: ThemePalette, dark: Bool) {
         ice = palette == (dark ? QuicklyTheme.ice.dark : QuicklyTheme.ice.light)
-        guard ice || palette == (dark ? QuicklyTheme.silver.dark : QuicklyTheme.silver.light) else { return nil }
+        let lit = [QuicklyTheme.silver] + QuicklyTheme.glowing
+        guard ice || lit.contains(where: { palette == (dark ? $0.dark : $0.light) }) else { return nil }
         let color = palette.accent.nsColor
         accent = color
         edge = color.withAlphaComponent(0.24)

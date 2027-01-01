@@ -58,6 +58,42 @@ final class FallbackStore {
     func reset() { list = Fallback.defaults }
 }
 
+/// Saved text. Kept in a file of its own, not in the preferences, since it can be long and personal.
+@Observable
+final class SnippetStore {
+    static let shared = SnippetStore()
+    private let file = AppDelegate.supportFolder.appendingPathComponent("snippets.json")
+    var list: [Snippet] { didSet { save() } }
+    var onChange: (() -> Void)?
+
+    private init() {
+        list = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode([Snippet].self, from: $0) } ?? []
+    }
+
+    var searchItems: [SearchItem] { list.compactMap(\.searchItem) }
+
+    func snippet(for itemID: String) -> Snippet? {
+        guard itemID.hasPrefix(Snippet.idPrefix) else { return nil }
+        let id = itemID.dropFirst(Snippet.idPrefix.count)
+        return list.first { $0.id.uuidString == id }
+    }
+
+    /// - Returns: the new snippet's id, for Settings to open it.
+    @discardableResult
+    func add(name: String, text: String) -> UUID {
+        let new = Snippet(name: name, text: text)
+        list.append(new)
+        return new.id
+    }
+
+    private func save() {
+        guard let data = try? JSONEncoder().encode(list) else { return }
+        try? data.write(to: file, options: [.atomic, .completeFileProtectionUnlessOpen])
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        onChange?()
+    }
+}
+
 @Observable
 final class MissStore {
     static let shared = MissStore()

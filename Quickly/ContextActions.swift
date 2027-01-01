@@ -27,7 +27,8 @@ extension ActionList {
         switch row.action {
         case .open(let app):
             if app.bundleID == Bundle.main.bundleIdentifier { return .general(hide: hide) }
-            menu.add(app.kind == .shortcut ? "Run Shortcut" : "Open", app.kind == .shortcut ? "play" : "arrow.up.right.square") { pick(false) }
+            menu.add(app.kind == .shortcut ? "Run Shortcut" : app.kind == .snippet ? (Paster.isAllowed ? "Paste" : "Copy") : "Open",
+                     app.kind == .shortcut ? "play" : app.kind == .snippet ? "text.quote" : "arrow.up.right.square") { pick(false) }
             if app.kind == .app {
                 if let process = catalog.runningApp(app) {
                     menu.add("Quit " + app.title, "power") {
@@ -50,6 +51,12 @@ extension ActionList {
                 menu.shortcut(app.id)
                 menu.alias(app.id)
                 menu.fileTools(app.url.path, hide: hide)
+            } else if app.kind == .snippet {
+                menu.alias(app.id)
+                if let snippet = SnippetStore.shared.snippet(for: app.id) {
+                    menu.add("Copy Text", "doc.on.doc") { copy(snippet.filled(clipboard: NSPasteboard.general.string(forType: .string))); hide() }
+                }
+                menu.add("Edit Snippets", "slider.horizontal.3") { hide(); (NSApp.delegate as? AppDelegate)?.showPreferences(home: false) }
             } else if app.kind == .shortcut {
                 menu.alias(app.id)
                 menu.add("Edit in Shortcuts", "square.and.pencil") { hide(); NSWorkspace.shared.open(app.url) }
@@ -261,6 +268,13 @@ extension ActionList {
             }
         }
         menu.add("Preview", "eye", "⌘Y", perform: preview)
+        if clip.kind == .text || clip.kind == .link, !clip.text.isEmpty {
+            menu.add("Save as Snippet", "text.quote") {
+                let words = clip.text.split(whereSeparator: \.isWhitespace).prefix(4).joined(separator: " ")
+                SnippetStore.shared.add(name: String(words.prefix(40)), text: clip.text)
+                notify("Saved as a snippet. Name it in Settings, under Search.")
+            }
+        }
         menu.add("Delete", "trash", "⌘⌫") { store.remove(clip.id) }
         if let app = clip.source, app.id != nil {
             menu.add("Don’t Save Copies from \(app.name)", "nosign") {

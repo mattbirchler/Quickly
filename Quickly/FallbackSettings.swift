@@ -9,7 +9,7 @@ struct FallbackSettings: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
-            Text("Web searches and quicklinks").font(.instrument(size: 13, weight: .semibold)).padding(.leading, 2)
+            SectionTitle("Web searches and quicklinks")
             VStack(alignment: .leading, spacing: 11) {
                 ForEach($store.list) { $fallback in
                     row($fallback)

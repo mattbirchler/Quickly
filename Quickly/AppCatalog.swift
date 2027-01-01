@@ -31,6 +31,7 @@ final class AppCatalog {
         reload(includingPanes: true)
         watchAppFolders()
         FallbackStore.shared.onChange = { [weak self] in self?.rebuildIndex() }
+        SnippetStore.shared.onChange = { [weak self] in self?.rebuildIndex() }
         refreshShortcuts()
     }
 
@@ -88,6 +89,9 @@ final class AppCatalog {
             NSWorkspace.shared.open(item.url)
         case .shortcut:
             run(shortcut: item.title)
+        case .snippet:
+            // The launcher pastes it once its panel is out of the way.
+            break
         }
         frecency.recordPick(item.id, query: query)
         switch item.kind {
@@ -97,6 +101,8 @@ final class AppCatalog {
         case .folder: Usage.record(.fileOpened)
         case .link: Usage.record(.quicklinkOpened)
         case .shortcut: Usage.record(.shortcutRun, item: item.title)
+        // A snippet's name is the user's own words, so only the count is kept.
+        case .snippet: Usage.record(.snippetPasted)
         }
         frecencyFile.save(frecency)
         if item.kind == .app { HomeStore.shared.rank(history: frecency, dates: datesAdded) }
@@ -148,7 +154,7 @@ final class AppCatalog {
     }
 
     private func rebuildIndex() {
-        let items = scanned + shortcuts + FallbackStore.shared.quicklinks
+        let items = scanned + shortcuts + FallbackStore.shared.quicklinks + SnippetStore.shared.searchItems
         if items != index.items { index.replace(with: items) }
         IconCache.shared.warm(Array(Set(items.compactMap(\.iconPath))))
     }
@@ -261,7 +267,7 @@ extension SearchItem {
     /// The picture for a row: the item's own file, or a symbol for its kind.
     var rowIcon: LauncherRow.Icon {
         if let iconPath { return .file(iconPath) }
-        return .symbol(kind == .link ? "link" : kind == .shortcut ? "square.stack.3d.up" : "app.dashed")
+        return .symbol(kind == .link ? "link" : kind == .shortcut ? "square.stack.3d.up" : kind == .snippet ? "text.quote" : "app.dashed")
     }
 
     /// The word at the end of a row. Apps don't need one.
@@ -271,6 +277,7 @@ extension SearchItem {
         case .settingsPane: "Settings"
         case .folder: "Folder"
         case .shortcut: "Shortcut"
+        case .snippet: "Snippet"
         case .link: url.isFileURL ? "Quicklink" : (url.host() ?? "Quicklink")
         }
     }

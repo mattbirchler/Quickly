@@ -29,6 +29,23 @@ import Testing
         #expect(QuicklyTheme.monochrome.dark.resolved(dark: true).muted.hex == "#BFBFBF")
     }
 
+    @Test func theGlowingThemesAreReadable() {
+        #expect(ThemeLibrary().named("ember") == .ember)
+        #expect(Set(QuicklyTheme.presets.map(\.name)).count == QuicklyTheme.presets.count)
+        for theme in QuicklyTheme.glowing {
+            for dark in [false, true] {
+                let palette = (dark ? theme.dark : theme.light).resolved(dark: dark)
+                #expect(palette.text.contrast(with: palette.background) >= 7, "\(theme.name)")
+                #expect(palette.text.contrast(with: palette.selection) >= 7, "\(theme.name)")
+                #expect(palette.accent.contrast(with: palette.background) >= 4.5, "\(theme.name)")
+                #expect(palette.muted.contrast(with: palette.background) >= 4.5, "\(theme.name)")
+                // The launcher darkens toward its bottom edge in the dark. Text only gains contrast there.
+                let floor = palette.background.mixed(toward: ThemeColor(0), by: 0.34)
+                if dark { #expect(palette.text.contrast(with: floor) >= palette.text.contrast(with: palette.background)) }
+            }
+        }
+    }
+
     @Test func selectionAndReturnStayReadableInBothAppearances() {
         for theme in [QuicklyTheme.silver, .ice] {
             for dark in [false, true] {
