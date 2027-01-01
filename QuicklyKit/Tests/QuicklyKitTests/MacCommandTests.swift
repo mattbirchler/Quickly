@@ -20,6 +20,8 @@ struct MacCommandTests {
             ("turn off the display", .sleepDisplay), ("screensaver", .screenSaver), ("show desktop", .showDesktop),
             ("hide others", .hideOthers), ("eject all", .ejectAll), ("eject", .ejectAll), ("pause", .playPause),
             ("quit all", .quitAll), ("quit all apps", .quitAll), ("restore window", .window(.restore)), ("next track", .nextTrack), ("previous song", .previousTrack),
+            ("mute mic", .muteMic), ("turn off my microphone", .muteMic), ("unmute mic", .unmuteMic), ("toggle mic", .toggleMic),
+            ("show hidden files", .showHiddenFiles), ("hide hidden files", .hideHiddenFiles), ("hidden files", .toggleHiddenFiles), ("unmute", .unmute),
         ]
         for (query, command) in cases { #expect(exact(query) == command, "\(query)") }
     }

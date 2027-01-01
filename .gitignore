@@ -11,3 +11,5 @@ fastlane/report.xml
 *.xcodeproj/
 Config/Local.xcconfig
 Quickly/Info.plist
+vendor/
+fastlane/.env

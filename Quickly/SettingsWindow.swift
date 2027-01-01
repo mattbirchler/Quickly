@@ -115,6 +115,7 @@ struct SettingsView: View {
     @Bindable private var usage = UsageStore.shared
     @State private var opensAtLogin = SMAppService.mainApp.status == .enabled
     @State private var loginNote = ""
+    @State private var updatesAutomatically = Updates.shared.automatic
     @State private var claudePath = ClaudeService.shared.pathOverride
     @State private var claudeStatus = "Looking for Claude Code…"
     @State private var checkResult: (title: String, message: String)?
@@ -393,6 +394,23 @@ struct SettingsView: View {
             }
         }
         .onChange(of: history.enabled) { _, on in if !on { CalculationStore.shared.clear() } }
+        section("Updates") {
+            SettingRow("Quickly " + Updates.version) {
+                if Updates.isOn {
+                    Button("Check for Updates…") { Updates.shared.check() }
+                } else {
+                    Text("Local build").foregroundStyle(.secondary)
+                }
+            }
+            if Updates.isOn {
+                SettingRow("Check for updates automatically") {
+                    Toggle(isOn: $updatesAutomatically) { EmptyView() }.accessibilityLabel("Check for updates automatically")
+                }
+                .onChange(of: updatesAutomatically) { _, on in Updates.shared.automatic = on }
+            } else {
+                note("You built this copy yourself, so it doesn’t update itself. Run make install for the latest.")
+            }
+        }
         section("Your settings") {
             SettingRow("Move Quickly to another Mac") {
                 Button("Import…") { SettingsTransfer.importAfterAsking() }

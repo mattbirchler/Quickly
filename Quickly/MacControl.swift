@@ -1,4 +1,5 @@
 import AppKit
+import CoreAudio
 import CoreWLAN
 import IOKit.pwr_mgt
 import QuicklyKit
@@ -45,6 +46,12 @@ final class MacControl {
         case .ejectAll: ejectAll()
         case .quitAll: quitAll()
         case .switchWindows: (NSApp.delegate as? AppDelegate)?.follow(.windows(""), counted: false)
+        case .showHiddenFiles: hiddenFiles(true)
+        case .hideHiddenFiles: hiddenFiles(false)
+        case .toggleHiddenFiles: hiddenFiles(nil)
+        case .muteMic: microphone(muted: true)
+        case .unmuteMic: microphone(muted: false)
+        case .toggleMic: microphone(muted: nil)
         case .playPause: mediaKey(16)
         case .nextTrack: mediaKey(17)
         case .previousTrack: mediaKey(18)
@@ -158,6 +165,28 @@ final class MacControl {
         } catch {
             say("Couldn’t change Wi-Fi", error.localizedDescription, symbol: "exclamationmark.triangle")
         }
+    }
+
+    /// Finder only reads the setting when it starts, so it's restarted. Its
+    /// windows come back where they were.
+    private func hiddenFiles(_ wanted: Bool?) {
+        Task {
+            let showing = await Self.launch("/usr/bin/defaults", ["read", "com.apple.finder", "AppleShowAllFiles"]).output
+            let show = wanted ?? !["1", "true", "yes"].contains(showing.lowercased())
+            let written = await Self.launch("/usr/bin/defaults", ["write", "com.apple.finder", "AppleShowAllFiles", "-bool", show ? "true" : "false"])
+            guard written.succeeded else { return say("Couldn’t change hidden files", written.error, symbol: "exclamationmark.triangle") }
+            _ = await Self.launch("/usr/bin/killall", ["Finder"])
+            say(show ? "Hidden files are showing" : "Hidden files are hidden", symbol: show ? "eye" : "eye.slash")
+        }
+    }
+
+    private func microphone(muted wanted: Bool?) {
+        guard let muted = Microphone.isMuted, Microphone.set(muted: wanted ?? !muted) else {
+            // Some microphones, a lot of USB ones, have no switch or level a Mac can reach.
+            return say("This microphone can’t be muted from here", "Use the switch on the microphone.", symbol: "mic.slash")
+        }
+        let mute = wanted ?? !muted
+        say(mute ? "Microphone muted" : "Microphone is on", symbol: mute ? "mic.slash.fill" : "mic.fill")
     }
 
     private func showDesktop() {
@@ -316,5 +345,67 @@ final class MacControl {
             say("Screenshot saved", file.deletingLastPathComponent().lastPathComponent, symbol: "camera.viewfinder",
                 action: .init(label: "Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([file]) })
         }
+    }
+}
+
+/// The microphone macOS is using now. Muting is the device's own mute
+/// switch when it has one and its input level at zero when it doesn't, so
+/// every app hears silence.
+private enum Microphone {
+    /// The level to go back to when a microphone with no mute switch is unmuted.
+    private static let levelKey = "microphoneLevelBeforeMute"
+
+    private static var device: AudioDeviceID? {
+        var device = AudioDeviceID(kAudioObjectUnknown)
+        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+        var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultInputDevice,
+                                                 mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &device) == noErr,
+              device != kAudioObjectUnknown else { return nil }
+        return device
+    }
+
+    /// The whole device when it has one control, or each channel when it doesn't.
+    private static func controls(_ selector: AudioObjectPropertySelector, on device: AudioDeviceID) -> [AudioObjectPropertyAddress] {
+        func settable(_ element: UInt32) -> AudioObjectPropertyAddress? {
+            var address = AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioDevicePropertyScopeInput, mElement: element)
+            var canSet: DarwinBoolean = false
+            guard AudioObjectHasProperty(device, &address), AudioObjectIsPropertySettable(device, &address, &canSet) == noErr, canSet.boolValue else { return nil }
+            return address
+        }
+        if let main = settable(kAudioObjectPropertyElementMain) { return [main] }
+        return (1...8).compactMap { settable(UInt32($0)) }
+    }
+
+    private static func read<Value>(_ address: AudioObjectPropertyAddress, on device: AudioDeviceID, into value: Value) -> Value? {
+        var address = address, value = value
+        var size = UInt32(MemoryLayout<Value>.size)
+        return AudioObjectGetPropertyData(device, &address, 0, nil, &size, &value) == noErr ? value : nil
+    }
+
+    private static func write<Value>(_ value: Value, to address: AudioObjectPropertyAddress, on device: AudioDeviceID) -> Bool {
+        var address = address, value = value
+        return AudioObjectSetPropertyData(device, &address, 0, nil, UInt32(MemoryLayout<Value>.size), &value) == noErr
+    }
+
+    /// Nil when this microphone has nothing to mute it with.
+    static var isMuted: Bool? {
+        guard let device else { return nil }
+        if let mute = controls(kAudioDevicePropertyMute, on: device).first { return read(mute, on: device, into: UInt32(0)).map { $0 != 0 } }
+        if let level = controls(kAudioDevicePropertyVolumeScalar, on: device).first { return read(level, on: device, into: Float32(0)).map { $0 == 0 } }
+        return nil
+    }
+
+    static func set(muted: Bool) -> Bool {
+        guard let device else { return false }
+        let mutes = controls(kAudioDevicePropertyMute, on: device)
+        if !mutes.isEmpty { return mutes.allSatisfy { write(UInt32(muted ? 1 : 0), to: $0, on: device) } }
+        let levels = controls(kAudioDevicePropertyVolumeScalar, on: device)
+        guard let first = levels.first else { return false }
+        let current = read(first, on: device, into: Float32(0)) ?? 0
+        if muted, current > 0 { UserDefaults.standard.set(current, forKey: levelKey) }
+        let saved = UserDefaults.standard.float(forKey: levelKey)
+        let target: Float32 = muted ? 0 : (current > 0 ? current : (saved > 0 ? saved : 0.75))
+        return levels.allSatisfy { write(target, to: $0, on: device) }
     }
 }
