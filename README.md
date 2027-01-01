@@ -2,6 +2,8 @@
 
 A keyboard-first Mac launcher that opens apps and runs errands. Quickly is a working name.
 
+**[Download Quickly](https://github.com/mattbirchler/Quickly/releases/latest/download/Quickly.zip)** (macOS 26 or later), unzip it and move it to Applications. It updates itself from there.
+
 Press a global hotkey, type a few letters, and switch to an app. Build a panel visually or describe a custom skill to Claude Code.
 
 What works today:
@@ -67,7 +69,7 @@ To sign with your own team, put `DEVELOPMENT_TEAM` and `QUICKLY_BUNDLE_PREFIX` i
     make publish NOTES=notes.md DRY_RUN=1      # the same, but uploads and commits nothing
 
 - Notarizing needs a Developer ID Application certificate in the keychain and `fastlane/.env` (gitignored) with an App Store Connect API key: `ASC_KEY_ID`, `ASC_ISSUER_ID` and `ASC_KEY_PATH`.
-- `make publish` bumps the build number in a commit named like `0.2 build 7`, notarizes, signs the zip with Quickly's Sparkle key (keychain account `quickly`) and uploads it to a GitHub release on the public `Quickly-releases` repo. Then it adds the release to `appcast.xml` there, which is the feed every copy reads. Pushing the feed is the moment people see the update.
+- `make publish` bumps the build number in a commit named like `0.2 build 7`, notarizes, signs the zip with Quickly's Sparkle key (keychain account `quickly`) and uploads it to a GitHub release on this repo. Then it adds the release to `appcast.xml` at the top of the repo, which is the feed every copy reads. Pushing the feed is the moment people see the update.
 - `NOTES` is a short Markdown file written for people. It shows in the update window and on the release page.
 - Only a copy signed with Developer ID updates itself (`Updates.swift`). A `make install` build is signed with Apple Development, and swapping one for the other makes macOS drop the Accessibility permission. Moving from a local build to the release means granting Accessibility once more.
 - The Sparkle private key lives only in the keychain of the Mac that made it. Back it up with `vendor/sparkle/bin/generate_keys --account quickly -x file`, because an update signed with any other key is refused.
@@ -327,3 +329,7 @@ Skills live in `~/Library/Application Support/Quickly/Skills/`, one `<id>.quickl
 Spec and build plan: https://claude.ai/artifact/BDFXaEsdmMrLDQ71PdT1qC (private)
 
 Build log: https://claude.ai/artifact/JDM7CSY5P9gKx75h2SeP4d (private)
+
+## License
+
+Quickly is open source under the [MIT License](LICENSE). The bundled fonts keep their own licenses, linked above.

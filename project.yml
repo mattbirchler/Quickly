@@ -49,7 +49,7 @@ targets:
             CFBundleURLSchemes: [quickly]
         # Where Sparkle looks for new versions, and the key updates must be
         # signed with. Only the notarized release checks (see Updates.swift).
-        SUFeedURL: https://raw.githubusercontent.com/mattbirchler/Quickly-releases/main/appcast.xml
+        SUFeedURL: https://raw.githubusercontent.com/mattbirchler/Quickly/main/appcast.xml
         SUPublicEDKey: sankdAUNY8QXJYbiM1SaU5VvOSaolNO7pgO/6K1rbLE=
         SUEnableAutomaticChecks: true
         NSCalendarsFullAccessUsageDescription: Quickly reads upcoming events only when you add a calendar section to Home.
