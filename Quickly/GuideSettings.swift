@@ -67,7 +67,7 @@ struct GuideSettings: View {
                 Entry(symbol: "filemenu.and.selection", title: "Use the menus of the app you’re in",
                       detail: "Type a command’s name, like “export pdf”. Start with > to search only the menus.", action: .type(">")),
                 Entry(symbol: "switch.2", title: "Control your Mac",
-                      detail: "Lock, sleep, volume, Wi-Fi, dark mode, screenshots and more. Select one and press ⌘K to give it a shortcut.",
+                      detail: "Lock, sleep, restart, volume, music, Wi-Fi, dark mode, screenshots and more. Select one and press ⌘K to give it a shortcut.",
                       action: .type("volume 30")),
                 Entry(symbol: "sparkles", title: "Have Claude make a skill",
                       detail: "Describe a small job. Claude writes a script for it, and you check it before it runs.",

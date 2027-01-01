@@ -19,12 +19,20 @@ public enum MacCommand: Hashable, Sendable {
     case quitApp(String)
     /// Moves the front window.
     case window(WindowMove)
+    /// macOS asks before it does any of these three.
+    case restart, shutDown, logOut
+    case sleepDisplay, screenSaver, showDesktop, hideOthers, ejectAll
+    case playPause, nextTrack, previousTrack
+    /// The name of a running app.
+    case forceQuitApp(String)
 
     /// The ones with nothing to fill in, in the order they're offered.
     public static let fixed: [MacCommand] = [
         .lock, .sleep, .emptyTrash, .volumeUp, .volumeDown, .mute, .unmute, .darkMode, .lightMode, .toggleAppearance,
         .wifi(true), .wifi(false), .keepAwake(minutes: nil), .allowSleep,
         .screenshot(.screen), .screenshot(.window), .screenshot(.selection),
+        .restart, .shutDown, .logOut, .sleepDisplay, .screenSaver, .showDesktop, .hideOthers, .ejectAll,
+        .playPause, .nextTrack, .previousTrack,
     ] + WindowMove.allCases.map(MacCommand.window)
 
     public var title: String {
@@ -49,6 +57,18 @@ public enum MacCommand: Hashable, Sendable {
         case .screenshot(.selection): "Screenshot a Selection"
         case .quitApp(let name): "Quit \(name)"
         case .window(let move): move.title
+        case .restart: "Restart Mac"
+        case .shutDown: "Shut Down Mac"
+        case .logOut: "Log Out"
+        case .sleepDisplay: "Turn Display Off"
+        case .screenSaver: "Start Screen Saver"
+        case .showDesktop: "Show Desktop"
+        case .hideOthers: "Hide Other Apps"
+        case .ejectAll: "Eject All Disks"
+        case .playPause: "Play or Pause"
+        case .nextTrack: "Next Track"
+        case .previousTrack: "Previous Track"
+        case .forceQuitApp(let name): "Force Quit \(name)"
         }
     }
 
@@ -71,6 +91,18 @@ public enum MacCommand: Hashable, Sendable {
         case .screenshot(.selection): "rectangle.dashed"
         case .quitApp: "power"
         case .window(let move): move.symbol
+        case .restart: "restart"
+        case .shutDown: "power"
+        case .logOut: "rectangle.portrait.and.arrow.right"
+        case .sleepDisplay: "display"
+        case .screenSaver: "sparkles.tv"
+        case .showDesktop: "menubar.dock.rectangle"
+        case .hideOthers: "eye.slash"
+        case .ejectAll: "eject.fill"
+        case .playPause: "playpause.fill"
+        case .nextTrack: "forward.end.fill"
+        case .previousTrack: "backward.end.fill"
+        case .forceQuitApp: "xmark.octagon"
         }
     }
 
@@ -93,7 +125,18 @@ public enum MacCommand: Hashable, Sendable {
         case .allowSleep: "mac:allow-sleep"
         case .screenshot(let shot): "mac:screenshot-" + shot.rawValue
         case .window(let move): "window:" + move.rawValue
-        case .volume, .keepAwake, .quitApp: nil
+        case .restart: "mac:restart"
+        case .shutDown: "mac:shut-down"
+        case .logOut: "mac:log-out"
+        case .sleepDisplay: "mac:display-off"
+        case .screenSaver: "mac:screen-saver"
+        case .showDesktop: "mac:show-desktop"
+        case .hideOthers: "mac:hide-others"
+        case .ejectAll: "mac:eject-all"
+        case .playPause: "mac:play-pause"
+        case .nextTrack: "mac:next-track"
+        case .previousTrack: "mac:previous-track"
+        case .volume, .keepAwake, .quitApp, .forceQuitApp: nil
         }
     }
 
@@ -103,6 +146,7 @@ public enum MacCommand: Hashable, Sendable {
         case .volume: "Set Volume"
         case .keepAwake: "Keep Mac Awake"
         case .quitApp: "Quit an App"
+        case .forceQuitApp: "Force Quit an App"
         default: title
         }
     }
@@ -128,7 +172,19 @@ public enum MacCommand: Hashable, Sendable {
         case .screenshot(.window): ["screenshot window", "screenshot a window", "take a screenshot of window", "take a screenshot of a window"]
         case .screenshot(.selection): ["screenshot selection", "screenshot a selection", "capture selection", "take a screenshot of a selection"]
         case .window(let move): move.phrases
-        case .volume, .quitApp: []
+        // "my", "mac" and "computer" are dropped before matching, so "restart my mac" is "restart".
+        case .restart: ["restart", "reboot", "restart now"]
+        case .shutDown: ["shut down", "shutdown", "power off", "turn off", "shut down now"]
+        case .logOut: ["log out", "logout", "sign out", "log me out"]
+        case .sleepDisplay: ["display off", "turn off display", "turn display off", "sleep display", "screen off", "turn off screen", "turn screen off"]
+        case .screenSaver: ["screen saver", "screensaver", "start screen saver", "start screensaver"]
+        case .showDesktop: ["show desktop", "reveal desktop"]
+        case .hideOthers: ["hide others", "hide other apps", "hide all other apps", "hide everything else"]
+        case .ejectAll: ["eject", "eject all", "eject all disks", "eject disks", "eject all drives", "eject drives", "eject everything"]
+        case .playPause: ["play", "pause", "play pause", "play music", "pause music", "resume music", "toggle music"]
+        case .nextTrack: ["next track", "next song", "skip track", "skip song", "skip"]
+        case .previousTrack: ["previous track", "previous song", "last track", "last song", "go back a song"]
+        case .volume, .quitApp, .forceQuitApp: []
         }
     }
 
@@ -140,6 +196,9 @@ public enum MacCommand: Hashable, Sendable {
         case .keepAwake: ["awake"]
         case .toggleAppearance: ["appearance"]
         case .window: ["move window"]
+        case .playPause, .nextTrack, .previousTrack: ["music", "media"]
+        case .shutDown, .restart: ["power"]
+        case .sleepDisplay: ["display"]
         default: []
         }
     }
@@ -199,13 +258,21 @@ public enum MacCommand: Hashable, Sendable {
     }
 
     private static func quitting(_ query: String, running: [String]) -> MacCommand? {
-        let words = query.split(whereSeparator: \.isWhitespace)
-        guard words.count >= 2, ["quit", "close"].contains(words[0].lowercased()) else { return nil }
-        let name = words.dropFirst().joined(separator: " ").lowercased()
-        if let exact = running.first(where: { $0.lowercased() == name }) { return .quitApp(exact) }
+        var words = query.split(whereSeparator: \.isWhitespace).map { $0.lowercased() }
+        var forced = false
+        if words.count >= 3, words[0] == "force", words[1] == "quit" {
+            forced = true
+            words.removeFirst()
+        } else if words.first == "kill" {
+            forced = true
+        }
+        guard words.count >= 2, forced || ["quit", "close"].contains(words[0]) else { return nil }
+        let name = words.dropFirst().joined(separator: " ")
+        func command(_ app: String) -> MacCommand { forced ? .forceQuitApp(app) : .quitApp(app) }
+        if let exact = running.first(where: { $0.lowercased() == name }) { return command(exact) }
         guard name.count >= 2 else { return nil }
         let found = running.filter { $0.lowercased().hasPrefix(name) }
         // Two apps that both start this way: wait for another letter.
-        return found.count == 1 ? .quitApp(found[0]) : nil
+        return found.count == 1 ? command(found[0]) : nil
     }
 }

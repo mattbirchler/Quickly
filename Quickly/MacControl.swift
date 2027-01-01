@@ -33,6 +33,22 @@ final class MacControl {
         case .allowSleep: allowSleep()
         case .screenshot(let shot): screenshot(shot)
         case .window: break
+        // The "show dialog" events: macOS asks, counts down, and lets apps object to unsaved work.
+        case .restart: script("tell application \"loginwindow\" to «event aevtrrst»", app: "loginwindow")
+        case .shutDown: script("tell application \"loginwindow\" to «event aevtrsdn»", app: "loginwindow")
+        case .logOut: script("tell application \"loginwindow\" to «event aevtlogo»", app: "loginwindow")
+        case .sleepDisplay: run("/usr/bin/pmset", ["displaysleepnow"], failure: "Couldn’t turn the display off")
+        case .screenSaver:
+            NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Library/CoreServices/ScreenSaverEngine.app"))
+        case .showDesktop: showDesktop()
+        case .hideOthers: hideOthers()
+        case .ejectAll: ejectAll()
+        case .playPause: mediaKey(16)
+        case .nextTrack: mediaKey(17)
+        case .previousTrack: mediaKey(18)
+        case .forceQuitApp(let name):
+            guard let app = NSWorkspace.shared.runningApplications.first(where: { $0.activationPolicy == .regular && $0.localizedName == name }),
+                  app.forceTerminate() else { return say("Couldn’t force quit \(name)", symbol: "exclamationmark.triangle") }
         case .quitApp(let name):
             guard let app = NSWorkspace.shared.runningApplications.first(where: { $0.activationPolicy == .regular && $0.localizedName == name }),
                   app.terminate() else { return say("Couldn’t quit \(name)", symbol: "exclamationmark.triangle") }
@@ -139,6 +155,57 @@ final class MacControl {
             say(on ? "Wi-Fi is on" : "Wi-Fi is off", symbol: on ? "wifi" : "wifi.slash")
         } catch {
             say("Couldn’t change Wi-Fi", error.localizedDescription, symbol: "exclamationmark.triangle")
+        }
+    }
+
+    private func showDesktop() {
+        // Mission Control's own switch for it. It returns right away.
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/System/Applications/Mission Control.app/Contents/MacOS/Mission Control")
+        process.arguments = ["1"]
+        do { try process.run() } catch { say("Couldn’t show the desktop", symbol: "exclamationmark.triangle") }
+    }
+
+    private func hideOthers() {
+        let front = NSWorkspace.shared.frontmostApplication
+        for app in NSWorkspace.shared.runningApplications
+        where app.activationPolicy == .regular && app != front && app.processIdentifier != getpid() && !app.isHidden {
+            app.hide()
+        }
+    }
+
+    private func ejectAll() {
+        let keys: Set<URLResourceKey> = [.volumeIsEjectableKey, .volumeIsRemovableKey, .volumeIsInternalKey, .volumeNameKey]
+        let disks = (FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: Array(keys), options: [.skipHiddenVolumes]) ?? []).filter {
+            guard let values = try? $0.resourceValues(forKeys: keys) else { return false }
+            return values.volumeIsEjectable == true || values.volumeIsRemovable == true || values.volumeIsInternal == false
+        }.filter { $0.path != "/" }
+        guard !disks.isEmpty else { return say("There’s nothing to eject", symbol: "eject") }
+        Task {
+            let failed = await Task.detached { () -> [String] in
+                disks.compactMap { disk in
+                    do { try NSWorkspace.shared.unmountAndEjectDevice(at: disk); return nil } catch { return disk.lastPathComponent }
+                }
+            }.value
+            if failed.isEmpty {
+                say(disks.count == 1 ? "Ejected \(disks[0].lastPathComponent)" : "Ejected \(disks.count) disks", symbol: "eject.fill")
+            } else {
+                say("Couldn’t eject " + failed.joined(separator: ", "), "Something may still be using it.", symbol: "exclamationmark.triangle")
+            }
+        }
+    }
+
+    /// Presses a media key, the way the keyboard's own keys do. 16 is play, 17 next, 18 previous.
+    private func mediaKey(_ key: Int) {
+        guard AXIsProcessTrusted() else {
+            return say("Allow Quickly to press media keys", "Turn it on under Accessibility, then try again.", symbol: "hand.raised",
+                       action: .init(label: "Open Settings", handler: Paster.openAccessibilitySettings))
+        }
+        for down in [true, false] {
+            let flags = NSEvent.ModifierFlags(rawValue: down ? 0xA00 : 0xB00)
+            let data = (key << 16) | ((down ? 0xA : 0xB) << 8)
+            NSEvent.otherEvent(with: .systemDefined, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0, context: nil,
+                               subtype: 8, data1: data, data2: -1)?.cgEvent?.post(tap: .cghidEventTap)
         }
     }
 

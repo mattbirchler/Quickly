@@ -1384,9 +1384,10 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
                 asksForEdit = false
             }
             // Your own skill comes before the built-in way when it understood the words, not when it only shares one.
-            let builtIn = command == nil && !isAnswered && aliasRow == nil
+            // "restart" on its own is still Quickly's. The Mac's is the next row down.
+            let builtIn = !isAnswered && aliasRow == nil
                 ? MacCommand.matches(trimmed, running: trimmed.contains(" ") ? catalog.runningNames : []) : []
-            let macIsPick = builtIn.first?.isExact == true && saved.allSatisfy { $0.inline == nil }
+            let macIsPick = command == nil && builtIn.first?.isExact == true && saved.allSatisfy { $0.inline == nil }
             func addBuiltIn() {
                 for match in builtIn {
                     rows.append(LauncherRow(icon: .symbol(match.command.symbol), title: match.command.title, detail: "Mac", action: .mac(match.command)))

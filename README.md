@@ -10,7 +10,7 @@ What works today:
 - **Launcher.** Apps, System Settings panes, math, unit conversion, and files by name. Option-Space opens it. Veil uses an opaque surface in light and dark mode. A new prompt appears each time the launcher opens, with all 12 phrases shown before any repeat.
 - **Welcome.** A new install opens with the shortcut to try, Accessibility, opening at login and three examples. See it again with **Show Welcome** on the first page of Settings.
 - **Xcode's own tools.** Icon Composer, Instruments, FileMerge and the other apps inside Xcode open by name. With more than one Xcode installed, each Xcode is listed and the extra copies of its tools are labeled, such as "Icon Composer (Xcode-beta)".
-- **Mac commands.** Lock, sleep, empty the Trash, volume, Wi-Fi, dark mode, keep awake, screenshots and quitting an app, with no skill or Claude involved.
+- **Mac commands.** Lock, sleep, restart, shut down, log out, empty the Trash, eject disks, volume, play and pause, Wi-Fi, dark mode, keep awake, screenshots, show the desktop, hide other apps, and quitting or force quitting an app, with no skill or Claude involved.
 - **Windows.** Move the front window to a half, third, two thirds or quarter of the screen, maximize it, center it, send it to the next or previous display, make it full screen or minimize it.
 - **Quick answers.** Math, units, time zones, dates and currency.
 - **Your day.** Type `today`, `tomorrow`, `this week` or `next meeting`. Return joins a call that's about to start.
@@ -65,6 +65,8 @@ Type **quit** or **restart** and press Return on **Quit Quickly** or **Restart Q
 Type what you want: "lock", "volume 30", "turn off wifi", "keep my mac awake for 2 hours", "take a screenshot", "quit slack", "left half", "next display". Press **⌘K** on a command and choose **Set Keyboard Shortcut** to run it from anywhere. Commands that depend on what you typed, like a volume level, can't have one.
 
 - Quickly only claims a request when a command does all of it. "Sleep in 20 minutes" still goes to a skill, and your own skill comes first when it understands the words.
+- Restart, shut down and log out show the same dialog the Apple menu does, so there’s a minute to cancel. "restart" on its own is still **Restart Quickly**, with **Restart Mac** under it. "restart my mac" picks the Mac.
+- "force quit safari" or "kill safari" ends an app without asking it. Play, pause and next press the keyboard’s media keys, which needs Accessibility.
 - Emptying the Trash always asks first. Keeping the Mac awake shows on Home until it ends, and stops when Quickly quits.
 - Windows need Accessibility. Screenshots need Screen Recording and go where ⇧⌘3 saves them. Dark mode and the Trash ask for Automation the first time.
 - Commands live in `MacCommand` and window positions in `WindowMove`, both in QuicklyKit. A command's `id` is saved with its shortcut, so don't rename one.
