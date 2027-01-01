@@ -5,12 +5,14 @@ import Foundation
 public enum LauncherCommand: String, CaseIterable, Sendable {
     case quit = "Quit Quickly"
     case restart = "Restart Quickly"
+    case checkForUpdates = "Check for Updates"
 
     public init?(query: String) {
         let phrase = query.lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ")
         switch phrase {
         case "quit", "quit quickly": self = .quit
         case "restart", "restart quickly", "relaunch", "relaunch quickly": self = .restart
+        case "check for updates", "check for update", "check for quickly updates", "update quickly", "updates": self = .checkForUpdates
         default: return nil
         }
     }

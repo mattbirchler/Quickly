@@ -2,9 +2,16 @@ import AppKit
 import QuicklyKit
 
 extension LauncherCommand {
-    var symbol: String { self == .quit ? "power" : "arrow.clockwise" }
+    var symbol: String {
+        switch self {
+        case .quit: "power"
+        case .restart: "arrow.clockwise"
+        case .checkForUpdates: "arrow.down.circle"
+        }
+    }
 
     func perform() {
+        if self == .checkForUpdates { return Updates.shared.check() }
         let center = SkillCenter.shared
         if !center.running.isEmpty || !center.building.isEmpty || !CommandCenter.shared.running.isEmpty || !PanelHost.shared.open.isEmpty {
             let alert = NSAlert()

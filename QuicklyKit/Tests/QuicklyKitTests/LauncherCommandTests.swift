@@ -7,6 +7,8 @@ import QuicklyKit
         #expect(LauncherCommand(query: " quit ") == .quit)
         #expect(LauncherCommand(query: "QUIT  Quickly") == .quit)
         #expect(LauncherCommand(query: "Restart") == .restart)
+        #expect(LauncherCommand(query: "Check for  updates") == .checkForUpdates)
+        #expect(LauncherCommand(query: "update my mac") == nil)
         #expect(LauncherCommand(query: "restart quickly") == .restart)
         #expect(LauncherCommand(query: "relaunch Quickly") == .restart)
         for text in ["qui", "quit Safari", "restart my Mac", "restart in 10 minutes", "restart?", ""] {

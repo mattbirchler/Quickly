@@ -104,6 +104,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         quitSignal = source
         let isFirstLaunch = WelcomeWindowController.isFirstLaunch(supportFolder: Self.supportFolder)
         buildMainMenu()
+        // Starts the daily update check in a release copy.
+        _ = Updates.shared
         catalog = AppCatalog(supportFolder: Self.supportFolder)
         emoji = EmojiStore(supportFolder: Self.supportFolder)
         launcher = LauncherController(catalog: catalog, emoji: emoji)
@@ -247,6 +249,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(withTitle: "Usage…", action: #selector(openUsage), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Check Claude Code", action: #selector(checkClaude), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",").target = self
+        if Updates.isOn {
+            let updates = menu.addItem(withTitle: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "")
+            updates.target = self
+            updates.image = NSImage(systemSymbolName: "arrow.down.circle", accessibilityDescription: nil)
+        }
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Quickly", action: #selector(quitQuickly), keyEquivalent: "q").target = self
         for (action, symbol) in [(#selector(openLauncher), "magnifyingglass"), (#selector(openEmojiPicker), "face.smiling"),
@@ -260,6 +267,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func quitQuickly() { LauncherCommand.quit.perform() }
+    @objc private func checkForUpdates() { Updates.shared.check() }
 
     @objc private func openSettings() {
         settings.show()

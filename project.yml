@@ -19,6 +19,10 @@ packages:
     exactVersion: 0.18.7
   QuicklyKit:
     path: QuicklyKit
+  # Updates. Keep in step with scripts/sparkle-tools.sh.
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    exactVersion: 2.10.1
 
 targets:
   Quickly:
@@ -29,6 +33,7 @@ targets:
     dependencies:
       - package: QuicklyKit
       - package: FluidAudio
+      - package: Sparkle
     info:
       path: Quickly/Info.plist
       properties:
@@ -38,6 +43,11 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLName: me.birchtree.Quickly.link
             CFBundleURLSchemes: [quickly]
+        # Where Sparkle looks for new versions, and the key updates must be
+        # signed with. Only the notarized release checks (see Updates.swift).
+        SUFeedURL: https://raw.githubusercontent.com/mattbirchler/Quickly-releases/main/appcast.xml
+        SUPublicEDKey: sankdAUNY8QXJYbiM1SaU5VvOSaolNO7pgO/6K1rbLE=
+        SUEnableAutomaticChecks: true
         NSCalendarsFullAccessUsageDescription: Quickly reads upcoming events only when you add a calendar section to Home.
         NSMicrophoneUsageDescription: Quickly uses the microphone to dictate search text on this Mac.
         # Skills run AppleScript through osascript, which macOS attributes to
