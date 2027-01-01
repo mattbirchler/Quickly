@@ -129,8 +129,8 @@ struct SectionTitle: View {
 
     var body: some View {
         Text(title.uppercased())
-            .font(.instrument(size: 11, weight: .semibold))
-            .tracking(1.5)
+            .font(.label(size: 11.5))
+            .tracking(1.6)
             .foregroundStyle(QuicklyStyle.accent.opacity(0.92))
             .padding(.leading, 2)
             .accessibilityLabel(title)

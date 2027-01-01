@@ -270,7 +270,7 @@ struct SettingsView: View {
             .padding(.leading, 10).padding(.bottom, 12)
             ForEach(Page.groups, id: \.pages) { group in
                 if let title = group.title {
-                    Text(title.uppercased()).font(.instrument(size: 10, weight: .semibold)).tracking(1.5).foregroundStyle(QuicklyStyle.secondary)
+                    Text(title.uppercased()).font(.label(size: 10.5)).tracking(1.6).foregroundStyle(QuicklyStyle.secondary)
                         .padding(.leading, 10).padding(.top, 11).padding(.bottom, 2)
                         .accessibilityLabel(title).accessibilityAddTraits(.isHeader)
                 }
