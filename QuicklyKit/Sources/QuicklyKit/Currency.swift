@@ -11,9 +11,14 @@ public struct CurrencyRequest: Equatable, Sendable {
     public static let supported: Set<String> = [
         "AUD", "BRL", "CAD", "CHF", "CNY", "CZK", "DKK", "EUR", "GBP", "HKD", "HUF", "IDR", "ILS", "INR", "ISK", "JPY", "KRW",
         "MXN", "MYR", "NOK", "NZD", "PHP", "PLN", "RON", "SEK", "SGD", "THB", "TRY", "USD", "ZAR",
+        "BTC", "ETH",
     ]
+    /// Not from the bank: these have a price in dollars from CoinGecko, by the name it knows each by.
+    public static let crypto: [String: String] = ["BTC": "bitcoin", "ETH": "ethereum"]
+    public var usesCrypto: Bool { Self.crypto[from] != nil || Self.crypto[to] != nil }
 
     private static let names: [String: String] = [
+        "bitcoin": "BTC", "bitcoins": "BTC", "ethereum": "ETH", "ether": "ETH",
         "euro": "EUR", "euros": "EUR", "pounds": "GBP", "pound": "GBP", "quid": "GBP", "sterling": "GBP", "yen": "JPY", "yuan": "CNY", "rmb": "CNY",
         "rupee": "INR", "rupees": "INR", "won": "KRW", "franc": "CHF", "francs": "CHF", "swiss francs": "CHF", "real": "BRL", "reais": "BRL",
         "peso": "MXN", "pesos": "MXN", "rand": "ZAR", "lira": "TRY", "shekel": "ILS", "shekels": "ILS", "zloty": "PLN", "baht": "THB",
@@ -55,7 +60,8 @@ public struct CurrencyRequest: Equatable, Sendable {
         guard let from = left.isEmpty ? symbol.flatMap(code) : code(left) else { return nil }
         if target == nil {
             // "5 pounds" is more likely a weight, and "20 try" isn't money.
-            guard symbol != nil && left.isEmpty || left.uppercased() == from && from != "TRY", Self.supported.contains(local) else { return nil }
+            guard symbol != nil && left.isEmpty || left.uppercased() == from && from != "TRY" || Self.crypto[from] != nil,
+                  Self.supported.contains(local) else { return nil }
             target = local
         }
         guard let to = target, from != to else { return nil }
@@ -78,6 +84,14 @@ public struct CurrencyRates: Codable, Equatable, Sendable {
         self.rates = rates
     }
 
+    /// These rates with coins added, each given as its price in dollars. Only a table based on the dollar can take them.
+    public func adding(dollarPrices: [String: Double]) -> CurrencyRates {
+        guard base == "USD" else { return self }
+        var all = rates
+        for (code, price) in dollarPrices where price > 0 && price.isFinite { all[code] = 1 / price }
+        return CurrencyRates(base: base, date: date, rates: all)
+    }
+
     private func rate(_ code: String) -> Double? { code == base ? 1 : rates[code].flatMap { $0 > 0 ? $0 : nil } }
 
     public func answer(for request: CurrencyRequest, locale: Locale = .current) -> Calculator.Answer? {
@@ -90,6 +104,11 @@ public struct CurrencyRates: Codable, Equatable, Sendable {
         formatter.currencyCode = request.to
         // One yen in dollars is $0.0062, not $0.01.
         if value > 0, value < 0.1 { formatter.maximumFractionDigits = 4 }
+        // A coin is worth a lot, so a useful amount of one is a long way past the decimal point.
+        if CurrencyRequest.crypto[request.to] != nil {
+            formatter.minimumFractionDigits = 2
+            formatter.maximumFractionDigits = value >= 1 ? 4 : 8
+        }
         guard let display = formatter.string(from: NSNumber(value: value)) else { return nil }
         let digits = formatter.maximumFractionDigits
         return .init(display: display, copyable: String(format: "%.\(digits)f", value))

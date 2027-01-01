@@ -77,6 +77,8 @@ struct GuideSettings: View {
                 Entry(symbol: "switch.2", title: "Control your Mac",
                       detail: "Lock, sleep, restart, volume, music, Wi-Fi, dark mode, screenshots and more. Select one and press ⌘K to give it a shortcut.",
                       action: .type("volume 30")),
+                Entry(symbol: "clock.arrow.circlepath", title: "Get an earlier answer back",
+                      detail: "Answers you copy are kept. Press Return on one to copy it again.", action: .type("calc history")),
                 Entry(symbol: "macwindow.on.rectangle", title: "Switch to any window",
                       detail: "Lists every app’s open windows. Add a word to narrow it down.", action: .type("windows")),
                 Entry(symbol: "square.stack.3d.up", title: "Run an Apple Shortcut",

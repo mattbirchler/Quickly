@@ -93,6 +93,16 @@ struct InstantAnswerTests {
     }
 
     @Test func ratesConvertThroughTheBase() {
+        let coins = CurrencyRates(base: "USD", date: "2026-12-21", rates: ["EUR": 0.9]).adding(dollarPrices: ["BTC": 50000, "ETH": 2000, "BAD": 0])
+        #expect(coins.rates["BAD"] == nil)
+        func coin(_ text: String) -> String? { CurrencyRequest(text, local: "USD").flatMap { coins.answer(for: $0, locale: Locale(identifier: "en_US"))?.copyable } }
+        #expect(coin("1 btc") == "50000.00")
+        #expect(coin("2 bitcoin in eur") == "90000.00")
+        #expect(coin("100 usd in btc") == "0.00200000")
+        #expect(coin("1 btc in eth") == "25.0000")
+        #expect(CurrencyRequest("1 eth in usd", local: "USD")?.usesCrypto == true)
+        #expect(CurrencyRequest("1 eur in usd", local: "USD")?.usesCrypto == false)
+        #expect(CurrencyRates(base: "EUR", date: "x", rates: [:]).adding(dollarPrices: ["BTC": 5]).rates.isEmpty)
         let rates = CurrencyRates(base: "USD", date: "2026-12-21", rates: ["EUR": 0.9, "GBP": 0.75, "JPY": 160])
         func convert(_ text: String) -> Calculator.Answer? { CurrencyRequest(text, local: "USD").flatMap { rates.answer(for: $0, locale: locale) } }
         #expect(convert("20 usd in eur") == .init(display: "€18.00", copyable: "18.00"))

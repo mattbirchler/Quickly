@@ -381,12 +381,24 @@ struct SettingsView: View {
             SettingRow("Remember submitted searches") {
                 Toggle(isOn: $history.enabled) { EmptyView() }.accessibilityLabel("Remember submitted searches")
             }
-            note("Press ↑ to recall the last \(LauncherHistory.limit) entries saved on this Mac. Press ↓ to return to your draft. Turning this off clears the history.")
+            note("Press ↑ to recall the last \(LauncherHistory.limit) entries saved on this Mac. Press ↓ to return to your draft. Answers you copy are kept too: type “calc history” to get one back. Turning this off clears both.")
             if history.enabled {
                 SettingRow(history.entries.count == 1 ? "1 saved entry" : "\(history.entries.count) saved entries") {
                     Button("Clear history") { history.clear() }.disabled(history.entries.isEmpty)
                 }
+                let answers = CalculationStore.shared.history.entries.count
+                SettingRow(answers == 1 ? "1 saved answer" : "\(answers) saved answers") {
+                    Button("Clear answers") { CalculationStore.shared.clear() }.disabled(answers == 0)
+                }
             }
+        }
+        .onChange(of: history.enabled) { _, on in if !on { CalculationStore.shared.clear() } }
+        section("Your settings") {
+            SettingRow("Move Quickly to another Mac") {
+                Button("Import…") { SettingsTransfer.importAfterAsking() }
+                Button("Export…") { SettingsTransfer.export() }
+            }
+            note("The file holds your snippets, quicklinks, web searches, aliases, shortcuts, themes, Home and the switches here. It leaves out your history, usage, clipboard, connections and which skills you trust. Skills are shared from the Skills window.")
         }
         section("Usage") {
             SettingRow("Count what I use") {

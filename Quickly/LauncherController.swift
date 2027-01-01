@@ -1222,6 +1222,9 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         if case .named(_, _, let length) = mention { mentionLength = length }
         if mode == .launcher, terminal == nil, mention == nil, trimmed.hasPrefix("/") {
             rows = fileRows(String(trimmed.dropFirst()).trimmingCharacters(in: .whitespaces))
+        } else if mode == .launcher, terminal == nil, mention == nil, let wanted = CalculationHistory.wanted(trimmed) {
+            files.stop()
+            rows = calculationRows(wanted)
         } else if mode == .launcher, terminal == nil, mention == nil, let wanted = OpenWindow.query(trimmed) {
             files.stop()
             rows = windowRows(wanted)
@@ -1348,6 +1351,9 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             // Four letters of it is asking for it by name.
             let clipsFirst = asksForClips && word.count >= 4 && word.hasPrefix("clip")
             if clipsFirst { rows.append(clipboardRow) }
+            if CalculationHistory.isOffered(for: trimmed), !CalculationStore.shared.history.entries.isEmpty {
+                rows.append(LauncherRow(icon: .symbol("clock.arrow.circlepath"), title: "Calculation History", detail: "Quickly", action: .typeText("calc history ")))
+            }
             var isAnswered = false
             if let answer = Calculator.answer(for: trimmed) ?? TimeAnswer.answer(for: trimmed) {
                 isAnswered = true
@@ -1736,7 +1742,9 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         case .copy(let text):
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(text, forType: .string)
+            // Copying an earlier answer again counts as a calculation too.
             Usage.record(.calculation)
+            CalculationStore.shared.record(question: query, display: row.title, copyable: text)
         case .spotlight(let text):
             NSWorkspace.shared.showSearchResults(forQueryString: text)
             Usage.record(.spotlightSearch)
@@ -1773,6 +1781,12 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
             return
         case .cancelRun(let id):
             SkillCenter.shared.cancelRun(id)
+        case .typeText(let text):
+            field.stringValue = text
+            field.currentEditor()?.selectedRange = NSRange(location: (text as NSString).length, length: 0)
+            movedSelection = false
+            update(query: text)
+            return
         case .files(let text):
             let query = "/" + text
             field.stringValue = query
@@ -2172,6 +2186,23 @@ final class LauncherController: NSObject, NSTextFieldDelegate {
         keptSelection = results.selectedRow
         update(query: field.stringValue)
         keptSelection = nil
+    }
+
+    // MARK: Calculations
+
+    /// "calc history" lists the answers copied lately. Words after it narrow the list, and Return copies one again.
+    private func calculationRows(_ text: String) -> [LauncherRow] {
+        let store = CalculationStore.shared
+        func note(_ title: String) -> [LauncherRow] { [LauncherRow(icon: .symbol("clock.arrow.circlepath"), title: title, action: .note)] }
+        guard LauncherHistory.shared.enabled else { return note("Launcher history is off in Settings") }
+        let found = store.history.search(text, limit: Self.maxRows)
+        if found.isEmpty { return note(store.history.entries.isEmpty ? "Answers you copy will show up here" : "No calculation matches") }
+        return found.map { entry in
+            // "2+2 = 4" already says what was asked. "€17.03" doesn't.
+            let title = entry.display.contains("=") ? entry.display : entry.question + " = " + entry.display
+            return LauncherRow(icon: .symbol("equal.circle"), title: title.shortened(to: 70),
+                               detail: entry.date.formatted(.relative(presentation: .named)), action: .copy(entry.copyable))
+        }
     }
 
     // MARK: Windows

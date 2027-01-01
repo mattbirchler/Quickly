@@ -49,6 +49,8 @@ struct LauncherRow {
         case menu(MenuCommand)
         /// Bring another app's window forward: its place in the window list.
         case window(Int)
+        /// Put this in the field, as if it had been typed.
+        case typeText(String)
         /// Open the clipboard history.
         case clipboard
         /// Open the usage reports.

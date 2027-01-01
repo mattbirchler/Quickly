@@ -31,6 +31,8 @@ public enum Metric: String, CaseIterable, Codable, Sendable {
     case dictation
     case terminalCommand
     case themeApplied
+    case settingsExported
+    case settingsImported
     case macCommand
     case windowMoved
     case menuCommand
@@ -54,7 +56,7 @@ public enum Metric: String, CaseIterable, Codable, Sendable {
         switch self {
         case .launcherOpened, .emojiPickerOpened, .clipboardOpened, .actionMenuOpened, .searchMiss, .exampleTried, .linkFollowed: .launcher
         case .appOpened, .settingsPaneOpened, .fileOpened, .websiteOpened, .quicklinkOpened, .windowSwitched, .spotlightSearch, .eventOpened, .meetingJoined: .opened
-        case .calculation, .emojiPicked, .clipPasted, .textEdited, .dictation, .terminalCommand, .themeApplied, .macCommand, .windowMoved, .menuCommand, .shortcutRun, .snippetPasted: .tools
+        case .calculation, .emojiPicked, .clipPasted, .textEdited, .dictation, .terminalCommand, .themeApplied, .settingsExported, .settingsImported, .macCommand, .windowMoved, .menuCommand, .shortcutRun, .snippetPasted: .tools
         case .skillRun, .skillRequested, .skillSaved, .claudeAsked, .apiQuestion: .skills
         }
     }
@@ -77,6 +79,8 @@ public enum Metric: String, CaseIterable, Codable, Sendable {
         case .linkFollowed: "quickly:// links followed"
         case .shortcutRun: "Shortcuts run"
         case .snippetPasted: "Snippets pasted"
+        case .settingsExported: "Settings exported"
+        case .settingsImported: "Settings imported"
         case .spotlightSearch: "Spotlight searches"
         case .eventOpened: "Calendar events opened"
         case .meetingJoined: "Meetings joined"

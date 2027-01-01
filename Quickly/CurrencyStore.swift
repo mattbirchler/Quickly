@@ -32,12 +32,50 @@ final class CurrencyStore {
 
     func row(for request: CurrencyRequest) -> LauncherRow {
         refreshIfNeeded()
+        if request.usesCrypto {
+            refreshCoinsIfNeeded()
+            if let rates = saved?.rates, let coins, let answer = rates.adding(dollarPrices: coins.prices).answer(for: request) {
+                return LauncherRow(icon: .symbol("bitcoinsign.circle"), title: answer.display, detail: "Price from CoinGecko", action: .copy(answer.copyable))
+            }
+            return LauncherRow(icon: .symbol("bitcoinsign.circle"),
+                               title: isFetching || isFetchingCoins ? "Getting prices…" : "Couldn’t get prices", action: .note)
+        }
         if let rates = saved?.rates, let answer = rates.answer(for: request) {
             return LauncherRow(icon: .symbol("dollarsign.arrow.circlepath"), title: answer.display, detail: "Rate from " + Self.day(rates.date),
                                action: .copy(answer.copyable))
         }
         return LauncherRow(icon: .symbol("dollarsign.arrow.circlepath"),
                            title: isFetching ? "Getting exchange rates…" : "Couldn’t get exchange rates", action: .note)
+    }
+
+    // MARK: Coins
+
+    /// Dollar prices of the coins, kept in memory: they move too fast to be worth saving.
+    private var coins: (prices: [String: Double], fetched: Date)?
+    private var isFetchingCoins = false
+    private var lastCoinFailure: Date?
+
+    /// Asks CoinGecko for every coin's price, only when a coin is typed. The amount stays on this Mac.
+    private func refreshCoinsIfNeeded() {
+        let names = CurrencyRequest.crypto
+        guard !isFetchingCoins, coins.map({ Date().timeIntervalSince($0.fetched) > 120 }) ?? true,
+              lastCoinFailure.map({ Date().timeIntervalSince($0) > 60 }) ?? true,
+              let url = URL(string: "https://api.coingecko.com/api/v3/simple/price?ids=" + names.values.sorted().joined(separator: ",") + "&vs_currencies=usd")
+        else { return }
+        isFetchingCoins = true
+        Task {
+            let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
+            if let (data, response) = try? await URLSession.shared.data(for: request), (response as? HTTPURLResponse)?.statusCode == 200,
+               let table = try? JSONDecoder().decode([String: [String: Double]].self, from: data) {
+                var prices: [String: Double] = [:]
+                for (code, name) in names { prices[code] = table[name]?["usd"] }
+                if prices.isEmpty { lastCoinFailure = Date() } else { coins = (prices, Date()); lastCoinFailure = nil }
+            } else {
+                lastCoinFailure = Date()
+            }
+            isFetchingCoins = false
+            onChange?()
+        }
     }
 
     private static func day(_ text: String) -> String {
