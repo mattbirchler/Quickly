@@ -91,7 +91,7 @@ public enum MacCommand: Hashable, Sendable {
         case .screenshot(.selection): "rectangle.dashed"
         case .quitApp: "power"
         case .window(let move): move.symbol
-        case .restart: "restart"
+        case .restart: "arrow.triangle.2.circlepath"
         case .shutDown: "power"
         case .logOut: "rectangle.portrait.and.arrow.right"
         case .sleepDisplay: "display"
