@@ -11,7 +11,7 @@ What works today:
 - **Welcome.** A new install opens with the shortcut to try, Accessibility, opening at login and three examples. See it again with **Show Welcome** on the first page of Settings.
 - **Xcode's own tools.** Icon Composer, Instruments, FileMerge and the other apps inside Xcode open by name. With more than one Xcode installed, each Xcode is listed and the extra copies of its tools are labeled, such as "Icon Composer (Xcode-beta)".
 - **Mac commands.** Lock, sleep, empty the Trash, volume, Wi-Fi, dark mode, keep awake, screenshots and quitting an app, with no skill or Claude involved.
-- **Windows.** Move the front window to a half of the screen, maximize it, center it, or send it to the next display.
+- **Windows.** Move the front window to a half, third, two thirds or quarter of the screen, maximize it, center it, send it to the next or previous display, make it full screen or minimize it.
 - **Quick answers.** Math, units, time zones, dates and currency.
 - **Your day.** Type `today`, `tomorrow`, `this week` or `next meeting`. Return joins a call that's about to start.
 - **Launcher history.** Press ↑ on the first result or an empty launcher to recall an earlier entry. Keep pressing ↑ for older entries, or ↓ for newer ones and your original draft. Edit the text or press Return to use it. Quickly keeps the last 50 distinct submissions on this Mac. Clear history or turn it off in **Settings → General → Launcher history**.

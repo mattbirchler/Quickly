@@ -13,7 +13,7 @@ enum WindowMover {
             case .noWindow: "There’s no window to move"
             case .fullScreen: "This window is in full screen"
             case .oneDisplay: "There’s only one display"
-            case .refused: "This window can’t be moved"
+            case .refused: "This window can’t do that"
             }
         }
     }
@@ -26,10 +26,19 @@ enum WindowMover {
         AXUIElementSetMessagingTimeout(app, 0.6)
         guard let window = element(app, kAXFocusedWindowAttribute) ?? element(app, kAXMainWindowAttribute) else { throw .noWindow }
         AXUIElementSetMessagingTimeout(window, 0.6)
-        if (value(window, "AXFullScreen") as? Bool) == true { throw .fullScreen }
+        let isFullScreen = (value(window, "AXFullScreen") as? Bool) == true
+        if move == .fullScreen {
+            guard AXUIElementSetAttributeValue(window, "AXFullScreen" as CFString, isFullScreen ? kCFBooleanFalse : kCFBooleanTrue) == .success else { throw .refused }
+            return
+        }
+        if move == .minimize {
+            guard AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFString, kCFBooleanTrue) == .success else { throw .refused }
+            return
+        }
+        if isFullScreen { throw .fullScreen }
         guard let current = frame(of: window) else { throw .noWindow }
         let screens = usableScreens()
-        if move == .nextDisplay, screens.count < 2 { throw .oneDisplay }
+        if move == .nextDisplay || move == .previousDisplay, screens.count < 2 { throw .oneDisplay }
         guard let target = move.frame(for: current, screens: screens) else { throw .noWindow }
 
         // Some apps animate every change while this is on, and land in the wrong place.

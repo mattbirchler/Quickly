@@ -7,6 +7,12 @@ public enum WindowMove: String, CaseIterable, Sendable {
     case leftHalf = "left", rightHalf = "right", topHalf = "top", bottomHalf = "bottom"
     case maximize, center
     case nextDisplay = "next-display"
+    // Added later. The raw values are saved with shortcuts, so new ones go at the end.
+    case leftThird = "left-third", centerThird = "center-third", rightThird = "right-third"
+    case leftTwoThirds = "left-two-thirds", rightTwoThirds = "right-two-thirds"
+    case topLeft = "top-left", topRight = "top-right", bottomLeft = "bottom-left", bottomRight = "bottom-right"
+    case previousDisplay = "previous-display"
+    case fullScreen = "full-screen", minimize
 
     public var title: String {
         switch self {
@@ -17,6 +23,18 @@ public enum WindowMove: String, CaseIterable, Sendable {
         case .maximize: "Maximize Window"
         case .center: "Center Window"
         case .nextDisplay: "Window to Next Display"
+        case .leftThird: "Window to Left Third"
+        case .centerThird: "Window to Center Third"
+        case .rightThird: "Window to Right Third"
+        case .leftTwoThirds: "Window to Left Two Thirds"
+        case .rightTwoThirds: "Window to Right Two Thirds"
+        case .topLeft: "Window to Top Left"
+        case .topRight: "Window to Top Right"
+        case .bottomLeft: "Window to Bottom Left"
+        case .bottomRight: "Window to Bottom Right"
+        case .previousDisplay: "Window to Previous Display"
+        case .fullScreen: "Full Screen On or Off"
+        case .minimize: "Minimize Window"
         }
     }
 
@@ -28,7 +46,18 @@ public enum WindowMove: String, CaseIterable, Sendable {
         case .bottomHalf: "rectangle.bottomhalf.filled"
         case .maximize: "rectangle.fill"
         case .center: "rectangle.center.inset.filled"
-        case .nextDisplay: "display.2"
+        case .nextDisplay, .previousDisplay: "display.2"
+        case .leftThird: "rectangle.leadingthird.inset.filled"
+        case .centerThird: "rectangle.center.inset.filled"
+        case .rightThird: "rectangle.trailingthird.inset.filled"
+        case .leftTwoThirds: "rectangle.leadinghalf.inset.filled"
+        case .rightTwoThirds: "rectangle.trailinghalf.inset.filled"
+        case .topLeft: "rectangle.inset.topleft.filled"
+        case .topRight: "rectangle.inset.topright.filled"
+        case .bottomLeft: "rectangle.inset.bottomleft.filled"
+        case .bottomRight: "rectangle.inset.bottomright.filled"
+        case .fullScreen: "arrow.up.left.and.arrow.down.right"
+        case .minimize: "minus.rectangle"
         }
     }
 
@@ -42,12 +71,31 @@ public enum WindowMove: String, CaseIterable, Sendable {
         case .center: ["center window", "centre window"]
         case .nextDisplay: ["next display", "next screen", "next monitor", "other display", "other screen", "other monitor",
                             "move window to next display", "move window to other display", "move window to other screen"]
+        case .previousDisplay: ["previous display", "previous screen", "previous monitor", "move window to previous display"]
+        case .leftThird: Self.part("left third", also: ["first third"])
+        case .centerThird: Self.part("center third", also: ["middle third", "centre third"])
+        case .rightThird: Self.part("right third", also: ["last third"])
+        case .leftTwoThirds: Self.part("left two thirds", also: ["left 2/3", "first two thirds"])
+        case .rightTwoThirds: Self.part("right two thirds", also: ["right 2/3", "last two thirds"])
+        case .topLeft: Self.part("top left", also: ["top left quarter", "top left corner"])
+        case .topRight: Self.part("top right", also: ["top right quarter", "top right corner"])
+        case .bottomLeft: Self.part("bottom left", also: ["bottom left quarter", "bottom left corner"])
+        case .bottomRight: Self.part("bottom right", also: ["bottom right quarter", "bottom right corner"])
+        case .fullScreen: ["full screen", "fullscreen", "toggle full screen", "enter full screen", "exit full screen", "leave full screen"]
+        case .minimize: ["minimize", "minimize window", "minimise", "minimise window"]
         }
     }
 
     private static func half(_ side: String) -> [String] {
         ["\(side) half", "window \(side)", "window \(side) half", "move window \(side)", "move window to \(side)", "move window to \(side) half"]
     }
+
+    private static func part(_ place: String, also: [String] = []) -> [String] {
+        [place, "window \(place)", "window to \(place)", "move window \(place)", "move window to \(place)"] + also
+    }
+
+    /// Full screen and minimize change the window's state, not its frame.
+    public var changesState: Bool { self == .fullScreen || self == .minimize }
 
     /// Where the window ends up.
     ///
@@ -67,10 +115,25 @@ public enum WindowMove: String, CaseIterable, Sendable {
         case .center:
             let size = CGSize(width: min(window.width, area.width), height: min(window.height, area.height))
             return CGRect(x: (area.midX - size.width / 2).rounded(), y: (area.midY - size.height / 2).rounded(), width: size.width, height: size.height)
-        case .nextDisplay:
+        case .leftThird, .centerThird, .rightThird, .leftTwoThirds, .rightTwoThirds:
+            let third = (area.width / 3).rounded(.down)
+            switch self {
+            case .leftThird: return CGRect(x: area.minX, y: area.minY, width: third, height: area.height)
+            case .centerThird: return CGRect(x: area.minX + third, y: area.minY, width: area.width - third * 2, height: area.height)
+            case .rightThird: return CGRect(x: area.maxX - third, y: area.minY, width: third, height: area.height)
+            case .leftTwoThirds: return CGRect(x: area.minX, y: area.minY, width: area.width - third, height: area.height)
+            default: return CGRect(x: area.minX + third, y: area.minY, width: area.width - third, height: area.height)
+            }
+        case .topLeft: return CGRect(x: area.minX, y: area.minY, width: half.width, height: half.height)
+        case .topRight: return CGRect(x: area.minX + half.width, y: area.minY, width: area.width - half.width, height: half.height)
+        case .bottomLeft: return CGRect(x: area.minX, y: area.minY + half.height, width: half.width, height: area.height - half.height)
+        case .bottomRight:
+            return CGRect(x: area.minX + half.width, y: area.minY + half.height, width: area.width - half.width, height: area.height - half.height)
+        case .fullScreen, .minimize: return nil
+        case .nextDisplay, .previousDisplay:
             guard screens.count > 1 else { return nil }
             // The same share of the next display, so a left half stays a left half.
-            let next = screens[(index + 1) % screens.count]
+            let next = screens[(index + (self == .nextDisplay ? 1 : screens.count - 1)) % screens.count]
             let width = min(1, window.width / area.width), height = min(1, window.height / area.height)
             let x = min(max(0, (window.minX - area.minX) / area.width), 1 - width)
             let y = min(max(0, (window.minY - area.minY) / area.height), 1 - height)
