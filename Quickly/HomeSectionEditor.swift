@@ -85,6 +85,7 @@ struct HomeSectionEditor: View {
                 window
             } else {
                 Text("Show upcoming events from Calendar. Quickly only reads events.").font(.instrument(size: 11))
+                    .fixedSize(horizontal: false, vertical: true)
                 Button(access == .notDetermined ? "Allow Calendar access…" : "Calendar privacy settings…") {
                     if access == .notDetermined {
                         Task {

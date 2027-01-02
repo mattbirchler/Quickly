@@ -52,6 +52,8 @@ targets:
         SUFeedURL: https://raw.githubusercontent.com/mattbirchler/Quickly/main/appcast.xml
         SUPublicEDKey: sankdAUNY8QXJYbiM1SaU5VvOSaolNO7pgO/6K1rbLE=
         SUEnableAutomaticChecks: true
+        # The prompt needs this text and the calendars entitlement. Without the
+        # entitlement, macOS refuses without asking.
         NSCalendarsFullAccessUsageDescription: Quickly reads upcoming events only when you add a calendar section to Home.
         NSMicrophoneUsageDescription: Quickly uses the microphone to dictate search text on this Mac.
         # Skills run AppleScript through osascript, which macOS attributes to
