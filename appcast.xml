@@ -6,6 +6,18 @@
         <description>Updates for Quickly</description>
         <language>en</language>
         <item>
+            <title>Quickly 1.0.2</title>
+            <pubDate>Sat, 02 Jan 2027 13:36:18 GMT</pubDate>
+            <sparkle:version>5</sparkle:version>
+            <sparkle:shortVersionString>1.0.2</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <description><![CDATA[
+<p>This one fixes Calendar access. The <strong>Allow Calendar access</strong> button did nothing when you clicked it, so Quickly couldn&#x27;t show your events. Sorry about that!</p>
+<p>Click it again after updating and macOS will ask for permission like it should have all along. Then you can add Upcoming events to Home, or type <strong>today</strong> or <strong>next meeting</strong> to see what&#x27;s coming up. Quickly only reads your events and never changes them.</p>
+            ]]></description>
+            <enclosure url="https://github.com/mattbirchler/Quickly/releases/download/v1.0.2-5/Quickly-1.0.2-5.zip" type="application/octet-stream" sparkle:edSignature="5eOC/1J928AUJWnVLUoi05ajMHo9dKbjZLLJJGS6TXEHeU40gZ0rsRUKgh+tkibw3FYxNLaRQwqv/Fhr8Di0CQ==" length="30085464"/>
+        </item>
+        <item>
             <title>Quickly 1.0.1</title>
             <pubDate>Fri, 01 Jan 2027 23:20:45 GMT</pubDate>
             <sparkle:version>4</sparkle:version>
